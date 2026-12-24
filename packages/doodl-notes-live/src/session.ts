@@ -598,7 +598,10 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     const removed = new Map<string, Signed>();
     for (const peer of without) removed.set(peer, await signAs(secret, key, ["removed", peer]));
     if (session !== of || of.key !== key) return;
-    for (const peer of without) (of.stay.delete(peer), of.removing.delete(peer));
+    for (const peer of without) {
+      of.stay.delete(peer);
+      of.removing.delete(peer);
+    }
     const stay = new Set(of.stay);
     const tell = (peer: string): void => {
       const word = removed.get(peer);
@@ -890,7 +893,10 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     window.clearTimeout(of.alone);
     for (const peer of [...of.people.keys()]) drop(of, peer);
     of.unwatch();
-    for (const { room, again } of of.before.values()) (window.clearInterval(again), room.leave());
+    for (const { room, again } of of.before.values()) {
+      window.clearInterval(again);
+      room.leave();
+    }
     const { room } = of;
     if (why === "leave" || why === "removed") forgetKeys(of.key, of.secret);
     if (room && why === "leave") {

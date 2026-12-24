@@ -46,13 +46,22 @@ export default defineConfig([
     rules: { "react-hooks/immutability": "warn", "react-hooks/use-memo": "warn" },
   },
 
+  // doodl-notes and its add-on: an argument that is not used says so with a leading underscore (a callback's, or a test
+  // double's). Their tests reach into pages through Playwright, where a window's own names have no type.
+  {
+    files: ["packages/doodl-notes*/**/*.ts"],
+    rules: { "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true, argsIgnorePattern: "^_" }] },
+  },
+  { files: ["packages/doodl-notes*/src/__{tests,e2e,browser}__/**/*.ts"], rules: { "@typescript-eslint/no-explicit-any": "off" } },
+  { files: ["packages/doodl-notes*/**/*.jsx"], languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } } },
+
   // Browser code: the libraries, the app and the browser tests. Config files and scripts run in Node.
   { files: ["packages/*/src/**", "apps/web/**"], languageOptions: { globals: { ...globals.browser } } },
   {
     files: ["**/*.{mjs,cjs}", "**/scripts/**", "**/*.config.*", "**/test-setup.ts"],
     languageOptions: { globals: { ...globals.node } },
   },
-  // This script's page.evaluate callbacks run in the browser.
-  { files: ["packages/doodl/scripts/capture-text-fixtures.mjs"], languageOptions: { globals: { ...globals.browser } } },
+  // These scripts' page.evaluate callbacks run in the browser.
+  { files: ["packages/doodl/scripts/capture-text-fixtures.mjs", "packages/doodl-notes*/scripts/*.mjs"], languageOptions: { globals: { ...globals.browser } } },
   { files: ["**/*.cjs"], languageOptions: { sourceType: "commonjs", globals: { ...globals.node } } },
 ]);

@@ -109,7 +109,10 @@ export function createSync(self: string, known: readonly Entry[] = []): Sync {
     sizes.set(entry.id, size);
     entries.set(entry.id, entry);
   };
-  for (const entry of [...entries.values()]) (entries.delete(entry.id), set(entry));
+  for (const entry of [...entries.values()]) {
+    entries.delete(entry.id);
+    set(entry);
+  }
   return {
     local({ put, remove }) {
       const clock = (): Clock => [++count, self];

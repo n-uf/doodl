@@ -4,7 +4,7 @@
  * shut out by the library's `scale()` until they reloaded (review r13).
  */
 
-import { afterEach, expect, inject, it } from "vitest";
+import { afterEach, inject, it } from "vitest";
 import type { enter } from "./person";
 
 declare module "vitest" {

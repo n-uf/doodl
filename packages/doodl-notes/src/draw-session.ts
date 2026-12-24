@@ -590,7 +590,10 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       // A tool picked in the middle of a press on a mark (a key, the hold) waits for its end: the core's tool really changes, and
       // that would throw the move or the resize away.
       if (gesture) pendingTool = tool;
-      else (useTool(tool), setCursor());
+      else {
+        useTool(tool);
+        setCursor();
+      }
     },
     setColor(color) {
       doodl.setStyle({ stroke: color });

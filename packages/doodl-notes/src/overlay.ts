@@ -1676,8 +1676,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     else if (state === "commenting" && adding) closeWriting();
     // Select: an edit of the selected note's comment is left first, then the selection (Esc deselects).
     else if (state === "drawing" && selCard?.editing) selCard.dismiss();
-    else if (state === "drawing" && tool === "select" && session && (session.selection().length > 0 || selCard)) (closeSelCard(), session.deselect());
-    else stop();
+    else if (state === "drawing" && tool === "select" && session && (session.selection().length > 0 || selCard)) {
+      closeSelCard();
+      session.deselect();
+    } else stop();
   }
 
   /** The hand-off menu: open it above the dock, or close it. */

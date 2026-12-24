@@ -279,7 +279,7 @@ describe("the notes' text on the page", () => {
     await cta(page).evaluate((button) => button.parentElement!.parentElement!.style.setProperty("background", "oklch(0.3 0.1 250 / 0.5)", "important"));
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.waitForFunction(() => /^rgb\(/.test(document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!.style.getPropertyValue("--halo")) && document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!.style.getPropertyValue("--halo") !== "rgb(245, 245, 245)");
-    const [r, g, b] = (await halo(page)).color.match(/\d+/g)!.map(Number);
+    const [r, , b] = (await halo(page)).color.match(/\d+/g)!.map(Number);
     // Half of a dark blue over white: mid-tone, blue the strongest.
     expect(r! > 60 && r! < 200 && b! > r!).toBe(true);
     expect(errors).toEqual([]);

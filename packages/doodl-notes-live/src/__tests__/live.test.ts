@@ -275,7 +275,7 @@ it("what someone said of who they are connected to goes with them", async () => 
 });
 
 it("the host's word on who someone is goes before a guest's", async () => {
-  const { ann, link } = await two();
+  const { link } = await two();
   const [cat, dan] = [tab("cat"), tab("dan")];
   net.blocks = (a, b) => [a, b].sort().join() === "cat,dan";
   await join(cat, link);

@@ -79,7 +79,6 @@ describe("dragging", () => {
   const box = async (locator: Locator): Promise<Rect> => (await locator.boundingBox())!;
   const bar = (page: Page) => page.locator(".dock");
   const grip = (page: Page) => page.locator(".dock .grip");
-  const viewport = (page: Page) => page.viewportSize()!;
   const shot = async (page: Page, name: string) => {
     if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
   };
