@@ -1,5 +1,9 @@
 # @n-uf/doodl-go
 
+## Unreleased
+
+- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor, on images and on PDF pages (see the `@n-uf/doodl` changelog). To keep the old ones, set them on `TOOL_CONFIGS` of `@n-uf/doodl` before the first render, for example `TOOL_CONFIGS.rect.cursor = "crosshair"`.
+
 ## 26.12.1 — 2026-12-23
 
 - No changes of its own; follows `@n-uf/doodl` 26.12.1 (freehand strokes are clicked along the curve you see, the text marker works on large type in a PDF).
