@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 import { DEFAULT_HIT_TOLERANCE } from "../config";
+import { getToolCursor } from "../tools";
 import type { DrawShape } from "../types";
 import {
   addView,
@@ -236,8 +237,9 @@ describe("two views of one document", () => {
     const one = addView(doc, "1");
     const two = addView(doc, "2");
     doc.setTool("rect");
-    expect(one.canvas.style.cursor).toBe("crosshair");
-    expect(two.canvas.style.cursor).toBe("crosshair");
+    const cursor = getToolCursor("rect", doc.style.stroke);
+    expect(one.canvas.style.cursor).toBe(cursor);
+    expect(two.canvas.style.cursor).toBe(cursor);
   });
 
   it("views come and go: the marks, the selection and the history stay in the document", () => {

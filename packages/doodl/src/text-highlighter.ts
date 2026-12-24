@@ -40,6 +40,8 @@ export interface HighlighterHost {
   readonly canvas: HTMLCanvasElement;
   readonly view: View;
   readonly touch: boolean;
+  /** The cursor of the active tool */
+  cursor: () => string;
   /** Show a preview on the page, or clear the one shown last */
   preview: (shape: DrawShape | null) => void;
 }
@@ -62,7 +64,7 @@ export type MakeHighlighter = (host: HighlighterHost) => TextHighlighter;
 
 export function makeTextHighlighter(options: TextHighlighterOptions = {}): MakeHighlighter {
   const { mergeHighlights = true, selectionOptions } = options;
-  return ({ document: doc, pageId, canvas, view, touch, preview: show }) => {
+  return ({ document: doc, pageId, canvas, view, touch, cursor, preview: show }) => {
     let layer: HTMLElement | null = null;
     let driver: SelectionDriver | null = null;
 
@@ -74,8 +76,10 @@ export function makeTextHighlighter(options: TextHighlighterOptions = {}): MakeH
     /** The driver runs for the text-highlight tools while the document is editable. */
     const update = (): void => {
       driver?.setScale(view.scale);
-      if (selectsText(doc.tool) && !doc.readOnly) driver?.enable();
-      else driver?.disable();
+      if (selectsText(doc.tool) && !doc.readOnly) {
+        driver?.setCursor(cursor());
+        driver?.enable();
+      } else driver?.disable();
     };
 
     const preview = (rects: Bounds[] | null): void => {
