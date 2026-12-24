@@ -11,6 +11,15 @@ import { expect, it } from "vitest";
 import manifest from "../../package.json";
 import config from "../../tsup.config";
 
+it("names no script for jsDelivr's short address, which would not find the room file", () => {
+  // jsDelivr answers `/npm/@n-uf/doodl-notes-live` with the file itself. unpkg sends the browser on to the file's own address.
+  const room = (script: string): string => new URL("./doodl-notes-room-X.js", script).pathname;
+  expect(room("https://cdn.jsdelivr.net/npm/@n-uf/doodl-notes-live")).toBe("/npm/@n-uf/doodl-notes-room-X.js");
+  expect(room("https://unpkg.com/@n-uf/doodl-notes-live@1.0.0/dist/doodl-notes-live.js")).toBe("/@n-uf/doodl-notes-live@1.0.0/dist/doodl-notes-room-X.js");
+  expect(manifest).not.toHaveProperty("jsdelivr");
+  expect(manifest.unpkg).toBe("./dist/doodl-notes-live.js");
+});
+
 it("each file begins with the banner, and the room file with the licences of what is in it", async () => {
   const outDir = await mkdtemp(join(tmpdir(), "doodl-notes-live-"));
   try {
