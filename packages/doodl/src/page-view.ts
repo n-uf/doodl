@@ -1009,7 +1009,7 @@ export class PageView {
   private _onToolChange(): void {
     this.cancel();
     // Always written, and the tool's own: the pointer's next move says what it is over
-    this._setToolCursor();
+    if (!this.document.readOnly) this._setCursor((this._restCursor = this._toolCursor()));
     this._updateTouchAction();
     this._highlighter?.update();
   }
@@ -1123,23 +1123,18 @@ export class PageView {
     return getToolCursor(tool, getToolColor(tool, style, textStyle), this._cursors);
   }
 
-  private _setToolCursor(): void {
-    this._setCursor((this._restCursor = this._toolCursor()));
-  }
-
   /**
-   * The tool's cursor for a view that has given none yet: a drawing tool's at once, and Select's
-   * own arrow where the host shows no cursor of its own, on the canvas or around it, and marks can
-   * be edited.
+   * The cursor over nothing for a view that starts, or that goes to read-only or back: a drawing
+   * tool's own, and Select's arrow where the host shows no cursor of its own, on the canvas or
+   * around it. In read-only the host's own: no tool is at work.
    */
   private _startCursor(): void {
-    if (
-      this._restCursor === null &&
-      (this.document.tool !== "select" ||
-        (!this.document.readOnly && /^(auto)?$/.test(getComputedStyle(this.canvas).cursor)))
-    ) {
-      this._setToolCursor();
-    }
+    const { tool, readOnly } = this.document;
+    this._restCursor =
+      !readOnly && (tool !== "select" || /^(auto)?$/.test(getComputedStyle(this.canvas).cursor))
+        ? this._toolCursor()
+        : null;
+    this._updateCursor();
   }
 
   /** The colour in use changed: the tool's cursor has it at once, unless another one is shown. */

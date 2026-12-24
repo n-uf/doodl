@@ -61,7 +61,7 @@ createDoodl(canvas, { cursors: false });
 
 A cursor the page gives the canvas (or an element around it) before the instance is made
 stays while Select is the tool, until the first tool change; one it sets on the canvas later stays until the next tool
-change. `destroy()` puts back what was there. `getToolCursor(tool, color)` gives the same
+change. A `readOnly` drawing has the page's cursor. `destroy()` puts back what was there. `getToolCursor(tool, color)` gives the same
 cursor for an element of your own.
 
 The cursors are `data:` images. On a page whose Content-Security-Policy has an `img-src`

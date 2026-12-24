@@ -480,9 +480,12 @@ describe("the cursor says what a press would do", () => {
     expect(canvas.style.cursor).toBe(RECT);
     doc.select(["a"]);
     expect(canvas.style.cursor).toBe("move");
-    doc.setReadOnly(true);
-    expect(canvas.style.cursor).toBe(RECT);
-    expect(cursorAt(canvas, HANDLE)).toBe(RECT);
+    doc.setReadOnly(true); // no tool is at work: the canvas's own
+    expect(canvas.style.cursor).toBe("");
+    expect(cursorAt(canvas, HANDLE)).toBe("");
+    doc.setReadOnly(false);
+    expect(canvas.style.cursor).toBe("nwse-resize");
+    expect(cursorAt(canvas, PAPER)).toBe(RECT);
   });
 
   it("a tool change writes the new tool's cursor, whatever is under the pointer", () => {
