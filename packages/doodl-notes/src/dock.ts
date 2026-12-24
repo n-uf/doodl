@@ -461,10 +461,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // flat bar is.
     const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH && idleLength() + 2 * SCREEN_MARGIN <= height));
     let y = (height - size.height) >> 1;
-    // (Only a side start's bar reads it: one the person placed keeps its own offsets, below.)
-    if (upright) {
+    if (mid && upright) {
       if (framed) hung ??= (height - idleLength()) >> 1;
-      y = Math.min(hung ?? y, height - SCREEN_MARGIN - size.height);
+      y = hung ?? y;
     }
     const dy = mid ? height - y - size.height : shown.dy;
     const { top, left } = sides(shown);
@@ -473,8 +472,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     const rise = `max(${px(dy)}, env(safe-area-inset-${top ? "top" : "bottom"}, 0px) + 8px)`;
     /** This far from the two edges of the corner, and free of the other two. */
     const from = (dy: string, dx: number) => ({ top: top ? dy : "auto", bottom: top ? "auto" : dy, left: left ? px(dx) : "auto", right: left ? "auto" : px(dx) });
-    // (A side start's bar by its top, so that not a fraction of a pixel moves at that end; its panels as for the corner.)
-    Object.assign(bar.style, from(rise, shown.dx), mid && { top: px(y), bottom: "auto" });
+    // (A side start's bar by its top, so that not a fraction of a pixel moves at that end; its panels as for the corner.
+    // The top is where `rise` puts the lower end: at `y`, and higher while the bar would pass the margin or the inset.)
+    Object.assign(bar.style, from(rise, shown.dx), mid && { top: `calc(100% - ${rise} - ${px(size.height)})`, bottom: "auto" });
     Object.assign(stack.style, { flexDirection: top ? "column" : "column-reverse", alignItems: left ? "flex-start" : "flex-end" });
     // (The side a standing bar is on: its arrow points to the middle of the page, where the menu opens.)
     bar.dataset.side = left ? "left" : "right";
