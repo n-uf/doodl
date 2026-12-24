@@ -7,6 +7,14 @@
 /* The right column's three facts, the same way: too wide, they ran past the page's edge. */
 .text .facts { flex-wrap: wrap; }
 
+/* Under 1100 px the tracker lies in the header with its dots 16 to 40 px apart, and the balloon's box, 36 px wide,
+   lay over the middle of the next dot and the one before: a press there went to the balloon. Only its picture, 20 px,
+   takes the pointer there. */
+@media (max-width: 1099px) {
+  .tr-ship { pointer-events: none; }
+  .tr-ship i { pointer-events: auto; }
+}
+
 /* The steps under the window come after it in the HTML. Their row is held from the start, so that a page painted while
    it is still arriving does not move the window when they are there. (As the design's own rows, with the steps' row at
    the height the steps have; its two other templates, for a phone and a low wide window, are not touched.) */
