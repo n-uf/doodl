@@ -147,7 +147,7 @@ footer.wrap { border-top: 1px solid var(--line); color: var(--soft); font-size: 
 @media (max-width: 760px) {
   .file-long { display: none; } .files .file-short { display: inline; }
   header nav { gap: 18px; } .look { padding-top: 34px; } .choices { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
-  .spots { --long: 84px; --thin: 16px; --in: 10px; } .k1 { transform: translate(36px, -6px); } .win { height: 264px; } .k2 { display: none; }
+  .spots { --long: 84px; --thin: 16px; --in: 10px; } .k1 { transform: translate(36px, -6px); } .win { height: 264px; } .k0, .k2 { display: none; }
   /* the code is broken where it has to be, so that all of it is seen; Copy stands below it */
   .field code { width: auto; white-space: pre-wrap; font-size: 12px !important; } .card .get-field { height: auto; } .get .pane { --row: 24px; height: 352px; } .block pre { margin-right: 12px; padding-bottom: 46px; } .block .get-copy { top: auto; bottom: 4px; } .pack { grid-template-rows: 68px minmax(0, 1fr); } .pack .field:first-child .get-copy { bottom: 16px; } .pack .field:last-child pre { margin-right: 8px; } .pack code { line-height: 21px; }
   .make { row-gap: 24px; padding-top: 24px; } .limits { grid-template-columns: minmax(0, 1fr); }
@@ -155,5 +155,5 @@ footer.wrap { border-top: 1px solid var(--line); color: var(--soft); font-size: 
 @media (max-width: 379px) { .files code { font-size: 11.5px; } }
 html:not(.js) :is(.get-copy, .get-ways, .spots, .choices, .cap.where, .live-hint, .pack, #next-code) { display: none; }
 /* Forced colours: the chosen one keeps its mark. */
-@media (forced-colors: active) { .ink { display: none; } .get-ways [aria-checked="true"], .seg :is(label:has(:checked), [aria-pressed="true"]), .seg [aria-pressed="true"] kbd { forced-color-adjust: none; background: Highlight; color: HighlightText !important; } .seg kbd { background: none !important; } .switch i::before { forced-color-adjust: none; background: Highlight; } .switch i { border: 1px solid ButtonText; } .switch i::after { forced-color-adjust: none; background: ButtonText; } .switch input:checked + i::after { background: HighlightText; } .mini { forced-color-adjust: none; } }
+@media (forced-colors: active) { .ink { display: none; } .get-ways [aria-checked="true"], .seg :is(label:has(:checked), [aria-pressed="true"]), .seg [aria-pressed="true"] kbd { forced-color-adjust: none; background: Highlight; color: HighlightText !important; } .seg kbd { background: none !important; } .switch i::before { forced-color-adjust: none; background: Highlight; box-shadow: none; } .switch i { border: 1px solid ButtonText; } .switch i::after { forced-color-adjust: none; background: ButtonText; } .switch input:checked + i::after { background: HighlightText; } .mini { forced-color-adjust: none; } }
 .calm *, .calm *::before, .calm *::after { transition: none !important; animation: none !important; }
