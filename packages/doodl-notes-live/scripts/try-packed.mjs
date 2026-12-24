@@ -24,6 +24,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import * as playwright from "playwright";
+import { checkTarball } from "../../../scripts/release-packages.mjs";
 import { OVERLAY_MARKERS } from "../../doodl-notes/scripts/react-apps.mjs";
 import { startRelay } from "./relay.mjs";
 
@@ -92,6 +93,13 @@ for (const name of PACKED) {
   execFileSync("pnpm", ["pack", "--pack-destination", work], { cwd: join(packages, name), stdio: "ignore" });
   const { version } = JSON.parse(readFileSync(join(packages, name, "package.json"), "utf8"));
   tarballs[`@n-uf/${name}`] = `file:${join(work, `n-uf-${name}-${version}.tgz`)}`;
+}
+// The release's own look at a tarball. (Its list leaves out a package that waits for its first release; this does not.)
+for (const [name, file] of Object.entries(tarballs)) {
+  await check(`tarball of ${name}: what has to be in it, and nothing else`, () => {
+    const problems = checkTarball(file.slice("file:".length));
+    must(problems.length === 0, problems.join("\n"));
+  });
 }
 
 /** An empty project with the tarballs in it, and React of this version. */

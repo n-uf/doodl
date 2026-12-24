@@ -26,6 +26,13 @@
 // works with. Add the npm name here, e.g. "@n-uf/doodl-go". Private packages
 // (doodl-notes-demo) need no entry: they are left out because they are private.
 //
+// Waiting for its first release is a private package that says how it will be
+// published (`publishConfig.access` is "public"): today doodl-notes and
+// doodl-notes-live. It is not in the list, so a merge to main publishes nothing
+// of it, at any version. The API report covers it all the same, and the version
+// bump takes it along, so that `"private": true` is all that has to go in the
+// release PR (CONTRIBUTING.md, "A new package name").
+//
 // Usage (from the repo root; `--root <dir>` points at another checkout). Every
 // command first checks lockstep versions, that each package is named
 // @n-uf/<directory> with a plain directory name, and burned versions.
@@ -97,6 +104,14 @@ export function readWorkspacePackages(root = repoRoot) {
 /** The packages a release handles: public and not frozen (still unordered). */
 export function selectReleasePackages(all, frozen = FROZEN) {
   return all.filter(({ manifest }) => !manifest.private && !frozen.has(manifest.name));
+}
+
+/** Is this the manifest of a package that waits for its first release (see above)? */
+export const isWaiting = (manifest) => manifest.private === true && manifest.publishConfig?.access === "public";
+
+/** The packages that wait for their first release, by directory name. */
+export function waitingPackages({ root = repoRoot } = {}) {
+  return readWorkspacePackages(root).filter(({ manifest }) => isWaiting(manifest));
 }
 
 /** The packages of `byName` that `pkg` depends on. */

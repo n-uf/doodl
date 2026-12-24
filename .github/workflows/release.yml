@@ -2,8 +2,9 @@ name: Release
 
 # Calendar versions (YY.M.R, _agent/versioning-policy.md), one version for all
 # released packages: every public, non-frozen package under packages/ (today
-# @n-uf/doodl, doodl-react, doodl-react-pdf, doodl-go, doodl-notes and
-# doodl-notes-live). The list is derived from the manifests by
+# @n-uf/doodl, doodl-react, doodl-react-pdf and doodl-go; doodl-notes and
+# doodl-notes-live wait for their first release, private until then). The list
+# is derived from the manifests by
 # scripts/release-packages.mjs, in dependency order; nothing here names a
 # package. A release PR bumps every listed packages/*/package.json with
 # `pnpm version:bump` and adds CHANGELOG entries; merging it to main (usually

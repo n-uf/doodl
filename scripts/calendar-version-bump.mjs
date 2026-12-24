@@ -8,15 +8,21 @@
 //
 // Usage (from the repo root): `--dry-run` prints the next version; `--apply`
 // writes it to every package's package.json via `npm version …
-// --no-git-tag-version`. Test overrides: `CALENDAR_VERSION_TODAY=YYYY-MM-DD`,
-// `CALENDAR_VERSION_CURRENT=YY.M.R`.
+// --no-git-tag-version`. A package that waits for its first release (private, see
+// `scripts/release-packages.mjs`) gets the version too and stays private;
+// the script says what to do to release it. Test overrides: `--root <dir>`,
+// `CALENDAR_VERSION_TODAY=YYYY-MM-DD`, `CALENDAR_VERSION_CURRENT=YY.M.R`.
 
 import { execFileSync } from "node:child_process";
-import { BURNED_VERSIONS, checkPackages, listReleasePackages } from "./release-packages.mjs";
+import { resolve } from "node:path";
+import { BURNED_VERSIONS, checkPackages, listReleasePackages, repoRoot, waitingPackages } from "./release-packages.mjs";
+
+const rootAt = process.argv.indexOf("--root");
+const root = rootAt < 0 ? repoRoot : resolve(process.argv[rootAt + 1]);
 
 let packages;
 try {
-  packages = listReleasePackages();
+  packages = listReleasePackages({ root });
 } catch (error) {
   // A dependency cycle, a public package on a private one, an unreadable manifest
   console.error(`Cannot work out which packages to release: ${error.message}`);
@@ -68,6 +74,16 @@ if (!process.argv.includes("--apply")) {
   process.exit(1);
 }
 
-for (const { path } of packages) {
-  execFileSync("npm", ["version", nextVersion, "--no-git-tag-version"], { cwd: path, stdio: "inherit" });
+const waiting = waitingPackages({ root });
+for (const { path, manifest } of [...packages, ...waiting]) {
+  // (npm refuses a version that is there already, as one that waits may have it.)
+  if (manifest.version !== nextVersion) execFileSync("npm", ["version", nextVersion, "--no-git-tag-version"], { cwd: path, stdio: "inherit" });
+}
+if (waiting.length > 0) {
+  console.error(
+    `\nNot in this release, because still "private": true: ${waiting.map(({ manifest }) => manifest.name).join(", ")}.\n` +
+      `They have the version ${nextVersion} too. To release them for the first time with it, change "private" to false in their\n` +
+      `package.json now, in this release PR, and not in a PR of its own. The names have to exist on npmjs before it merges:\n` +
+      `CONTRIBUTING.md, "A new package name".`,
+  );
 }

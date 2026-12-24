@@ -184,6 +184,21 @@ describe("package of a declaration (finding 5)", () => {
   it("not inside a package's node_modules", () => assert.equal(packageDirOf("/w/packages/doodl-react/node_modules/react/index.d.ts", dir), null));
 });
 
+describe("which packages are reported", () => {
+  it("the public ones, and a private one that waits for its first release", () => {
+    const packagesDir = fs.mkdtempSync(path.join(os.tmpdir(), "api-report-"));
+    after(() => fs.rmSync(packagesDir, { recursive: true, force: true }));
+    const add = (dir, manifest) => {
+      fs.mkdirSync(path.join(packagesDir, dir));
+      fs.writeFileSync(path.join(packagesDir, dir, "package.json"), JSON.stringify({ name: `@n-uf/${dir}`, ...manifest }));
+    };
+    add("demo", { private: true });
+    add("open", {});
+    add("waits", { private: true, publishConfig: { access: "public" } });
+    assert.deepEqual(publishedPackages(packagesDir).map((p) => p.dir), ["open", "waits"]);
+  });
+});
+
 describe("export subpaths (finding 7)", () => {
   const pkg = (exportsField) => ({ name: "@n-uf/x", root: "/w/packages/x", json: { exports: exportsField } });
   it("fails on a subpath without the source condition", () =>

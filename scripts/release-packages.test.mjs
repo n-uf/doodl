@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -21,6 +21,7 @@ import {
   orderByPublication,
   sortByDependencies,
   unpublishedPackages,
+  waitingPackages,
 } from "./release-packages.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "release-packages.mjs");
@@ -307,6 +308,54 @@ test("a package and its add-on, both new: the package, then the add-on, after th
   // the add-on public and the package still private is refused: nobody could install it
   const alone = scratchRoot({ ...FAMILY, "doodl-notes-live": pkg("doodl-notes-live", { peerDependencies: { "@n-uf/doodl-notes": "workspace:*" } }) });
   assert.match(cli(["list", "--root", alone], env).err, /doodl-notes-live \(public\) depends on @n-uf\/doodl-notes, which is private/);
+});
+
+/** The family with doodl-notes and its add-on waiting: private, and to be published publicly one day. */
+const WAITING = {
+  ...FAMILY,
+  "doodl-notes": { ...FAMILY["doodl-notes"], publishConfig: { access: "public" } },
+  "doodl-notes-live": pkg("doodl-notes-live", { private: true, publishConfig: { access: "public" }, peerDependencies: { "@n-uf/doodl-notes": "workspace:*" } }),
+  "doodl-notes-demo": pkg("doodl-notes-demo", { private: true, version: "1.0.0" }),
+};
+const FOUR = ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go"];
+
+test("a package that waits for its first release: nothing of it is published, before and after its placeholder is on npmjs", () => {
+  const root = scratchRoot(WAITING);
+  assert.deepEqual(names(waitingPackages({ root })), ["doodl-notes", "doodl-notes-live"]);
+  for (const known of [ON_NPMJS, [...ON_NPMJS, "@n-uf/doodl-notes@0.0.0-bootstrap", "@n-uf/doodl-notes-live@0.0.0-bootstrap"]]) {
+    const env = fakeEnv(known);
+    assert.deepEqual(cli(["list", "--root", root, "--registry", NPMJS], env).out, FOUR);
+    assert.deepEqual(cli(["unpublished", "--root", root, "--registry", NPMJS], env), { code: 0, out: [], err: "" });
+    assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS], env).out, []);
+  }
+  // public and not private any more, at a version nobody has: in the list
+  const open = (dir) => ({ ...WAITING[dir], private: false });
+  const released = scratchRoot({ ...WAITING, "doodl-notes": open("doodl-notes"), "doodl-notes-live": open("doodl-notes-live") });
+  assert.deepEqual(cli(["list", "--root", released, "--registry", NPMJS], fakeEnv(ON_NPMJS)).out, [...FOUR, "doodl-notes", "doodl-notes-live"]);
+  assert.deepEqual(waitingPackages({ root: released }), []);
+});
+
+test("the version bump takes the waiting packages along, keeps them private and says what to do", () => {
+  const root = scratchRoot(WAITING);
+  const bump = (...args) => spawnSync(process.execPath, [join(dirname(SCRIPT), "calendar-version-bump.mjs"), "--root", root, ...args], { encoding: "utf8", env: { ...process.env, CALENDAR_VERSION_TODAY: "2026-12-29" } });
+  const read = (dir) => JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8"));
+
+  assert.equal(bump("--dry-run").stdout, "26.12.0\n");
+  assert.equal(read("doodl-notes").version, "26.11.1");
+
+  const run = bump("--apply");
+  assert.equal(run.status, 0, run.stderr);
+  for (const dir of [...FOUR, "doodl-notes", "doodl-notes-live"]) assert.equal(read(dir).version, "26.12.0", dir);
+  for (const dir of ["doodl-notes", "doodl-notes-live"]) assert.equal(read(dir).private, true, dir);
+  assert.equal(read("doodl-notes-demo").version, "1.0.0");
+  assert.match(run.stderr, /still "private": true: @n-uf\/doodl-notes, @n-uf\/doodl-notes-live\./);
+  assert.match(run.stderr, /change "private" to false[^]*in this release PR[^]*CONTRIBUTING\.md/);
+
+  // with nothing waiting it says nothing of the kind
+  const plain = scratchRoot(FAMILY);
+  const quiet = spawnSync(process.execPath, [join(dirname(SCRIPT), "calendar-version-bump.mjs"), "--root", plain, "--apply"], { encoding: "utf8", env: { ...process.env, CALENDAR_VERSION_TODAY: "2026-12-29" } });
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.doesNotMatch(quiet.stderr, /private/);
 });
 
 test("early exit: a manifest-only change publishes nothing, a new version does", () => {
