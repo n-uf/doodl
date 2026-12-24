@@ -38,10 +38,11 @@ it("copies the doodl-notes.js the page runs", async () => {
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
   });
-  // Stands in for the live add-on's file: only its name matters here.
-  await page.route("**/doodl-notes-live.js", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
+  // Stand in for the live add-on's file and for a script whose query names ours: only their addresses matter here.
+  await page.route(/\/(doodl-notes-live|loader)\.js/, (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
   await page.goto(new URL("?nomount", tryout.url).href);
-  for (const url of ["/doodl-notes-live.js", "/doodl-notes.js", "/doodl-notes-anywhere.js"]) await page.addScriptTag({ url });
+  const urls = ["/doodl-notes-live.js", "/loader.js?next=/doodl-notes.js", "/doodl-notes.js#v1", "/doodl-notes-anywhere.js"];
+  for (const url of urls) await page.addScriptTag({ url });
 
   await page.getByRole("button", { name: /Use on another site/ }).click();
   await page.getByRole("button", { name: "Copy script" }).click();
