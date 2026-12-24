@@ -29,7 +29,8 @@ function createEffects() {
     attach: (doc) => ({
       effects: {
         pingBounds: () => undefined,
-        ping(shapeId, pageId, { duration = 1000 } = {}) {
+        ping(shapeIds, pageId, { duration = 1000 } = {}) {
+          const shapeId = [shapeIds].flat()[0]!;
           active = [...active.filter((effect) => effect.shapeId !== shapeId), { kind: "shape", shapeId, pageId, type: "ping", startTime: performance.now(), duration, color: [0, 0, 0] }];
           // (it wakes the views by an entry that is gone at once)
           doc.ephemeral.set({ actorId: "effects", pageId, kind: "custom" });

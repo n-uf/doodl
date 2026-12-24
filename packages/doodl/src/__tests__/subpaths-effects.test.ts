@@ -2,7 +2,7 @@
 import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EffectAnimation, EffectFrame, EffectsOptions } from "../contracts";
-import { effectsPlugin, locateFlash, ping, pulse } from "../entries/effects";
+import { effectsPlugin, halo, locateFlash, ping, pulse } from "../entries/effects";
 import type { RepaintSource } from "../kernel/view-signal";
 import { box, createBoxes } from "../kernel/__tests__/harness";
 
@@ -26,6 +26,10 @@ function createContext() {
     strokeRect: (...values: number[]) => {
       note(...values);
       mark("stroke");
+    },
+    fillRect: (...values: number[]) => {
+      note(...values);
+      mark("fill");
     },
     stroke: () => mark("stroke"),
     fill: () => mark("fill"),
@@ -243,10 +247,10 @@ describe("pingBounds", () => {
 });
 
 describe("the built-in animations", () => {
-  const all = { ping, locateFlash, pulse };
+  const all = { ping, locateFlash, pulse, halo };
   const paint = (animation: EffectAnimation, t: number, scale = 1) => {
     const { ctx, marks, numbers } = createContext();
-    animation.render(ctx, { t, bounds: { x: 10, y: 20, width: 30, height: 40 }, color: [10, 20, 30], scale });
+    animation.render!(ctx, { t, bounds: { x: 10, y: 20, width: 30, height: 40 }, color: [10, 20, 30], scale });
     return { marks, numbers };
   };
   const alphaOf = (style: string): number => Number(/^rgba\(\d+,\d+,\d+,([\d.e-]+)\)$/.exec(style)![1]);
@@ -284,10 +288,38 @@ describe("the built-in animations", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }));
     for (const animation of Object.values(all)) {
       const [early, late] = [paint(animation, 0.1), paint(animation, 0.6)];
-      expect(early.marks).toHaveLength(1);
+      // (the halo has its tint and its ring)
+      expect(early.marks).toHaveLength(animation === halo ? 2 : 1);
       expect(early.numbers).toEqual(late.numbers);
       expect(alphaOf(early.marks[0]!.style)).toBeGreaterThan(alphaOf(late.marks[0]!.style));
     }
+  });
+
+  it("go by what the caller of ping says of motion before they ask the system", () => {
+    const numbersOf = (reducedMotion: boolean | undefined, t: number): readonly number[] => {
+      const { effects } = setup();
+      const { ctx, numbers } = createContext();
+      effects.ping("a", "p1", { type: "pulse", duration: 1000, reducedMotion });
+      effects.paint(ctx, "p1", 5000 + t * 1000, 1);
+      return numbers;
+    };
+    expect(numbersOf(undefined, 0.1)).not.toEqual(numbersOf(undefined, 0.6));
+    expect(numbersOf(true, 0.1)).toEqual(numbersOf(true, 0.6));
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    expect(numbersOf(undefined, 0.1)).toEqual(numbersOf(undefined, 0.6));
+    expect(numbersOf(false, 0.1)).not.toEqual(numbersOf(false, 0.6));
+  });
+
+  it("halo lays a tint under its ring: the caller's `fill`, or a lighter tint of the colour", () => {
+    const stylesOf = (fill?: readonly [number, number, number]): string[] => {
+      const { effects } = setup();
+      const { ctx, marks } = createContext();
+      effects.ping("a", "p1", { type: "halo", color: [10, 20, 31], fill });
+      effects.paint(ctx, "p1", 5000, 1);
+      return marks.map(({ kind, style }) => `${kind} ${style}`);
+    };
+    expect(stylesOf()).toEqual(["fill rgba(132,137,143,0.4)", "stroke rgba(10,20,31,0.9)"]);
+    expect(stylesOf([1, 2, 3])).toEqual(["fill rgba(1,2,3,0.4)", "stroke rgba(10,20,31,0.9)"]);
   });
 
   it("leave the canvas's state as it was", () => {

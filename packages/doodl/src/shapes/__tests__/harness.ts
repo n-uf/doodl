@@ -290,6 +290,7 @@ export function toolOn(id: string, shapes: readonly StandardShape[] = [], more: 
       return add !== null;
     },
     editText: (target) => void edited.push(target),
+    emitShapeClick: () => undefined,
     ...more,
   };
   return { doc, ctx, previews, edited, changes, shapes: () => doc.getPageSnapshot("main"), begin: (event: ToolPointerEvent) => tool.begin!(ctx, event)! };

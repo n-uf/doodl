@@ -6,20 +6,37 @@ const EDITABLE = 'input,textarea,select,[contenteditable]:not([contenteditable="
 const BLOCK = "address,article,aside,blockquote,button,dd,div,dt,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,li,main,nav,option,p,pre,section,select,td,textarea,th";
 
 /**
+ * Whether a reader sees a space, or the end of a line, between two boxes of text that follow each other, whichever of
+ * them is to the left. The index and the extraction ask the same, so what is found is what is read. `false` for a box
+ * of no size: it is not shown, or nothing here has a layout. (Internal.)
+ */
+export const hasVisualTextGap = (prev: Bounds, next: Bounds): boolean => {
+  if (!(prev.width || prev.height) || !(next.width || next.height)) return false;
+  const height = Math.min(prev.height, next.height) || Math.max(prev.height, next.height);
+  const between = Math.max(prev.x, next.x) - Math.min(prev.x + prev.width, next.x + next.width);
+  return Math.abs(prev.y + prev.height / 2 - next.y - next.height / 2) > height * 0.5 || between > height * 0.1;
+};
+
+/** Whether there is a gap between two elements that hold one text each, as those of PDF.js do. The box of any other says nothing of its text. */
+const areApart = (prev: Element | null | undefined, next: Element | null): boolean =>
+  !!prev && !!next && prev !== next && prev.childNodes.length + next.childNodes.length < 3 && hasVisualTextGap(prev.getBoundingClientRect(), next.getBoundingClientRect());
+
+/**
  * Reads the text of a DOM text layer once, for searching, extracting and marking.
  *
  * Reading it measures nothing, so it is cheap on a page of any size: only `getRects` asks the browser
- * for boxes. The text of two nodes is joined as it is ("SOFT" and "WARE" are one word), with one space
- * where the markup ends a line: a `<br>`, or the edge of a block. That space is in no node.
+ * for boxes, and `measureGaps`. The text of two nodes is joined as it is ("SOFT" and "WARE" are one word), with one
+ * space where the markup ends a line: a `<br>`, or the edge of a block. That space is in no node.
  */
 export const createTextLayerIndex: (layer: HTMLElement, options?: TextLayerIndexOptions) => TextLayerIndex = (
   layer,
-  { scale = 1, offset = { x: 0, y: 0 }, skipEditable = false, filterNode } = {}
+  { scale = 1, offset = { x: 0, y: 0 }, skipEditable = false, filterNode, measureGaps } = {}
 ) => {
   const page = layer.ownerDocument;
   const nodes: { node: Text; start: number }[] = [];
   let text = "";
   let block: Element | null | undefined;
+  let last: Element | null | undefined;
   let lineEnded = false;
 
   // 5: elements and text (`NodeFilter` is not there on every page a layer comes from)
@@ -40,9 +57,10 @@ export const createTextLayerIndex: (layer: HTMLElement, options?: TextLayerIndex
 
     const own = parent?.closest(BLOCK);
     // (a soft hyphen at the end of a line: the word goes on)
-    if (text && (lineEnded || own !== block) && !/[\s\u00AD]$/.test(text) && !/^\s/.test(node.data)) text += " ";
+    if (text && !/[\s\u00AD]/.test(text.slice(-1)) && !/^\s/.test(node.data) && (lineEnded || own !== block || (measureGaps && areApart(last, parent)))) text += " ";
     nodes.push({ node, start: text.length });
     text += node.data;
+    last = parent;
     block = own;
     lineEnded = false;
   }

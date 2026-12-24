@@ -17,11 +17,11 @@ import type {
 import { cursorToCss } from "../kernel/cursors";
 import { isSameList } from "../kernel/same-list";
 import { isPainted } from "../kernel/styles";
-import { type RepaintSource, VIEW_CHANGE } from "../kernel/view-signal";
+import { type ClickSink, type RepaintSource, SHAPE_CLICK, VIEW_CHANGE } from "../kernel/view-signal";
 import { isInside, shiftInto } from "./bounds";
 import { createMeasurer } from "./measure";
 import { cullShapes } from "./paint-shapes";
-import type { ViewToolContext } from "./tool-context";
+import { clickGesture, findAt, isClickable, type ViewToolContext } from "./tool-context";
 
 /** With more shapes than this, those that rest are painted once while something is drawn or dragged. */
 const DENSE_PAGE = 150;
@@ -162,7 +162,8 @@ export function mountView<TShape extends BaseShape>(
     for (const entry of entries) paint(screen!, entry.shapes ?? []);
     screen!.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offset.x, dpr * offset.y);
     screen!.save();
-    const isRunning = doc.effects?.paint(screen!, pageId, performance.now(), scale);
+    const pageSize = doc.getPageSize(pageId) ?? { width: size.width / scale, height: size.height / scale };
+    const isRunning = doc.effects?.paint(screen!, pageId, performance.now(), scale, pageSize);
     screen!.restore();
     const tool = toolNow();
     for (const one of new Set([select, tool])) {
@@ -255,6 +256,9 @@ export function mountView<TShape extends BaseShape>(
       // The browser moves the focus with the press: an editor that opened before its end would lose it.
       if (!press) openEditor();
     },
+    emitShapeClick(shape, point, modifiers) {
+      (doc as ClickSink<TShape>)[SHAPE_CLICK]?.({ id: shape.id, pageId, shape, point, bounds: boundsOf(shape), modifiers });
+    },
   };
   // (the tools know the shapes of the document only as shapes)
   const toolContext = context as unknown as ToolContext;
@@ -262,6 +266,9 @@ export function mountView<TShape extends BaseShape>(
   // ---------------------------------------------------------------------------
   // Gestures
   // ---------------------------------------------------------------------------
+
+  /** Where nothing can be changed: the shape a press here clicks, whatever the tool. (Else the select tool tells of clicks.) */
+  const clickableAt = (point: Point): BaseShape | null => (isReadOnly() ? findAt(toolContext, point, isClickable) : null);
 
   /** The gesture came to its own end. */
   const finish = (own: Open): void => {
@@ -272,7 +279,7 @@ export function mountView<TShape extends BaseShape>(
     requestRender();
   };
 
-  const begin = (tool: ToolDef, event: ToolPointerEvent): void => {
+  const begin = (tool: Pick<ToolDef, "begin">, event: ToolPointerEvent): void => {
     const own: Open = {
       gesture: null,
       isKept: false,
@@ -318,8 +325,16 @@ export function mountView<TShape extends BaseShape>(
   const start = (event: ToolPointerEvent): void => {
     doc.setActivePage(pageId);
     const tool = toolNow();
+    const shape = clickableAt(event.point);
     if (open) open.gesture?.down?.(event);
-    else if (tool && !tool.textAction) {
+    else if (shape) {
+      const clicks = (ctx: ToolContext): ToolGesture => {
+        // (it selects, and begins nothing on a shape)
+        tool?.begin?.(ctx, event);
+        return clickGesture(ctx, event, shape);
+      };
+      begin({ begin: clicks }, event);
+    } else if (tool && !tool.textAction) {
       const isAdjusting = tool !== select && adjusts(tool) && select?.hoverCursor?.(toolContext, event);
       // (with another tool Shift belongs to the drag, and takes nothing out of the selection)
       if (isAdjusting) begin(select!, { ...event, modifiers: { ...event.modifiers, shift: false } });
@@ -462,7 +477,7 @@ export function mountView<TShape extends BaseShape>(
     if (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > TAP_SLOP) return;
     if (!tap.isHeard) options.onBeforePress?.(event, tap.event.point);
     const tool = toolNow();
-    if (isDestroyed || !tool || tool.textAction) return;
+    if (isDestroyed || (!isReadOnly() && (!tool || tool.textAction))) return;
     press = { id: event.pointerId, type: event.pointerType };
     countClick(event);
     start({ ...tap.event, clickCount: click.count });
@@ -510,7 +525,7 @@ export function mountView<TShape extends BaseShape>(
   function updateCursor(isPressed = false): void {
     if (press && open && !isPressed) return;
     const tool = toolNow();
-    let cursor = "";
+    let cursor = hover && clickableAt(hover.point) ? "pointer" : "";
     if (!isReadOnly() && tool) {
       const isOver = hover && !tool.textAction && (!open || press);
       const over = isOver && ((adjusts(tool) && select?.hoverCursor?.(toolContext, hover!)) || tool.hoverCursor?.(toolContext, hover!));

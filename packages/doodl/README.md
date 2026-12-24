@@ -94,11 +94,11 @@ Gzip (level 9) of a minified bundle of the ES module build:
 
 | What you import | Size |
 | --- | --- |
-| One shape: `createSchema`, `rectShape` | 3.3 kB (3,286 B) |
-| Painting only: `createSchema`, `paintShapes`, `standardShapes` | 9.0 kB (9,037 B) |
-| A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.0 kB (10,954 B) |
-| Lean interactive: `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.0 kB (21,029 B) |
-| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, history, keyboard, text layer, effects and state | 35.4 kB (35,388 B) |
+| One shape: `createSchema`, `rectShape` | 3.3 kB (3,306 B) |
+| Painting only: `createSchema`, `paintShapes`, `standardShapes` | 9.1 kB (9,058 B) |
+| A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.1 kB (11,050 B) |
+| Lean interactive: `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.5 kB (21,521 B) |
+| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, history, keyboard, text layer, effects and state | 37.0 kB (36,973 B) |
 
 ## Drawing tools and the selection
 
@@ -106,6 +106,49 @@ With Rectangle, Ellipse, Line, Arrow, Polygon or Text, what you draw is selected
 the selection's handles or on a selected shape then resizes or moves it, as the Select tool would (`selectTool()` has
 to be among the tools); a press anywhere else draws. Freehand and Highlight always draw. The view option
 `selectionAdjustingTools` says which tools adjust; `[]` makes every press draw.
+
+`selectionChange` says who changed the selection: `"user"`, `"host"` (your own `doc.select`, unless you give it another
+`origin`), or the origin of the transaction that did.
+
+```ts
+doc.on("selectionChange", ({ ids, byPage, origin }) => {
+  if (origin === "user") openPanelFor(ids);
+});
+doc.select([id], "replace", { origin: "list" }); // false: it was selected already
+```
+
+## Shapes that can be clicked
+
+A shape whose behavior is `clickable` fires `shapeClick` by a click with the Select tool, and in a read-only view with
+any tool. It need not be selectable, so it can be a badge or a link on the page:
+
+```ts
+import { extendBehavior } from "@n-uf/doodl";
+
+const badge = { ...shape, behavior: extendBehavior("backdrop", { clickable: true, zOrder: 150 }) };
+
+doc.on("shapeClick", ({ id, bounds, modifiers }) => openPopover(id, view.toClient(bounds)));
+```
+
+The topmost shape under the pointer counts. A drag is no click: it moves a shape that can be moved, and from any other
+it draws the selection's box. Over a shape that can only be clicked the cursor is `pointer`.
+
+## Effects
+
+With `plugins: [effectsPlugin()]` a document shows where something is: `ping`, `locateFlash`, `pulse`, `halo` (a tint
+and a ring) or `spotlight`, which darkens the page but for its targets.
+
+```ts
+import { effectsPlugin } from "@n-uf/doodl/effects";
+
+const plugins = [effectsPlugin({ animations: { dot: (ctx, { bounds }) => ctx.fillRect(bounds.x, bounds.y, 4, 4) } })];
+
+doc.effects?.ping(ids, "main", { type: "spotlight" });
+doc.effects?.pingBounds(hits, "main", { type: "halo", fill: [255, 230, 0], stagger: 80, order: "reading" });
+```
+
+An animation of your own is a function that paints one target, or an object with `render`, `renderLayer` (all targets
+of a page at once, under what `render` paints), `duration`, `color` and `fill`.
 
 ## Cursors
 
@@ -120,8 +163,8 @@ mountView(doc, canvas, { cursors: { rect: "crosshair", select: "inherit" } });
 mountView(doc, canvas, { cursors: false });
 ```
 
-A read-only view shows no tool cursor. `CURSORS` has the drawings, and `cursorToCss(cursor, color)` makes a CSS value
-of one for an element of your own.
+A read-only view shows no tool cursor, only `pointer` over a shape that can be clicked. `CURSORS` has the drawings, and
+`cursorToCss(cursor, color)` makes a CSS value of one for an element of your own.
 
 The cursors are `data:` images. On a page whose Content-Security-Policy has an `img-src` without `data:`, the browser
 shows its own cursor in their place and reports the blocked image in the console; `cursors: false` asks for no image.
@@ -205,5 +248,12 @@ const matches = findTextInLayer(index, "$10", { accept: amount });
   `"substring"` mode (the default) and put the whole rule in `accept`.
 
 `usePdfFind` (`@n-uf/doodl-react-pdf`) takes the same `accept` and passes it to every page's search.
+
+## The cells of a table: `measureGaps`
+
+A PDF has nothing between the cells of a table, so "Amount" and "100" beside each other are the one word "Amount100".
+`createTextLayerIndex(layer, { measureGaps: true })` reads where the elements are and has a space for a gap one can
+see. It is off by default, as it reads the layout; `bindTextLayer` and `usePdfFind` have it on. The space counts in all
+offsets: give your own index the same setting as the text layer whose `anchor` you look up in it.
 
 See the [repository README](../../README.md) for package graph and docs links.

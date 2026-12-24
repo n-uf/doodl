@@ -12,6 +12,7 @@ import type {
   HistorySnapshot,
   PageId,
   RenderConfig,
+  SelectionOptions,
   ShapeId,
   ShapeStyle,
   Size,
@@ -26,6 +27,7 @@ import { createEphemeral } from "./ephemeral";
 import { unionBounds } from "./geometry";
 import { DEFAULT_STYLE } from "./styles";
 import { createTransaction, type Entry, isSame, type Transaction } from "./transaction";
+import { type ClickSink, SHAPE_CLICK } from "./view-signal";
 
 interface Page<TShape> {
   size: Size | null;
@@ -212,9 +214,12 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
     selection = { ids: next, byPage };
     return true;
   };
-  const setSelection = (ids: readonly ShapeId[]): void => {
-    if (running) running.select(ids);
-    else if (applySelection(ids)) tell("selectionChange", selection);
+  const tellSelection = (origin: string): void => tell("selectionChange", { ...selection, origin });
+  const setSelection = (ids: readonly ShapeId[], { origin = "host" }: SelectionOptions = {}): boolean => {
+    running?.select(ids);
+    if (running || !applySelection(ids)) return false;
+    tellSelection(origin);
+    return true;
   };
   /** The selected shapes the user may delete or change. */
   const selectedFor = (use: "deletable" | "editable"): TShape[] =>
@@ -279,7 +284,7 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
         };
         emit("change", transaction);
       }
-      if (isSelectionNew) tell("selectionChange", selection);
+      if (isSelectionNew) tellSelection(origin);
       if (transaction && recordHistory && patches.length) {
         history?.record(transaction);
         syncHistory();
@@ -329,9 +334,10 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
     });
   };
 
-  const doc: DoodlDocument<TShape> = {
+  const doc: DoodlDocument<TShape> & ClickSink<TShape> = {
     schema,
     tools,
+    [SHAPE_CLICK]: (event) => batch(() => emit("shapeClick", event)),
     get hasHistory() {
       return history !== null;
     },
@@ -434,7 +440,7 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
     },
 
     getSelection: () => selection,
-    select(ids, mode = "replace") {
+    select(ids, mode = "replace", options) {
       const wanted = new Set(mode === "replace" ? [] : selection.ids);
       const seen = new Set<ShapeId>();
       for (const id of ids) {
@@ -447,10 +453,10 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
           else wanted.add(member);
         }
       }
-      setSelection([...wanted]);
+      return setSelection([...wanted], options);
     },
-    selectAll: (pageId = activePageId) => setSelection(doc.getPageSnapshot(pageId).map((shape) => shape.id)),
-    clearSelection: () => setSelection([]),
+    selectAll: (pageId = activePageId, options) => setSelection(doc.getPageSnapshot(pageId).map((shape) => shape.id), options),
+    clearSelection: (options) => setSelection([], options),
     deleteSelection() {
       const shapes = selectedFor("deletable");
       if (!shapes.length) return false;

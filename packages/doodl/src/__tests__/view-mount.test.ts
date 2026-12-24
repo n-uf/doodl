@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** A view's pointer, cursor, canvas and options. What the select tool does is in `view-select`. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ToolDef, ToolGesture, ToolPointerEvent } from "../contracts";
+import type { EffectsController, ToolDef, ToolGesture, ToolPointerEvent } from "../contracts";
 import { CURSORS, cursorToCss } from "../kernel/cursors";
 import { VIEW_CHANGE } from "../kernel/view-signal";
 import { createTestHistory } from "../kernel/__tests__/harness";
@@ -504,6 +504,20 @@ describe("painting", () => {
     doc.ephemeral.set({ actorId: "peer:1", pageId: "p", kind: "transform", hidesIds: ["a"], shapes: [plate("a2", 110, 100, 50, 50)] });
     runFrame();
     expect(takePainted(canvas)).toEqual(["b", "a2"]);
+  });
+
+  it("tells the effects how large the page is: as the document says, else what the canvas shows of it", () => {
+    const paint = vi.fn(() => false);
+    const effects = { paint } as unknown as EffectsController;
+    const { doc, view } = mount([], { scale: 2, doc: { plugins: [{ name: "effects", attach: () => ({ effects }) }] } });
+    const sizeNow = (): unknown => {
+      view.renderNow();
+      const [, pageId, , scale, size] = paint.mock.lastCall as unknown as Parameters<EffectsController["paint"]>;
+      return [pageId, scale, size];
+    };
+    expect(sizeNow()).toEqual(["p", 2, { width: 500, height: 500 }]);
+    doc.setPage("p", { width: 600, height: 800 });
+    expect(sizeNow()).toEqual(["p", 2, { width: 600, height: 800 }]);
   });
 
   it("leaves out what is not in sight", () => {

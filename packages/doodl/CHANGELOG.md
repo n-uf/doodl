@@ -23,6 +23,11 @@ Version 2: a new engine and a new API. Code written for 26.x has to be changed; 
   - A test that compares `canvas.style.cursor` with `"crosshair"` or `"text"` has to compare it with `cursorToCss(CURSORS.rect, color)`, or set `cursors: false`.
 - New: `createDoodl` and `mountView` take `cursors`: your own CSS cursors by tool, or `false` for the browser's.
 - New: `CURSORS`, the drawings of the built-in tools' cursors, and `cursorToCss(cursor, color)`, which makes a CSS value of one for an element of your own (types `CursorDescriptor` and `CursorName`).
+- New option `clickable` of a shape's behavior: a click on the shape fires `shapeClick` of the document, also in a read-only view and for a shape that is locked or not selectable. Over one that can only be clicked the cursor is `pointer`. A tool of your own tells of a click with `ctx.emitShapeClick`.
+- Change: `selectionChange` has the `origin` of the change: `"user"`, `"host"`, or that of the transaction. `doc.select`, `doc.selectAll` and `doc.clearSelection` take an `origin` (default `"host"`) and return whether the selection changed.
+- New: `halo` and `spotlight`, two more animations of `effectsPlugin`: a tint with a ring, and a page that gets dark but for the targets.
+- Change: `ping` and `pingBounds` take one target or several, with `stagger`, `order`, `fill` and `reducedMotion` among the options. An animation of your own can be a plain function, and can paint a page as a whole with `renderLayer`.
+- New option `measureGaps` of `createTextLayerIndex` and `bindTextLayer`: a visible gap between two spans is a space, so the cells of a table in a PDF are words of their own. It is on for `bindTextLayer`, so the offsets of a text markup's `anchor` count such spaces.
 - Fix: leaving the text marker puts back the cursor the text layer had. It set it to `default`.
 - Fix: a CommonJS file in TypeScript with `moduleResolution` `node16` or `nodenext` gets the types for `require`. It got the ones of the ES module, and error TS1479.
 

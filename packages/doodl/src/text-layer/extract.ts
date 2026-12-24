@@ -1,5 +1,6 @@
 // On its own on purpose: doodl-notes takes this file and the index, and nothing of search, binding or markup.
 import type { BaseShape, Bounds, ExtractTextOptions, OrientedBox, Point, Schema, ShapeDef, TextLayerIndex } from "../contracts";
+import { hasVisualTextGap } from "./text-layer-index";
 
 /** What text is taken from. */
 export interface TextArea {
@@ -59,9 +60,7 @@ const readGlyphs = (index: TextLayerIndex, { bounds, reach = bounds }: TextArea,
       const box = index.getRects(at, at + char.length)[0];
       if (box && before && starts.has(at)) {
         // Two nodes that touch hold one word. (Fonts that replace a PDF's own overlap a little.)
-        const height = Math.min(before.height, box.height);
-        const gap = -sharedWidth(before, box);
-        apart ||= !onOneLine(before, box) || gap > height * 0.1 || gap < height * -0.2;
+        apart ||= hasVisualTextGap(before, box) || sharedWidth(before, box) > Math.min(before.height, box.height) * 0.2;
       }
       glyphs.push({ char, start: at, box, apart });
       before = box ?? before;

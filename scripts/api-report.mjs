@@ -65,7 +65,10 @@ export const COLLISION_ALLOWLIST = [];
  *   lean-interactive   21,020 B 15,000 B  createCoreDoodl + registerBuiltinShapes       38,094 B   45 %
  *   full-interactive   34,466 B 26,500 B  createDoodl + registerBuiltinShapes           46,354 B   26 %
  *
- * `full-interactive` has `selectTool`, which v1's createDoodl always had.
+ * `full-interactive` has `selectTool`, which v1's createDoodl always had. Its ceiling went from 36,200 B to 37,200 B the
+ * same day, for the features of the council's Follow-up Ruling #2: `halo`, `spotlight`, `renderLayer`, pings of several
+ * targets with `stagger`, `clickable` and `shapeClick`, the `origin` of `selectionChange`, and `measureGaps`. The other
+ * four stayed as they were.
  *
  * `excludes` are the parts, below src/, that must not reach that bundle: a folder ends with
  * a slash, and a module goes without its extension, so "shapes/line" is shapes/line.ts and
@@ -136,7 +139,7 @@ export const CORE_SIZE_BUDGETS = [
       "./effects": ["effectsPlugin"],
       "./state": ["serializeState", "parseState", "migrateV1State"],
     },
-    maxGzipBytes: 36_200,
+    maxGzipBytes: 37_200,
     excludes: ["export/"],
   },
 ];

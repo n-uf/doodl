@@ -55,12 +55,9 @@ export const bindKeyboard = <TShape extends BaseShape>(
       case "escape":
         // (a key that is held down does not go on from the gesture to the selection)
         if (repeat) return false;
-        if (doc.cancelGesture()) return true;
-        if (!doc.getSelection().ids.length) return false;
-        doc.clearSelection();
-        return true;
+        return doc.cancelGesture() || doc.clearSelection({ origin: "user" });
       case "selectAll":
-        doc.selectAll();
+        doc.selectAll(undefined, { origin: "user" });
         return doc.getSelection().ids.length > 0;
       case "nudge": {
         const step = shiftKey ? nudgeStepShift : nudgeStep;

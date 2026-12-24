@@ -53,7 +53,9 @@ type PageViewOptions
 type Point
 type RenderConfig
 type Schema
+type SelectionChangeEvent
 type ShapeBehavior
+type ShapeClickEvent
 type ShapeDef
 type ShapeId
 type ShapePatch
@@ -136,10 +138,15 @@ type KeyboardOptions
 
 ## ./effects
 value effectsPlugin
+value halo
 value locateFlash
 value ping
 value pulse
+value spotlight
 type EffectAnimation
+type EffectFrame
+type EffectLayerFrame
+type EffectLayerItem
 type EffectsController
 type EffectsOptions
 

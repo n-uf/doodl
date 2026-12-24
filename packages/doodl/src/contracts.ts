@@ -138,6 +138,11 @@ export interface ShapeBehavior {
   /** Its changes are part of transactions' undo. */
   readonly tracked: boolean;
   readonly deletable: boolean;
+  /**
+   * A click on it fires `shapeClick`, also in a read-only view, while it is locked, or when it is not `selectable`
+   * (default `false`).
+   */
+  readonly clickable?: boolean;
   /** Paint tier: a higher one is on top. The order inside a tier is the page's order. */
   readonly zOrder: number;
   readonly styleMode: ShapeStyleMode;
@@ -532,6 +537,17 @@ export interface DocumentSelection {
   readonly byPage: ReadonlyMap<PageId, readonly ShapeId[]>;
 }
 
+export interface SelectionOptions {
+  /** Who selects (default `"host"`), for `SelectionChangeEvent.origin`. */
+  readonly origin?: string;
+}
+
+/** The selection as it is now, and who changed it. */
+export interface SelectionChangeEvent extends DocumentSelection {
+  /** `"user"`, `"host"`, or the origin of the transaction that changed it (see `DocumentTransaction.origin`). */
+  readonly origin: string;
+}
+
 /** The shapes of a page in paint order. The same array until a shape of this page changes. */
 export type PageSnapshot<TShape extends BaseShape = BaseShape> = readonly TShape[];
 
@@ -623,11 +639,19 @@ export interface HistoryController<TShape extends BaseShape = BaseShape> {
 }
 
 export interface PingOptions {
-  /** `"ping"`, `"locateFlash"`, `"pulse"`, or one of the plugin's own animations. */
+  /** `"ping"`, `"locateFlash"`, `"pulse"`, `"halo"`, `"spotlight"`, or one of the plugin's own animations. */
   readonly type?: string;
   /** Milliseconds. */
   readonly duration?: number;
   readonly color?: readonly [r: number, g: number, b: number];
+  /** A second colour, for the animations that fill something: `halo` (default: a lighter tint of `color`). */
+  readonly fill?: readonly [r: number, g: number, b: number];
+  /** With several targets: milliseconds between the start of one and of the next (default 0: together). */
+  readonly stagger?: number;
+  /** Which target is first: as they are given (default), or the topmost, and of those on one height the leftmost. */
+  readonly order?: "given" | "reading";
+  /** Default: what the person has asked the system for (`prefers-reduced-motion`). */
+  readonly reducedMotion?: boolean;
 }
 
 /** What an animation is on: a shape, wherever it is by then, or a place on the page that is no shape. */
@@ -639,10 +663,12 @@ export type EffectTarget =
 export type ActiveEffect = EffectTarget & {
   readonly pageId: PageId;
   readonly type: string;
-  /** On the clock of `performance.now()`. */
+  /** On the clock of `performance.now()`. Still to come for one that waits for its turn (`PingOptions.stagger`). */
   readonly startTime: number;
   readonly duration: number;
   readonly color: readonly [r: number, g: number, b: number];
+  readonly fill?: readonly [r: number, g: number, b: number];
+  readonly reducedMotion?: boolean;
 };
 
 export interface EffectFrame {
@@ -651,26 +677,72 @@ export interface EffectFrame {
   /** The bounds of the shape or the place, in page units. */
   readonly bounds: Bounds;
   readonly color: readonly [r: number, g: number, b: number];
+  readonly fill?: readonly [r: number, g: number, b: number];
   readonly scale: number;
+  /** What the caller of `ping` said. Not set: ask the system (`prefers-reduced-motion`). */
+  readonly reducedMotion?: boolean;
 }
 
-export interface EffectAnimation {
-  /** Default length in milliseconds. */
+/** One target of an animation that paints a page as a whole. */
+export interface EffectLayerItem {
+  /** Another one each time the target is pinged. */
+  readonly id: string;
+  /** The same for the same shape or place. */
+  readonly targetKey: string;
+  /** In page units. */
+  readonly bounds: Bounds;
+  /** Progress, 0 to 1. */
+  readonly t: number;
+  readonly startTime: number;
   readonly duration: number;
   readonly color: readonly [r: number, g: number, b: number];
-  render(ctx: CanvasRenderingContext2D, frame: EffectFrame): void;
+  readonly fill?: readonly [r: number, g: number, b: number];
+}
+
+/** What `EffectAnimation.renderLayer` paints from: all targets of one animation on one page. */
+export interface EffectLayerFrame {
+  readonly pageId: PageId;
+  readonly pageSize: Size;
+  /** Empty while an animation that asked for more frames settles. */
+  readonly items: readonly EffectLayerItem[];
+  readonly scale: number;
+  readonly now: number;
+  /** Milliseconds since this animation was last painted on this page, 100 at most; 0 for its first frame. */
+  readonly dt: number;
+  readonly reducedMotion: boolean;
+  /** The animation's own, to keep something from frame to frame. It is of this document and page, and gone when the animation is over. */
+  readonly state: Record<string, unknown>;
+}
+
+/** How an effect looks: painted target by target (`render`), as one layer over the page (`renderLayer`), or both. */
+export interface EffectAnimation {
+  /** Default length in milliseconds (default 1200). */
+  readonly duration?: number;
+  readonly color?: readonly [r: number, g: number, b: number];
+  readonly fill?: readonly [r: number, g: number, b: number];
+  readonly render?: (ctx: CanvasRenderingContext2D, frame: EffectFrame) => void;
+  /**
+   * Called once for a page and frame, before any `render`, so what it lays over the page is under them. `true`: paint
+   * another frame, also when no target is left, until what it shows has faded out.
+   */
+  readonly renderLayer?: (ctx: CanvasRenderingContext2D, frame: EffectLayerFrame) => boolean | void;
 }
 
 /** The animations of one document. The document's `locate` and the views call it. */
 export interface EffectsController {
-  ping(shapeId: ShapeId, pageId: PageId, options?: PingOptions): void;
-  /** The same on a place that is no shape, in page units: a search hit. */
-  pingBounds(bounds: Bounds, pageId: PageId, options?: PingOptions): void;
+  /** Plays an animation on a shape, or on several at once. An id that is there twice counts once. */
+  ping(shapeIds: ShapeId | readonly ShapeId[], pageId: PageId, options?: PingOptions): void;
+  /** The same on places that are no shapes, in page units: a search hit. */
+  pingBounds(bounds: Bounds | readonly Bounds[], pageId: PageId, options?: PingOptions): void;
   /** Ends the animation of a shape, or without an id all of them. */
   clear(shapeId?: ShapeId): void;
+  /** Also those that wait for their turn. */
   getActive(pageId: PageId): readonly ActiveEffect[];
-  /** Paints a page's animations at `now`. `true`: one still runs, so paint another frame. */
-  paint(ctx: CanvasRenderingContext2D, pageId: PageId, now: number, scale: number): boolean;
+  /**
+   * Paints a page's animations at `now`. `true`: one still runs, so paint another frame. Without `pageSize` it is the
+   * document's, else that of the canvas.
+   */
+  paint(ctx: CanvasRenderingContext2D, pageId: PageId, now: number, scale: number, pageSize?: Size): boolean;
 }
 
 /** What a plugin gives the document it is attached to. */
@@ -703,8 +775,8 @@ export interface HistoryOptions {
 export interface EffectsOptions {
   /** What `ping` plays when it names no type (default `"ping"`). */
   readonly defaultType?: string;
-  /** Your own animations by name, beside the built-in ones or in their place. */
-  readonly animations?: Readonly<Record<string, EffectAnimation>>;
+  /** Your own animations by name, beside the built-in ones or in their place. A function is one that only has a `render`. */
+  readonly animations?: Readonly<Record<string, EffectAnimation | NonNullable<EffectAnimation["render"]>>>;
 }
 
 // =============================================================================
@@ -742,6 +814,8 @@ export interface ToolContext<TShape extends BaseShape = BaseShape> {
   commit(shape: TShape, label?: string): boolean;
   /** Asks the host to open its text editor: on a shape, or at a point for new text. */
   editText(target: ShapeId | Point): void;
+  /** Tells the document's `shapeClick` listeners that the user clicked a shape of this page. */
+  emitShapeClick(shape: TShape, point: Point, modifiers: DrawModifiers): void;
 }
 
 /** A gesture that a press began. */
@@ -847,13 +921,27 @@ export interface ActiveGesture {
   takeBack?(): boolean;
 }
 
+/** A click on a shape whose behavior is `clickable`: a press and a release without a drag. */
+export interface ShapeClickEvent<TShape extends BaseShape = BaseShape> {
+  readonly id: ShapeId;
+  readonly pageId: PageId;
+  readonly shape: TShape;
+  /** Where the pointer was let go, in page units. */
+  readonly point: Point;
+  /** Of everything the shape paints, in page units: `view.toClient` says where to open a popover. */
+  readonly bounds: Bounds;
+  readonly modifiers: DrawModifiers;
+}
+
 /** Each is called after the change, when every read already gives the new state. */
 export interface DocumentEvents<TShape extends BaseShape = BaseShape> {
   /** A transaction, also one of undo and redo. */
   change: DocumentTransaction<TShape>;
   /** Shapes were moved to follow the page (`reprojectPage`). Nothing to save, nothing to undo. */
   reproject: { readonly pageId: PageId };
-  selectionChange: DocumentSelection;
+  selectionChange: SelectionChangeEvent;
+  /** The user clicked a shape that is `clickable`, in any view. What is selected by the click is selected already. */
+  shapeClick: ShapeClickEvent<TShape>;
   toolChange: ToolId | null;
   styleChange: ShapeStyle;
   textStyleChange: TextStyle;
@@ -918,11 +1006,14 @@ export interface DoodlDocument<TShape extends BaseShape = BaseShape> {
 
   // Selection
   getSelection(): DocumentSelection;
-  /** Ids that are not there, or cannot be selected, are left out. */
-  select(ids: readonly ShapeId[], mode?: SelectMode): void;
+  /**
+   * Ids that are not there, or cannot be selected, are left out. This one and the next two: `false`, and no event, when
+   * the selection was that already. (Inside a transaction it changes with it, and they say `false`.)
+   */
+  select(ids: readonly ShapeId[], mode?: SelectMode, options?: SelectionOptions): boolean;
   /** Without a page: the active one. */
-  selectAll(pageId?: PageId): void;
-  clearSelection(): void;
+  selectAll(pageId?: PageId, options?: SelectionOptions): boolean;
+  clearSelection(options?: SelectionOptions): boolean;
   /** `false`: nothing that can be deleted was selected. */
   deleteSelection(): boolean;
   /** Moves the selection, in page units. Calls that follow each other closely are one undo step. */
@@ -1043,6 +1134,12 @@ export interface TextLayerIndexOptions {
   readonly skipEditable?: boolean;
   /** Which text nodes count. */
   readonly filterNode?: (node: Text) => boolean;
+  /**
+   * `true`: two elements with a visible gap between them, or on two lines, are two words, also where the markup has
+   * nothing between them: the cells of a table in a PDF. The gap is a space in `text` that is in no node. It reads the
+   * layout once for each element; default `false`: nothing is measured.
+   */
+  readonly measureGaps?: boolean;
 }
 
 /** One reading of a DOM text layer. The layer changed: make a new one. */
@@ -1129,6 +1226,11 @@ export interface PendingTextSelection {
 }
 
 export interface TextLayerOptions extends Pick<TextLayerIndexOptions, "skipEditable" | "filterNode"> {
+  /**
+   * As in `TextLayerIndexOptions`, and here the default is `true`. For an index of your own that a `TextAnchor`'s
+   * offsets are to fit, give both the same.
+   */
+  readonly measureGaps?: boolean;
   /** `"commit"` (default): a selection is a markup at once. `"host"`: `onPendingSelection` decides. */
   readonly selectionMode?: "commit" | "host";
   /** With `"host"`: erasing waits for the host too (default `false`). */

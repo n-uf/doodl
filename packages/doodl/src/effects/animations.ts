@@ -1,12 +1,16 @@
-import type { Bounds, EffectAnimation, EffectFrame, Point } from "../contracts";
+import type { Bounds, EffectAnimation, EffectFrame, EffectLayerItem, Point } from "../contracts";
 
 const BLUE = [59, 130, 246] as const;
 
-const rgba = (color: EffectFrame["color"], alpha: number): string => `rgba(${color.join()},${alpha})`;
+const rgba = (color: readonly number[], alpha: number): string => `rgba(${color.join()},${alpha})`;
 const easeOut = (t: number): number => 1 - (1 - t) ** 3;
 
-/** The person asked for less motion: then an outline stands still and only fades. */
-const isStill = (): boolean => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+/** The built-in ones that paint target by target say all of it themselves. */
+type TargetAnimation = EffectAnimation & Required<Pick<EffectAnimation, "duration" | "color" | "render">>;
+
+/** The person asked for less motion, or the caller for them: then an outline stands still and only fades. */
+export const isStill = (asked?: { readonly reducedMotion?: boolean }): boolean =>
+  asked?.reducedMotion ?? globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 const grow = ({ x, y, width, height }: Bounds, by: number): Bounds => ({ x: x - by, y: y - by, width: width + 2 * by, height: height + 2 * by });
 
@@ -41,12 +45,12 @@ const PIECES = 30;
 const POINTS_PER_PIECE = 4;
 
 /** A light runs around the shape. */
-export const ping: EffectAnimation = {
+export const ping: TargetAnimation = {
   duration: 1200,
   color: BLUE,
   render(ctx, frame) {
     const { t, bounds, color, scale } = frame;
-    if (isStill()) return strokeOutline(ctx, frame, 3, 2, 0.8 * (1 - t));
+    if (isStill(frame)) return strokeOutline(ctx, frame, 3, 2, 0.8 * (1 - t));
     const box = grow(bounds, 3 / scale);
     const round = 2 * (box.width + box.height);
     const head = (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2) * LAPS * round;
@@ -88,22 +92,90 @@ export const ping: EffectAnimation = {
 };
 
 /** A glow close around the shape, thick at first, that thins out and fades. */
-export const locateFlash: EffectAnimation = {
+export const locateFlash: TargetAnimation = {
   duration: 1100,
   color: [122, 165, 248],
   render(ctx, frame) {
     const eased = easeOut(frame.t);
-    const width = isStill() ? 4 : 7 - 5 * eased;
+    const width = isStill(frame) ? 4 : 7 - 5 * eased;
     strokeOutline(ctx, frame, width / 2, width, 0.55 * (1 - eased));
   },
 };
 
 /** A soft outline widens. */
-export const pulse: EffectAnimation = {
+export const pulse: TargetAnimation = {
   duration: 900,
   color: BLUE,
   render(ctx, frame) {
     const eased = easeOut(frame.t);
-    strokeOutline(ctx, frame, isStill() ? 3 : 3 + 10 * eased, 2, 0.45 * (1 - eased), 8);
+    strokeOutline(ctx, frame, isStill(frame) ? 3 : 3 + 10 * eased, 2, 0.45 * (1 - eased), 8);
+  },
+};
+
+/** The shape lies on a soft tint with a crisp ring around it, which widens a little while both fade. */
+export const halo: TargetAnimation = {
+  duration: 1400,
+  color: BLUE,
+  render(ctx, frame) {
+    const { t, bounds, color, fill = color.map((part) => (part + 255) >> 1), scale } = frame;
+    const light = (1 - t) ** 2;
+    const gap = isStill(frame) ? 3 : 3 + 3 * easeOut(t);
+    const box = grow(bounds, gap / scale);
+    ctx.fillStyle = rgba(fill, 0.4 * light);
+    ctx.fillRect(box.x, box.y, box.width, box.height);
+    strokeOutline(ctx, frame, gap, 2, 0.9 * light);
+  },
+};
+
+/** How dark the page gets, and how long that takes, in milliseconds. */
+const DIM = 0.45;
+const DIM_TIME = 240;
+
+/** What `spotlight` keeps from frame to frame. */
+interface Veil {
+  dimAlpha?: number;
+  /** By target: 1 shows it all, at 0 it is as dark as the page. */
+  holes?: Map<string, EffectLayerItem & { readonly open: number }>;
+}
+
+/**
+ * The page gets dark but for the targets, all of them at once. It is one veil however many there are and whenever they
+ * were pinged, so nothing gets darker than that; and it comes and goes slowly, as does each hole in it.
+ */
+export const spotlight: EffectAnimation = {
+  duration: 1800,
+  color: BLUE,
+  renderLayer(ctx, { items, pageSize: { width, height }, scale, dt, state }) {
+    const veil: Veil = state;
+    const step = dt / DIM_TIME;
+    const { dimAlpha: was = 0, holes: before = new Map() as NonNullable<Veil["holes"]> } = veil;
+    const dimAlpha = (veil.dimAlpha = Math.max(was - step * DIM, Math.min(was + step * DIM, items.length && DIM)));
+    // (one that opens while the page is dark already begins as dark as the page)
+    const holes = (veil.holes = new Map(
+      items.map((item) => [item.targetKey, { ...item, open: Math.min(1, (before.get(item.targetKey)?.open ?? 1 - was / DIM) + step) }])
+    ));
+    for (const [key, hole] of before) {
+      // (the last ones do not close: the whole veil goes)
+      const open = items.length ? hole.open - step : hole.open;
+      if (open > 0 && !holes.has(key)) holes.set(key, { ...hole, open });
+    }
+    ctx.lineWidth = 4 / scale;
+    // Each is taken out on its own: in one path, two that overlap would be dark where they do. First those that are open, so
+    // that one that is half dark does not lie on them.
+    for (const { bounds, color, t, open } of [...holes.values()].sort((a, b) => b.open - a.open)) {
+      const box = grow(bounds, 4 / scale);
+      ctx.beginPath();
+      ctx.roundRect(box.x, box.y, box.width, box.height, 4 / scale);
+      ctx.fillStyle = rgba([0, 0, 0], dimAlpha * (1 - open));
+      ctx.fill();
+      // (the outer half of the line is under the veil)
+      ctx.strokeStyle = rgba(color, (Math.min(open, 4 - 4 * t) * dimAlpha) / DIM);
+      ctx.stroke();
+      ctx.rect(0, 0, width, height);
+      ctx.clip("evenodd");
+    }
+    ctx.fillStyle = rgba([0, 0, 0], dimAlpha);
+    ctx.fillRect(0, 0, width, height);
+    return dimAlpha > 0.001;
   },
 };

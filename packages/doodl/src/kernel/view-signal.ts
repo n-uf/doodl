@@ -1,5 +1,16 @@
 /** What a view and the parts beside it tell each other. (Internal: hosts see none of it.) */
-import type { PageId } from "../contracts";
+import type { BaseShape, PageId, ShapeClickEvent } from "../contracts";
+
+/**
+ * Where a document takes a click that a view saw, for its `shapeClick` listeners. A symbol, as this is no call for hosts.
+ * (Registered, so it is one also where two copies of the package meet.)
+ */
+export const SHAPE_CLICK: unique symbol = /* @__PURE__ */ Symbol.for("doodl.shapeClick");
+
+/** What `createDocument` makes has it beside its contract. */
+export interface ClickSink<TShape extends BaseShape> {
+  readonly [SHAPE_CLICK]?: (event: ShapeClickEvent<TShape>) => void;
+}
 
 /**
  * The event a view sends on its canvas when its options changed what it is to the parts beside it: it alone became

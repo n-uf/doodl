@@ -20,17 +20,14 @@ import { SELECT_CURSOR } from "../kernel/cursors";
 import { getBoxBounds, getBoxCorners, normalizeAngle, toBox, unionBounds } from "../kernel/geometry";
 import { isInside, overlaps, shiftInto } from "./bounds";
 import { directionOf, fromLocal, getHandleCursor, HANDLE_SIZE, type HandleOptions, hitTestHandle, listHandles, toLocal } from "./handles";
-import type { ViewToolContext } from "./tool-context";
+import { clickGesture, findAt, isClickable, isDragged, tellClick, type ViewToolContext } from "./tool-context";
 
 const COLOR = "#3b82f6";
 const MARQUEE_FILL = "rgba(59,130,246,.1)";
-/** All in CSS pixels. */
-const HIT_TOLERANCE = 6;
-/** Around a shape's own handle, and around one of the box: by a finger more than by a mouse. */
+/** Around a shape's own handle, and around one of the box: by a finger more than by a mouse. In CSS pixels. */
 const OWN_TOLERANCE = 9;
 const TOUCH_TOLERANCE = 16;
-/** A press that moves less is a click. */
-const DRAG_SLOP = 3;
+const BY_USER = { origin: "user" } as const;
 /** The angles Shift holds a turn to. */
 const TURN_STEP = Math.PI / 12;
 
@@ -61,8 +58,9 @@ const boundsOf = (ctx: ToolContext, shapes: Shapes): Bounds | null => ctx.doc.sc
 /** The shapes of these ids that are still there. */
 const shapesOf = ({ doc }: ToolContext, ids: readonly ShapeId[]): Shapes => ids.flatMap((id) => doc.getShape(id) ?? []);
 const selectedOf = (ctx: ToolContext): Shapes => shapesOf(ctx, ctx.doc.getSelection().byPage.get(ctx.pageId) ?? []);
-const shapeAt = ({ doc, pageId, scale, measure }: ToolContext, point: Point): BaseShape | null =>
-  doc.schema.findTopmost(doc.getPageSnapshot(pageId), point, { tolerance: HIT_TOLERANCE / scale, measure });
+const isSelectable = ({ behavior }: BaseShape): boolean => resolveBehavior(behavior).selectable;
+/** The topmost shape a press does something with: one that can only be clicked covers what is under it. */
+const shapeAt = (ctx: ToolContext, point: Point): BaseShape | null => findAt(ctx, point, (shape) => !shape.hidden && (isSelectable(shape) || isClickable(shape)));
 
 function frameOf(ctx: ToolContext, shapes: Shapes): Frame | null {
   if (!shapes.length) return null;
@@ -162,7 +160,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
 
   const touchedBy = (ctx: ToolContext, area: Bounds): Shapes =>
     ctx.doc.getPageSnapshot(ctx.pageId).filter((shape) => {
-      const isPickable = !shape.hidden && !shape.locked && resolveBehavior(shape.behavior).selectable && ctx.doc.schema.getDef(shape.type);
+      const isPickable = !shape.hidden && !shape.locked && isSelectable(shape) && ctx.doc.schema.getDef(shape.type);
       return isPickable && isTouched(area, boxOf(ctx, shape));
     });
 
@@ -274,10 +272,10 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
   };
 
   /** A drag of the shapes. Nothing of it is in the document before the release. */
-  const drag = (ctx: ToolContext, start: ToolPointerEvent, ids: readonly ShapeId[], label: string, plan: Plan, onClick?: () => void): ToolGesture => {
+  const drag = (ctx: ToolContext, start: ToolPointerEvent, ids: readonly ShapeId[], label: string, plan: Plan, onClick?: (event: ToolPointerEvent) => void): ToolGesture => {
     let isMoved = false;
     const planned = ({ point, modifiers }: ToolPointerEvent): Shapes => {
-      isMoved ||= Math.hypot(point.x - start.point.x, point.y - start.point.y) * ctx.scale >= DRAG_SLOP;
+      isMoved ||= isDragged(ctx, start.point, point);
       // (from the document's own shapes each time, never from the preview: a handle that adds a vertex adds one, not one for each move)
       const now = isMoved ? shapesOf(ctx, ids) : [];
       return now.length ? plan(now, point, modifiers) : now;
@@ -290,7 +288,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
       },
       up(event) {
         const shapes = planned(event);
-        if (!isMoved) onClick?.();
+        if (!isMoved) onClick?.(event);
         else if ((ctx as ViewToolContext).boundsPolicy !== "reject" || isAllowed(ctx, shapes, areaOf(ctx, shapesOf(ctx, ids)))) {
           ctx.doc.transact(label, (tx) => shapes.forEach((shape) => tx.update(shape.id, () => shape)), { origin: "user" });
         }
@@ -301,11 +299,15 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
     };
   };
 
-  /** A box over nothing: what it touches is selected. */
-  const marquee = (ctx: ToolContext, { point: start }: ToolPointerEvent, isAdding: boolean): ToolGesture => {
+  /** A box over nothing, or over a shape that can only be clicked: what it touches is selected. */
+  const marquee = (ctx: ToolContext, { point: start }: ToolPointerEvent, isAdding: boolean, clicked: BaseShape | null): ToolGesture => {
+    const { doc } = ctx;
     const move = ({ point }: ToolPointerEvent): void => {
-      const area = { x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y) };
-      if (marquees.has(ctx) || Math.hypot(area.width, area.height) * ctx.scale >= DRAG_SLOP) marquees.set(ctx, area);
+      const isOpen = marquees.has(ctx);
+      if (!isOpen && !isDragged(ctx, start, point)) return;
+      marquees.set(ctx, { x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y) });
+      // (not at the press: a click leaves the selection as it is)
+      if (!isOpen && !isAdding) doc.clearSelection(BY_USER);
     };
     return {
       move,
@@ -314,7 +316,8 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
         const area = marquees.get(ctx);
         marquees.delete(ctx);
         const ids = area ? touchedBy(ctx, area).map(({ id }) => id) : [];
-        if (ids.length) ctx.doc.select(ids, isAdding ? "add" : "replace");
+        if (ids.length) doc.select(ids, isAdding ? "add" : "replace", BY_USER);
+        if (!area && clicked) tellClick(ctx, clicked, event);
         return "done";
       },
       cancel: () => void marquees.delete(ctx),
@@ -353,31 +356,43 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
       }
 
       const shape = shapeAt(ctx, point);
-      if (!shape) {
-        if (!modifiers.shift) doc.clearSelection();
-        return marquee(ctx, event, modifiers.shift);
+      if (!shape || !isSelectable(shape)) {
+        // (where nothing can be changed the view tells of clicks, whatever the tool)
+        if (shape && !canEdit(ctx)) return null;
+        if (!shape && !modifiers.shift) doc.clearSelection(BY_USER);
+        return marquee(ctx, event, modifiers.shift, shape);
       }
       const isSelected = (): boolean => doc.getSelection().ids.includes(shape.id);
       const wasSelected = isSelected();
-      if (modifiers.shift) doc.select([shape.id], "toggle");
-      else if (!wasSelected) doc.select([shape.id]);
+      if (modifiers.shift) doc.select([shape.id], "toggle", BY_USER);
+      else if (!wasSelected) doc.select([shape.id], "replace", BY_USER);
       const ids = movableIds();
-      if (!canEdit(ctx) || !isSelected() || !ids.includes(shape.id)) return null;
+      if (!canEdit(ctx)) return null;
+      if (!isSelected() || !ids.includes(shape.id)) return isClickable(shape) ? clickGesture(ctx, event, shape) : null;
 
-      return drag(ctx, event, ids, "Move", planMove(ctx, shapesOf(ctx, ids), point), () => {
-        if (modifiers.shift) return;
-        // A click on one of several leaves that one.
-        if (wasSelected && doc.getSelection().ids.length > 1) doc.select([shape.id]);
-        if (!isDouble || doc.getPageOf(shape.id) !== pageId) return;
-        const modes = defOf(ctx, shape).capabilities?.editModes;
-        if (modes?.includes("text")) ctx.editText(shape.id);
-        else if (modes?.includes("vertex") && doc.getSelection().ids.length === 1) vertexModes.add(doc.getSelection());
+      return drag(ctx, event, ids, "Move", planMove(ctx, shapesOf(ctx, ids), point), (end) => {
+        try {
+          if (modifiers.shift) return;
+          // A click on one of several leaves that one.
+          if (wasSelected && doc.getSelection().ids.length > 1) doc.select([shape.id], "replace", BY_USER);
+          if (!isDouble || doc.getPageOf(shape.id) !== pageId) return;
+          const modes = defOf(ctx, shape).capabilities?.editModes;
+          if (modes?.includes("text")) ctx.editText(shape.id);
+          else if (modes?.includes("vertex") && doc.getSelection().ids.length === 1) vertexModes.add(doc.getSelection());
+        } finally {
+          tellClick(ctx, shape, end);
+        }
       });
     },
 
     hoverCursor(ctx, { point, pointerType }) {
       const grab = grabAt(ctx, point, pointerType === "touch");
-      if (!grab) return null;
+      if (!grab) {
+        // (With another tool the answer says whether a press adjusts the selection, and here it does not. And a page that has
+        // nothing to click is not searched with every move.)
+        const shape = ctx.doc.getSnapshot().tool === "select" && findAt(ctx, point, isClickable) && shapeAt(ctx, point);
+        return shape && isClickable(shape) && !(isSelectable(shape) && isMovable(shape)) ? "pointer" : null;
+      }
       return grab.kind === "own" ? (grab.handle.cursor ?? "move") : grab.kind === "box" ? getHandleCursor(grab.name, grab.frame.box.rotation) : "move";
     },
 

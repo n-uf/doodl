@@ -276,7 +276,7 @@ describe("the core's budgets", () => {
         ["render-only", 9_500],
         ["headless-doc", 11_500],
         ["lean-interactive", 22_100],
-        ["full-interactive", 36_200],
+        ["full-interactive", 37_200],
       ]
     ));
   it("no profile holds how an SVG is written", () => {

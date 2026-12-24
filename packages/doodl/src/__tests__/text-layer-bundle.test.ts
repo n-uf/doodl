@@ -36,7 +36,8 @@ describe("a bundle that only extracts text", () => {
   it("has the index and the extraction, and nothing of search, binding or markup", async () => {
     const { files, gzip } = await bundle("createTextLayerIndex, extractTextInBounds, extractTextInShape");
     expect(files.sort()).toEqual(["src/text-layer/extract.ts", "src/text-layer/text-layer-index.ts"]);
-    expect(gzip).toBeLessThan(2_600);
+    // (2,560 B, and 125 B for `measureGaps` and the rule of a visible gap that the two share)
+    expect(gzip).toBeLessThan(2_700);
   });
 
   it("the tools are only themselves, with the cursors they hold", async () => {

@@ -81,7 +81,8 @@ export const bindTextLayer: <TShape extends BaseShape>(
     const offset = { x: origin.x - box.left, y: origin.y - box.top };
     const place = `${scale} ${offset.x.toFixed(2)} ${offset.y.toFixed(2)}`;
     if (!index || place !== indexPlace || index.nodes.some(({ node }) => !node.isConnected)) {
-      index = createTextLayerIndex(layer, { scale, offset, skipEditable: options.skipEditable, filterNode: options.filterNode });
+      const { skipEditable, filterNode, measureGaps = true } = options;
+      index = createTextLayerIndex(layer, { scale, offset, skipEditable, filterNode, measureGaps });
       indexPlace = place;
     }
     return index;
