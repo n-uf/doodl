@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /** The index of a text layer, and the text under a box or a shape. */
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { BaseShape, Bounds, EllipseShape, FreehandShape, RectShape, Schema, ShapeDef } from "../contracts";
+import type { BaseShape, Bounds, EllipseShape, FreehandShape, LineShape, RectShape, Schema, ShapeDef } from "../contracts";
+import { createLine, createRect, createUnderline, freehandShape, lineShape, rectShape } from "../entries/shapes";
 import { extractTextInBounds, extractTextInShape } from "../text-layer/extract";
 import { createTextLayerIndex } from "../text-layer/text-layer-index";
 import { CHAR, element, installLayout, LINE, measured, mountCaptured, mountLayer, pdfLines, place, row, type CapturedLine } from "./fixtures/text-layer/layout";
@@ -291,6 +292,50 @@ describe("the text under a shape", () => {
       ],
     };
     expect(extractTextInShape(index, stroke, freehandDef, { snap: "word" })).toBe("here");
+  });
+
+  describe("the built-in shapes", () => {
+    const LINES = ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"];
+    const style = { fill: "none", stroke: "#000", strokeWidth: 2 };
+    const line = (from: readonly [number, number], to: readonly [number, number], more: Partial<LineShape> = {}): LineShape =>
+      createLine({ start: { x: from[0], y: from[1] }, end: { x: to[0], y: to[1] }, style, ...more });
+
+    it("a level line and an upright one take what they go through", () => {
+      const index = createTextLayerIndex(pdfLines(LINES));
+      const level = line([20, 30], [70, 30]);
+      expect(lineShape.getOBB(level).height).toBe(0);
+      expect(extractTextInShape(index, level, lineShape)).toBe("bbbbb");
+      expect(extractTextInShape(index, line([20, 30], [70, 30], { endHead: "arrow" }), lineShape)).toBe("bbbbb");
+      expect(extractTextInShape(index, level, lineShape, { snap: "word" })).toBe("bbbbbbbbbb");
+      const upright = line([45, 0], [45, 60]);
+      expect(lineShape.getOBB(upright).width).toBe(0);
+      expect(extractTextInShape(index, upright, lineShape)).toBe("a b c");
+      // one between the lines goes through none
+      expect(extractTextInShape(index, line([20, 40], [70, 40]), lineShape)).toBe("");
+      expect(extractTextInShape(index, line([200, 30], [270, 30]), lineShape)).toBe("");
+    });
+
+    it("a wide line takes what is under its stroke, beside its box", () => {
+      const index = createTextLayerIndex(pdfLines(LINES));
+      expect(extractTextInShape(index, line([25, 40], [65, 40], { style: { ...style, strokeWidth: 24 } }), lineShape)).toBe("bbbbb ccccc");
+    });
+
+    it("a level pen stroke, also one that has no width, means the words it goes through", () => {
+      const index = createTextLayerIndex(pdfLines(["sign here please"]));
+      const under = createUnderline({ x: 50, y: 0, width: 40, height: 10 }, style, { gap: 0 })!;
+      expect(freehandShape.getOBB(under).height).toBe(0);
+      expect(extractTextInShape(index, under, freehandShape)).toBe("here");
+      const bare: FreehandShape = { ...under, style: { fill: "none", stroke: "none", strokeWidth: 0 } };
+      expect(extractTextInShape(index, bare, freehandShape, { snap: "word" })).toBe("here");
+      const none: FreehandShape = { ...bare, points: [], closed: true };
+      expect(extractTextInShape(index, none, freehandShape)).toBe("");
+    });
+
+    it("a shadow does not make a small mark in a word mean another one", () => {
+      const index = createTextLayerIndex(pdfLines(LINES));
+      const mark = createRect({ x: 42, y: 25, width: 3, height: 10, style: { fill: "#ff0", shadow: { color: "#000", blur: 30, offsetY: 40 } } });
+      expect(extractTextInShape(index, mark, rectShape, { snap: "word" })).toBe("bbbbbbbbbb");
+    });
   });
 
   it("takes a schema, and gives nothing for a shape it does not have", () => {

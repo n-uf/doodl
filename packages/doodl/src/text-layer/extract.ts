@@ -3,8 +3,10 @@ import type { BaseShape, Bounds, ExtractTextOptions, OrientedBox, Point, Schema,
 
 /** What text is taken from. */
 export interface TextArea {
-  /** The box around it: text outside is not measured letter by letter. */
+  /** The box around it. */
   readonly bounds: Bounds;
+  /** Where its line and its shadow are too (default: `bounds`). Text outside is not measured letter by letter. */
+  readonly reach?: Bounds;
   contains(point: Point): boolean;
   /** Set for a box that is not turned: a letter on its edge counts by the part inside. */
   readonly upright?: boolean;
@@ -35,8 +37,8 @@ const sharedWidth = (a: Bounds, b: Bounds): number => Math.min(a.x + a.width, b.
 const meet = (a: Bounds, b: Bounds): boolean => sharedWidth(a, b) > 0 && sharedHeight(a, b) > 0;
 const onOneLine = (a: Bounds, b: Bounds): boolean => sharedHeight(a, b) >= Math.min(a.height, b.height) / 2;
 
-/** The characters of the nodes that `bounds` meets, measured; with `wholeWords` also the rest of a word that is cut into several nodes. */
-const readGlyphs = (index: TextLayerIndex, bounds: Bounds, wholeWords: boolean): Glyph[] => {
+/** The characters of the nodes that the area reaches, measured; with `wholeWords` also the rest of a word that is cut into several nodes. */
+const readGlyphs = (index: TextLayerIndex, { bounds, reach = bounds }: TextArea, wholeWords: boolean): Glyph[] => {
   const { text, nodes } = index;
   const starts = new Set(nodes.map(({ start }) => start));
   const glyphs: Glyph[] = [];
@@ -44,7 +46,7 @@ const readGlyphs = (index: TextLayerIndex, bounds: Bounds, wholeWords: boolean):
   let before: Bounds | undefined;
   for (const { node, start } of nodes) {
     let end = start + node.length;
-    if (end <= read || !index.getRects(start, end).some((rect) => meet(rect, bounds))) continue;
+    if (end <= read || !index.getRects(start, end).some((rect) => meet(rect, reach))) continue;
     let at = start;
     if (wholeWords) {
       while (at > read && !isBlank(text[at - 1]!)) at--;
@@ -77,7 +79,7 @@ export const readChars = (index: TextLayerIndex, area: TextArea): { readonly tex
   let start = 0;
   let end = 0;
   let gap = false;
-  for (const { char, start: at, box, apart } of readGlyphs(index, area.bounds, false)) {
+  for (const { char, start: at, box, apart } of readGlyphs(index, area, false)) {
     const blank = isBlank(char);
     gap ||= apart;
     if (box ? !area.contains(middle(box)) : blank) gap = true;
@@ -135,8 +137,9 @@ const trimEdges = (text: string): string =>
     .replace(/^(?:([-−.])\1+|(?![-−.][\p{L}\p{N}])[\s:;,.!?、。・，！？：；\p{Pd}−…•‣◦⁃∙·●○▪■])+/u, "");
 
 /** The words with at least half their width in the area. None: those it touches, on the line it covers most. */
-const readWords = (index: TextLayerIndex, { bounds, contains, upright }: TextArea): string => {
-  const words = toWords(readGlyphs(index, bounds, true));
+const readWords = (index: TextLayerIndex, area: TextArea): string => {
+  const { bounds, contains, upright } = area;
+  const words = toWords(readGlyphs(index, area, true));
   const inside = (box: Bounds): number => {
     const at = middle(box);
     if (!upright) return contains(at) ? box.width : 0;
@@ -191,6 +194,13 @@ export const extractTextInBounds: (index: TextLayerIndex, box: Bounds | Oriented
   options
 ) => readArea(index, areaOfBox(box), options);
 
+/** A box that is not flat: a level or an upright line has no height or no width of its own, and would meet no text. */
+const thicken = ({ x, y, width, height }: Bounds): Bounds => {
+  const w = width || 1;
+  const h = height || 1;
+  return { x: x - (w - width) / 2, y: y - (h - height) / 2, width: w, height: h };
+};
+
 /** Whether a point is inside a line that is closed from its last point to its first. */
 const isEnclosed = ({ x, y }: Point, points: readonly Point[]): boolean => {
   let enclosed = false;
@@ -212,14 +222,17 @@ export const extractTextInShape: <TShape extends BaseShape>(
   def: Schema<TShape> | ShapeDef<TShape["type"], TShape & BaseShape<TShape["type"]>>,
   options?: ExtractTextOptions
 ) => string = (index, shape, def, options) => {
-  const own = "getDef" in def ? def.getDef(shape.type) : (def as Pick<ShapeDef, "getOBB" | "hitTest">);
+  const own = "getDef" in def ? def.getDef(shape.type) : (def as Pick<ShapeDef, "getOBB" | "getAABB" | "hitTest">);
   if (!own) return "";
   const filled = { ...shape, style: { ...shape.style, fill: "#000", fillOpacity: 1 } };
   const { points } = shape as { points?: readonly Point[] };
+  const bounds = thicken(areaOfBox(own.getOBB(shape)).bounds);
   return readArea(
     index,
     {
-      bounds: areaOfBox(own.getOBB(shape)).bounds,
+      bounds,
+      // (its stroke is hit outside of its box too; a definition made for this call alone may have no such bounds)
+      reach: own.getAABB ? thicken(own.getAABB(shape)) : bounds,
       contains: (point) => own.hitTest(filled, point, 0).hit || (!!points && isEnclosed(point, points)),
     },
     options
