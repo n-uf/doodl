@@ -1,5 +1,6 @@
 import type { ToolDef } from "../../contracts";
 import { defineTool } from "../../kernel/define";
+import { drawLine } from "./draw-line";
 
 /** Draws a line. */
 export const lineTool: ToolDef<"line"> = /* @__PURE__ */ defineTool({
@@ -9,7 +10,5 @@ export const lineTool: ToolDef<"line"> = /* @__PURE__ */ defineTool({
   cursor: "line",
   shapeType: "line",
   adjustsSelection: true,
-  begin: () => {
-    throw new Error("v2 stub: implemented in Stage 1");
-  },
+  begin: (ctx, event) => drawLine(ctx, event, "Draw line"),
 });

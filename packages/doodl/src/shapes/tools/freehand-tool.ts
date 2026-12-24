@@ -1,5 +1,6 @@
 import type { ToolDef } from "../../contracts";
 import { defineTool } from "../../kernel/define";
+import { drawInk } from "./draw-ink";
 
 /** Draws by hand. */
 export const freehandTool: ToolDef<"freehand"> = /* @__PURE__ */ defineTool({
@@ -8,7 +9,5 @@ export const freehandTool: ToolDef<"freehand"> = /* @__PURE__ */ defineTool({
   shortcut: "F",
   cursor: "freehand",
   shapeType: "freehand",
-  begin: () => {
-    throw new Error("v2 stub: implemented in Stage 1");
-  },
+  begin: (ctx, event) => drawInk(ctx, event, { label: "Draw", epsilon: 1, closed: false }),
 });

@@ -1,5 +1,8 @@
 import type { ToolDef } from "../../contracts";
 import { defineTool } from "../../kernel/define";
+import { generateShapeId } from "../../kernel/ids";
+import { createEllipse } from "../ellipse";
+import { dragBounds, dragGesture } from "./gesture";
 
 /** Draws an ellipse. */
 export const ellipseTool: ToolDef<"ellipse"> = /* @__PURE__ */ defineTool({
@@ -9,7 +12,14 @@ export const ellipseTool: ToolDef<"ellipse"> = /* @__PURE__ */ defineTool({
   cursor: "ellipse",
   shapeType: "ellipse",
   adjustsSelection: true,
-  begin: () => {
-    throw new Error("v2 stub: implemented in Stage 1");
+  begin(ctx, { point }) {
+    const id = generateShapeId();
+    return dragGesture(ctx, "Draw ellipse", (event) => {
+      const bounds = dragBounds(ctx, point, event.point, event.modifiers);
+      if (!bounds) return null;
+      const rx = bounds.width / 2;
+      const ry = bounds.height / 2;
+      return createEllipse({ id, cx: bounds.x + rx, cy: bounds.y + ry, rx, ry, style: ctx.style });
+    });
   },
 });
