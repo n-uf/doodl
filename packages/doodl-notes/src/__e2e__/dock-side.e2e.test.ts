@@ -48,11 +48,22 @@ interface Options {
   late?: boolean;
   /** Styles of the page's own, there before the overlay is. */
   css?: string;
+  /** Animations take five times as long, so that a slow machine sees frames of them. */
+  slow?: boolean;
+  reducedMotion?: boolean;
 }
 
-async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false, late = false, css = "" }: Options = {}) {
-  const context = await browser.newContext({ viewport: { width, height } });
+async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false, late = false, css = "", slow = false, reducedMotion = false }: Options = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: reducedMotion ? "reduce" : "no-preference" });
   contexts.push(context);
+  if (slow)
+    await context.addInitScript(() => {
+      const native = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        const timing = options as KeyframeAnimationOptions;
+        return native.call(this, frames, { ...timing, duration: Number(timing.duration) * 5 });
+      };
+    });
   if (css)
     await context.route("**/*", async (route) => {
       if (route.request().resourceType() !== "document") return route.continue();
@@ -170,7 +181,10 @@ async function dragGrip(page: Page, ...path: { x: number; y: number }[]): Promis
   await settled(page);
 }
 
-/** The grip's place and the bar's top and height at each frame while `act` runs. */
+/**
+ * The grip's place and the bar's top and height at each frame, from before `act` until the bar has settled after it
+ * (however long the act takes to reach the page).
+ */
 async function follow(page: Page, act: () => Promise<void>): Promise<number[][]> {
   await page.evaluate(() => {
     const dock = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!;
@@ -178,14 +192,17 @@ async function follow(page: Page, act: () => Promise<void>): Promise<number[][]>
     const record = (): void => {
       const [g, r] = [dock.querySelector(".grip")!.getBoundingClientRect(), dock.getBoundingClientRect()];
       seen.push([g.x, g.y, r.y, r.height]);
-      if (seen.length < 40) requestAnimationFrame(record);
+      if ((window as W).frames_ === seen) requestAnimationFrame(record);
     };
     record();
   });
   await act();
-  await page.waitForFunction(() => (window as W).frames_!.length >= 40);
   await settled(page);
-  return page.evaluate(() => (window as W).frames_!);
+  return page.evaluate(() => {
+    const seen = (window as W).frames_!;
+    (window as W).frames_ = [];
+    return seen;
+  });
 }
 
 /** Where the grip and the first `count` buttons that show are (x and y). */
@@ -246,7 +263,7 @@ for (const side of ["left", "right"] as const) {
     });
 
     it("keeps the grip and the buttons where they are when + and Done are pressed: the bar grows and shrinks at its lower end", async () => {
-      const { page, errors } = await open({ position: side });
+      const { page, errors } = await open({ position: side, slow: true });
       const [idle, at] = [await read(page), await places(page)];
       for (const act of [START_ADDING, END_ADDING]) {
         const frames = await follow(page, () => act(page));
@@ -265,7 +282,7 @@ for (const side of ["left", "right"] as const) {
     });
 
     it("moves up by what is missing when the adding bar does not fit below, and comes back", async () => {
-      const { page, errors } = await open({ position: side, height: 600 });
+      const { page, errors } = await open({ position: side, height: 600, slow: true });
       await inTheMiddle(page, side);
       const [idle, at] = [await read(page), await places(page)];
       const up = await follow(page, () => START_ADDING(page));
@@ -301,6 +318,7 @@ for (const side of ["left", "right"] as const) {
         await inTheCorner(page, side);
         expect(await stored(page)).toBeUndefined();
         expect(errors).toEqual([]);
+        await page.context().close();
       }
     });
 
@@ -339,6 +357,7 @@ for (const side of ["left", "right"] as const) {
         await resize(page, 1100, 760);
         expect(await read(page)).toMatchObject({ up: false });
         expect(errors).toEqual([]);
+        await page.context().close();
       }
       // A standing bar nudged sideways snaps back: still the start, centred again with the window.
       const { page, errors } = await open({ position: side });
@@ -376,6 +395,60 @@ for (const side of ["left", "right"] as const) {
       expect(errors).toEqual([]);
     });
 
+    it("opens the hint, the tip, the list and an add-on's panel beside it, towards the page, inside the window", async () => {
+      const { page, errors } = await open({ position: side, stored: { hint: false } });
+      const beside = async (selector: string): Promise<void> => {
+        await page.locator(selector).waitFor();
+        await settled(page);
+        const [bar, panel] = [await read(page), await read(page, selector)];
+        if (side === "left") expect(panel.x, selector).toBeGreaterThanOrEqual(bar.right);
+        else expect(panel.right, selector).toBeLessThanOrEqual(bar.x);
+        expect(Math.min(panel.x, panel.y), selector).toBeGreaterThanOrEqual(0);
+        expect(panel.right, selector).toBeLessThanOrEqual(1100);
+        expect(panel.bottom, selector).toBeLessThanOrEqual(760);
+      };
+      await beside(".hint");
+      await START_ADDING(page);
+      await beside(".tip");
+      // A note, so that there is a list.
+      await page.mouse.move(400, 300);
+      await page.mouse.down();
+      await page.mouse.move(520, 360, { steps: 8 });
+      await page.mouse.up();
+      await page.locator(".comment textarea").fill("A note");
+      await page.keyboard.press("Control+Enter");
+      await page.waitForFunction(() => (window as W).overlay!.state === "drawing");
+      await END_ADDING(page);
+      await page.locator(".dock .notes-list").click();
+      await beside(".list");
+      await page.keyboard.press("Escape");
+      await page.evaluate(() =>
+        (window as W).overlay!.use({
+          name: "panel",
+          setup: (host: { setButton(button: object): void; openPanel(panel: object): void }) =>
+            host.setButton({ icon: "globe", label: "Panel", run: () => host.openPanel({ title: "Panel", content: document.createElement("p") }) }),
+        }),
+      );
+      await page.locator('.dock [data-addon="panel"]').click();
+      await beside(".stack .panel");
+      expect(errors).toEqual([]);
+    });
+
+    it("animates nothing when less motion is asked for, and keeps its top all the same", async () => {
+      const { page, errors } = await open({ position: side, reducedMotion: true });
+      const at = await places(page);
+      const running = () => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getAnimations().length);
+      for (const act of [START_ADDING, END_ADDING, (other: Page) => addLive(other, ["AB"])]) {
+        await act(page);
+        expect(await running()).toBe(0);
+        unmoved(await places(page), at, "with less motion");
+      }
+      await page.locator(".dock .grip").dblclick();
+      expect(await running()).toBe(0);
+      await inTheMiddle(page, side);
+      expect(errors).toEqual([]);
+    });
+
     it("folds to a strip at that side in the middle, after a reload too, and stands there again when shown", async () => {
       const { page, errors } = await open({ position: side });
       await page.locator(".dock .handoff").click();
@@ -396,7 +469,7 @@ for (const side of ["left", "right"] as const) {
     });
 
     it("grows into an add-on's button that comes late, and into Live's initials, at its lower end only", async () => {
-      const { page, errors } = await open({ position: side });
+      const { page, errors } = await open({ position: side, slow: true });
       // (All there is before the add-on's button: it goes before Copy for agent, which moves down.)
       const [at, idle] = [await places(page, 7), await read(page)];
       let height = idle.height;
@@ -504,6 +577,7 @@ for (const side of ["left", "right"] as const) {
         expect(width).toBeLessThanOrEqual(widest);
         await inTheMiddle(page, side);
         expect(errors).toEqual([]);
+        await page.context().close();
       }
     });
 
@@ -538,6 +612,7 @@ for (const side of ["left", "right"] as const) {
         await inTheMiddle(page, side);
         expect(await stored(page)).toBeUndefined();
         expect(errors, how).toEqual([]);
+        await page.context().close();
       }
     });
 
@@ -661,6 +736,7 @@ describe("a lying bar in a narrow window, where the adding bar wraps into rows",
             expect(bar.bottom, what).toBeLessThanOrEqual(700 - 8);
           }
           expect(errors, position).toEqual([]);
+          await page.context().close();
         }
       });
     }
@@ -673,6 +749,7 @@ describe("a value of `data-position` that is not a corner or a side", () => {
       const { page, errors } = await open({ position });
       await inTheCorner(page, "right");
       expect(errors).toEqual([]);
+      await page.context().close();
     }
   });
 });
