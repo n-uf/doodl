@@ -137,7 +137,14 @@ async function scene(page, n, part) {
   await page.waitForTimeout(1200);
 }
 
-const hintShows = (page) => page.evaluate(() => !!window.doodlNotes.host.shadowRoot.querySelector(".hint")?.getClientRects().length);
+/** In the page: whether the last scene's "What it doesn't do" can be seen on the screen as it stands. */
+const limitsShow = () => {
+  const limits = document.getElementById("limits");
+  const box = limits.getBoundingClientRect();
+  return limits.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.top < innerHeight && box.bottom > 0;
+};
+
+const hintShows = (page) =>page.evaluate(() => !!window.doodlNotes.host.shadowRoot.querySelector(".hint")?.getClientRects().length);
 
 /** Against the right edge: upright there, or lying in that corner. */
 const atTheRight = (box) => box && box.right <= box.window + 0.5 && box.window - box.right <= 40 && (box.left + box.right) / 2 > box.window / 2;
@@ -201,6 +208,28 @@ describe("the home", { skip: only("home") }, () => {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the page is wider than the screen");
       await copies(page, page.locator(".get-copy"), '<script src="/doodl-notes.js"></script>');
       await downloads(page, page.locator(".get-down"), "doodl-notes.js");
+      await check();
+      await context.close();
+    });
+  }
+
+  // The words of the last scene are part of the same stage as the first: they are not to be seen until the story
+  // gets there. (Wide and low enough, they are a block of their own further down.)
+  for (const [name, how] of [["1440", DESK], ["1280x720", { viewport: { width: 1280, height: 720 } }], ["768", NARROW], ["768, touch", TABLET], ["390, touch", PHONE]]) {
+    test(`${name}: "What it doesn't do" is not on the first screen`, { skip: how.hasTouch && NO_TOUCH }, async () => {
+      const { page, context, check } = await open("/", how);
+      await assert.rejects(page.waitForFunction(limitsShow, undefined, { timeout: 5000 }), { name: "TimeoutError" });
+      await check();
+      await context.close();
+    });
+  }
+
+  for (const [name, how] of [["768", TABLET], ["390", PHONE]]) {
+    test(`${name}, touch: left alone, the three marks are drawn before the page goes on`, { timeout: 60_000, skip: NO_TOUCH }, async () => {
+      const { page, context, check } = await open("/", how);
+      const gone = await page.waitForFunction(() => window.wall?.stage?.x > 0.05 && { steps: document.querySelectorAll("#steps button[data-done]").length }, undefined, { timeout: 45_000 });
+      const { steps } = await gone.jsonValue();
+      assert.ok(steps >= 3, `the page went on with ${steps} of the three marks drawn`);
       await check();
       await context.close();
     });
@@ -298,6 +327,7 @@ describe("the home", { skip: only("home") }, () => {
       await page.waitForFunction(() => document.getElementById("who").getAttribute("aria-expanded") === "false");
       // Your turn: the card again.
       await scene(page, 6, "end");
+      assert.ok(await page.evaluate(limitsShow), `the last scene lacks "What it doesn't do"`);
       await page.waitForFunction(() => !document.querySelector(".get-copy[data-done]"), undefined, { timeout: 5000 });
       await press(page, ".get-copy");
       await waitFor(".get-copy[data-done]");
