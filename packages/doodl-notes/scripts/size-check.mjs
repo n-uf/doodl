@@ -64,6 +64,8 @@ async function bundle(outDir, name, entry, { format, external, production }) {
       options.conditions = ["@n-uf/source", "module", "browser", "import"];
       // A production build of an app: a bundler replaces this, and what sits behind it is dead code.
       if (production) options.define = { "process.env.NODE_ENV": '"production"' };
+      // (doodl-notes.js only, as in `tsup.config.ts`.)
+      if (!external) options.mangleProps = /^_[a-z]/;
     },
     outExtension: () => ({ js: ".js" }),
   });
