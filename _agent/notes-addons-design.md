@@ -4,7 +4,7 @@ Owner's ask (2026-12-11): "build as an add-on; design add-ons architecture maint
 Then, same day: a graceful start and join (a name, what is going on, Join or Cancel), a button for it, a list of the
 people, the others' mouse activity, and a button that says how to use the notes on another site.
 Status: built on `fl/notes-live` (the seam, the first live add-on) and `fl/notes-live-flow` (the flow, the pointers,
-`anywhere.js`); not merged.
+`doodl-notes-anywhere.js`); not merged.
 
 ## The idea
 
@@ -14,11 +14,11 @@ way in and knows nothing of what comes through it.
 
 ```mermaid
 flowchart LR
-  page[Host page] --> notes["doodl-notes<br/>(embed.js)"]
+  page[Host page] --> notes["doodl-notes<br/>(doodl-notes.js)"]
   notes --> core["@n-uf/doodl"]
   live["doodl-notes-live<br/>7.6 kB shell"] -- "use(addon)" --> notes
   live -. "loads when a session starts" .-> room["room: WebRTC<br/>57 kB"]
-  anywhere["anywhere.js<br/>1.9 kB"] -- "use(addon)" --> notes
+  anywhere["doodl-notes-anywhere.js<br/>1.9 kB"] -- "use(addon)" --> notes
   next["later add-ons"] -- "use(addon)" --> notes
 ```
 
@@ -106,7 +106,7 @@ By that test these are add-ons: live sessions, sending notes to an issue tracker
 replies in threads. Undo, colours, share link and the agent brief stay in the base.
 
 An add-on loads in two steps: a shell of a few kB that adds its menu item, and the rest by `import()` on first use. It has
-a size of its own to keep, outside the 100 kB of `embed.js`.
+a size of its own to keep, outside the 100 kB of `doodl-notes.js`.
 
 ## Removing someone from a live session
 
@@ -149,12 +149,12 @@ highest name comes back is `packages/doodl-notes-live/src/__browser__/rejoin.bro
 
 ## Open
 
-- **Before `live.js` is published:** it needs the MIT notices of what is bundled in it (Trystero and what that brings).
+- **Before `doodl-notes-live.js` is published:** it needs the MIT notices of what is bundled in it (Trystero and what that brings).
 - **Who wrote a note.** The format has no author. It needs a field in format v1's optional ones, and a name to ask for.
 - **An agent in a session.** The link alone gives an agent nothing to read: the room is in the fragment, which no server
   sees. A small Node command that joins with the link and prints each change would do it (Trystero documents peers in
   Node). It is a person in the list like any other, so its name should say that it is an agent.
-- **Live sessions on a site that has no doodl-notes.** `anywhere.js` copies `embed.js` only.
+- **Live sessions on a site that has no doodl-notes.** `doodl-notes-anywhere.js` copies `doodl-notes.js` only.
 - **A link for an add-on the page does not have** stays in the address and nothing is said.
 - **A live link pasted into a tab that already shows the page** only changes the fragment, so nothing reads it until a
   reload. The share link has the same gap.

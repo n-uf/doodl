@@ -4,10 +4,10 @@
 //
 // The scripts are bundled from the source of the sibling packages, the way their `try` scripts do it (the
 // `@n-uf/source` condition: the core is read from its TypeScript, so no package build is needed first), minified:
-// - `embed.js`: the script-tag entry of doodl-notes (`src/embed.ts`), with the drawing engine;
-// - `anywhere.js`: its "Use on another site" add-on (`src/anywhere.ts`);
-// - `live.js` (a module) and its chunks: the script-tag entry of doodl-notes-live. Like the package's own build, it is
-//   split, so the code that connects to the relays is a chunk that loads only when a session starts.
+// - `doodl-notes.js`: the script-tag entry of doodl-notes (`src/doodl-notes.ts`), with the drawing engine;
+// - `doodl-notes-anywhere.js`: its "Use on another site" add-on (`src/doodl-notes-anywhere.ts`);
+// - `doodl-notes-live.js` (a module) and its chunks: the script-tag entry of doodl-notes-live. Like the package's own
+//   build, it is split, so the code that connects to the relays is a chunk that loads only when a session starts.
 // Then the page itself, from `site/`, is copied next to them.
 import { existsSync, realpathSync } from "node:fs";
 import { cp, mkdir, readdir, rm } from "node:fs/promises";
@@ -37,6 +37,8 @@ async function bundle(entry, format, extra = {}) {
     noExternal: [/.*/],
     esbuildOptions(options) {
       options.conditions = ["@n-uf/source", "module", "browser", "import"];
+      // As in doodl-notes-live's own build (only a split build has chunks).
+      options.chunkNames = "doodl-notes-[name]-[hash]";
     },
     outExtension: () => ({ js: ".js" }),
     ...extra,
@@ -46,15 +48,16 @@ async function bundle(entry, format, extra = {}) {
 export async function buildDemo() {
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist, { recursive: true });
-  await bundle({ embed: join(packages, "doodl-notes/src/embed.ts"), anywhere: join(packages, "doodl-notes/src/anywhere.ts") }, "iife", { treeshake: true });
-  await bundle({ live: join(packages, "doodl-notes-live/src/live.ts") }, "esm", { splitting: true });
+  const notes = { "doodl-notes": join(packages, "doodl-notes/src/doodl-notes.ts"), "doodl-notes-anywhere": join(packages, "doodl-notes/src/doodl-notes-anywhere.ts") };
+  await bundle(notes, "iife", { treeshake: true });
+  await bundle({ "doodl-notes-live": join(packages, "doodl-notes-live/src/doodl-notes-live.ts") }, "esm", { splitting: true });
   await cp(site, dist, { recursive: true });
   // Fail loudly rather than leave a folder the site would copy half-empty.
-  for (const file of ["index.html", "styles.css", "page.js", "embed.js", "live.js", "anywhere.js", "example-notes.json"]) {
+  for (const file of ["index.html", "styles.css", "page.js", "doodl-notes.js", "doodl-notes-live.js", "doodl-notes-anywhere.js", "example-notes.json"]) {
     if (!existsSync(join(dist, file))) throw new Error(`doodl-notes-demo build: dist/${file} is missing`);
   }
-  // live.js is split: the code that connects is a chunk next to it, and without it a session could not start.
-  if (!(await readdir(dist)).some((name) => /^room-.+\.js$/.test(name))) throw new Error("doodl-notes-demo build: dist has no room-*.js chunk");
+  // doodl-notes-live.js is split: the code that connects is a chunk next to it, and without it a session could not start.
+  if (!(await readdir(dist)).some((name) => /^doodl-notes-room-.+\.js$/.test(name))) throw new Error("doodl-notes-demo build: dist has no doodl-notes-room-*.js chunk");
   return dist;
 }
 

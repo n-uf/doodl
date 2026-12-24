@@ -5,7 +5,8 @@
 //
 // Builds two bundles into `node_modules/.cache/doodl-notes-try`, with the core bundled in from its source (so no
 // core build is needed first):
-// - `embed.js`: the real script-tag entry (`src/embed.ts`), minified like the one the package ships;
+// - `doodl-notes.js`: the real script-tag entry (`src/doodl-notes.ts`), minified like the one the package ships, and
+//   its add-on `doodl-notes-anywhere.js`;
 // - `overlay.js`: `mount` and `unmount` as `window.doodlNotesApi`, for pages and tests that mount by hand.
 // It serves them with the fixture pages on a free port in 5320-5329. Stop it with Ctrl-C.
 // The e2e tests import `startTry` from here.
@@ -53,8 +54,8 @@ async function bundle(name, entry, minify) {
 
 export async function buildFixture() {
   await bundle("overlay", join(fixtureDir, "entry.ts"), false);
-  await bundle("embed", join(root, "src/embed.ts"), true);
-  await bundle("anywhere", join(root, "src/anywhere.ts"), true);
+  await bundle("doodl-notes", join(root, "src/doodl-notes.ts"), true);
+  await bundle("doodl-notes-anywhere", join(root, "src/doodl-notes-anywhere.ts"), true);
 }
 
 const PAGES = {
@@ -79,15 +80,15 @@ export async function startTry({ port } = {}) {
       const page = PAGES[path] ?? (path === "/spa" || path.startsWith("/spa/") ? "spa.html" : undefined);
       if (page) {
         let html = (await readFile(join(fixtureDir, page))).toString("utf8");
-        // ?nomount: the same page with a script tag that does nothing instead of the embed one (the baseline for
+        // ?nomount: the same page with a script tag that does nothing instead of the doodl-notes.js one (the baseline for
         // the idle checks: the page has the same elements, and no overlay).
-        if (url.searchParams.has("nomount")) html = html.replace('<script src="/embed.js"', '<script src="/overlay.js"');
+        if (url.searchParams.has("nomount")) html = html.replace('<script src="/doodl-notes.js"', '<script src="/overlay.js"');
         // ?position=top-left: the script tag carries data-position (the corner the dock starts in).
         const position = url.searchParams.get("position");
-        if (position && /^[a-z-]{1,20}$/.test(position)) html = html.replace('<script src="/embed.js"', `<script src="/embed.js" data-position="${position}"`);
+        if (position && /^[a-z-]{1,20}$/.test(position)) html = html.replace('<script src="/doodl-notes.js"', `<script src="/doodl-notes.js" data-position="${position}"`);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         res.end(html);
-      } else if (path === "/overlay.js" || path === "/embed.js" || path === "/anywhere.js") {
+      } else if (path === "/overlay.js" || path === "/doodl-notes.js" || path === "/doodl-notes-anywhere.js") {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
         res.end(await readFile(join(outDir, path.slice(1))));
       } else if (path === "/router.js") {

@@ -17,7 +17,7 @@ describe("size budgets (gzip, minified)", () => {
   // page check of the shared view, Next's history state, "Import to edit" closing the bar only when it worked) added
   // 102 bytes more, to 25,195, and the budget to 25,200. The note UX basics (2026-12-05: one mark per note, colours,
   // an open note with in-place edit and Delete with Undo, the Notes list, shortcut hints) took it to about 28.5 kB, and
-  // the owner then set the allowance to 100 kB for the package and for embed.js: the tight budgets are for the core,
+  // the owner then set the allowance to 100 kB for the package and for doodl-notes.js: the tight budgets are for the core,
   // which production apps carry; doodl-notes is a development tool. (The `./react` production wrapper keeps 0.3 kB:
   // that is what production apps carry.)
   it("keeps the package code without the core within 100 kB", async () => {
@@ -28,10 +28,10 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.format.gzip).toBeLessThan(sizes.lib.gzip);
   }, 120_000);
 
-  it("keeps embed.js with the core within 100 kB", async () => {
+  it("keeps doodl-notes.js with the core within 100 kB", async () => {
     expect(script.BUDGETS.embedWithCore).toBe(100_000);
     const sizes = await script.measure();
-    expect(sizes.embed.gzip, `embed.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(100_000);
+    expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(100_000);
     expect(sizes.embed.code).toContain("doodl-notes");
   }, 120_000);
 

@@ -4,8 +4,8 @@ An add-on for `@n-uf/doodl-notes`: several people work on the notes of one page 
 Not published yet.
 
 ```html
-<script src="/embed.js"></script>
-<script type="module" src="/live.js"></script>
+<script src="/doodl-notes.js"></script>
+<script type="module" src="/doodl-notes-live.js"></script>
 ```
 
 ```ts

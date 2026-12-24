@@ -13,7 +13,7 @@
     bubble phase (window.__keys keeps the events; window.__keyLog() reads key, defaultPrevented and the target's id once
     every listener has run, the core's included). A listener on the document in the capture phase counts what reaches it
     (window.__captured).
-  The overlay comes from /embed.js, added by script so that the query can set data-keys: ?keys=off. ?nomount leaves it out.
+  The overlay comes from /doodl-notes.js, added by script so that the query can set data-keys: ?keys=off. ?nomount leaves it out.
   A same-origin iframe (#frame) holds an input of its own.
 -->
 <style>
@@ -80,10 +80,10 @@
       this.inner = this.shadowRoot.firstElementChild;
     }
   });
-  // The overlay, from the real embed script. ?keys=off sets data-keys="off".
+  // The overlay, from the real script-tag build. ?keys=off sets data-keys="off".
   var q = new URLSearchParams(location.search);
   var s = document.createElement("script");
-  s.src = "/embed.js";
+  s.src = "/doodl-notes.js";
   if (q.get("keys")) s.setAttribute("data-keys", q.get("keys"));
   s.onload = function () { window.overlay = window.doodlNotes; };
   // ?nomount: the same page without the overlay (the baseline for counting listeners).

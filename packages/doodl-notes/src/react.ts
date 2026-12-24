@@ -11,7 +11,7 @@
  * Production builds do not include it. The `import()` sits behind `process.env.NODE_ENV !== "production"`, which every
  * bundler replaces with a constant, so the branch (and with it the overlay's chunk) is dead code in a production
  * build: only this wrapper stays (about 0.3 kB). `enabled` (default true) switches the overlay off in development;
- * it cannot switch it on in a production build. To ship it in a staging build, use the script tag (`embed.js`) or call
+ * it cannot switch it on in a production build. To ship it in a staging build, use the script tag (`doodl-notes.js`) or call
  * `mount()` from the main entry yourself.
  *
  * react is an optional peer dependency: the other entries need nothing of it.

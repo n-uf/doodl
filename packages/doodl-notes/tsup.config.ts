@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 // `pnpm build` clears `dist` first (`rm -rf dist && tsup`): the two configs below run side by side, so
-// neither may clean. (Three configs: the library, the React wrapper, and embed.js.)
+// neither may clean. (Three configs: the library, the React wrapper, and doodl-notes.js.)
 export default defineConfig([
   {
     // The library: ESM and CJS, the core stays an external dependency.
@@ -41,10 +41,10 @@ export default defineConfig([
     }),
   },
   {
-    // `dist/embed.js`: one IIFE for a plain <script> tag, with the core bundled in (named imports only,
-    // so esbuild drops the unused parts of the core) and minified. `dist/anywhere.js`: the add-on for a tag next to it.
+    // `dist/doodl-notes.js`: one IIFE for a plain <script> tag, with the core bundled in (named imports only, so esbuild
+    // drops the unused parts of the core) and minified. `dist/doodl-notes-anywhere.js`: the add-on for a tag next to it.
     // (No `treeshake`: that is a second pass, by Rollup, which writes esbuild's minified code out again a little longer.)
-    entry: { embed: "src/embed.ts", anywhere: "src/anywhere.ts" },
+    entry: { "doodl-notes": "src/doodl-notes.ts", "doodl-notes-anywhere": "src/doodl-notes-anywhere.ts" },
     format: ["iife"],
     platform: "browser",
     target: "es2022",
