@@ -688,9 +688,9 @@ S2, handles and cursor:
     from the press to the release of a move (the hub's ruling of round 2, as doodl-notes does it, in place of the
     addendum's "during an adjust"); else the tool's cursor (under Select before any tool change: the host's own, where it
     has one when the view is made, on the canvas or around it, so an element around the canvas shows its cursor again when
-    the pointer leaves the mark; else, since the tools have cursors of their own (operator, 2026-12-24), Select's arrow,
-    but not in read-only). While a drawing is under way,
-    in vertex editing and in read-only it is the tool's (as before). The test runs only with a selection on the page and a tool that adjusts; it
+    the pointer leaves the mark; else, since the tools have cursors of their own (operator, 2026-12-24), Select's arrow).
+    While a drawing is under way and in vertex editing it is the tool's (as before); in read-only no tool is at work, so it
+    is the host's own, from the start or switched to (it was the tool's). The test runs only with a selection on the page and a tool that adjusts; it
     goes through the spatial index, and `hitTest` no longer filters the page's marks before it knows the point is near
     one.
 11. The view writes over its own cursor only (next-cursor-fix). It remembers the last one it gave the canvas; when the

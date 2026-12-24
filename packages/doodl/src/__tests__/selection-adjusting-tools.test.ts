@@ -283,9 +283,10 @@ describe("the adjusting press keeps its gesture", () => {
     doc.setReadOnly(true);
     expect(doc.gesture).toBeNull();
     expect(mark(doc)).toMatchObject(A);
-    expect(canvas.style.cursor).toBe(getToolCursor("rect", doc.style.stroke));
+    expect(canvas.style.cursor).toBe("");
     move(130, 95);
     doc.setReadOnly(false); // the same press goes on, and does nothing
+    expect(canvas.style.cursor).toBe(getToolCursor("rect", doc.style.stroke));
     move(140, 95);
     up(140, 95);
     expect(doc.getPageShapes("p")).toHaveLength(1);
