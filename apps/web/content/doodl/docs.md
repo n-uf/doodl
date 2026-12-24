@@ -9,6 +9,8 @@
 
 ## Intro
 
+This page is for version 26.12.1. Version 27.1.0 has a new API; see the changelog of each package until this page is updated.
+
 The doodl documentation covers four npm packages for drawing and annotating in the browser: how to install them, draw on a React canvas, mark up PDF pages and save the result as JSON. Everything here was checked against `@n-uf/doodl` 26.12.1, published on 23 December 2026. The API is not final.
 
 ## Key takeaways
@@ -23,7 +25,7 @@ The doodl documentation covers four npm packages for drawing and annotating in t
 **1. Install.**
 
 ```bash
-pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
+pnpm add @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom
 ```
 
 The React components place their canvases with inline styles, so they need no Tailwind. Releases before 26.12.0 used the Tailwind classes `relative`, `absolute` and `inset-0`, which an app without Tailwind had to define.

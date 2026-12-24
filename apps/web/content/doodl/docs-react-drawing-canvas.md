@@ -12,6 +12,8 @@
 
 ## Intro
 
+This page is for version 26.12.1. Version 27.1.0 has a new API; see the changelog of each package until this page is updated.
+
 A React drawing canvas with doodl is the `<Doodl />` component from `@n-uf/doodl-react`: a canvas element with freehand, rectangle, ellipse, polygon and text tools, a style, undo and redo, and JSON export. It is a drawing component for marking things up, not a whiteboard, and a mouse, a finger or a pen draws on it.
 
 ## Key takeaways
@@ -25,7 +27,7 @@ A React drawing canvas with doodl is the `<Doodl />` component from `@n-uf/doodl
 ## A drawing canvas in React
 
 ```bash
-pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
+pnpm add @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom
 ```
 
 ```tsx

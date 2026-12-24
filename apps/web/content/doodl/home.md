@@ -64,14 +64,16 @@ All four share one version, currently 26.12.1. Versions are dates (year.month.re
 
 ## Install
 
+This page is for version 26.12.1. Version 27.1.0 has a new API; see the changelog of each package until this page is updated.
+
 ```bash
-pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
+pnpm add @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom
 ```
 
 For PDFs and the ready-made UI:
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl-go react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl-go@26.12.1 react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 Core only, no framework:
