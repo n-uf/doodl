@@ -26,11 +26,8 @@ For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to
 - Change: with a text tool a finger scrolls the page. With `textTouch` it marks and erases text, and two fingers scroll and zoom. A mouse and a pen always mark.
 - Change: what comes in by the `shapes` prop is a transaction of the origin `"sync"`. No undo holds it, also not that of a document you made with `createHistory` yourself, and `onShapesChange` does not report it.
 - New options `selectionMode`, `interceptErase`, `onPendingSelection` and `textControllerRef` of the layers: text that is selected can wait for the host.
-
-## Unreleased
-
-- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). It is on the canvas, on the text layer of `<Doodl>` for the text marker and its eraser, and on the overlay of the Text tool. `cursors={false}` brings the browser's own back.
-- New: `<Doodl>`, `useDoodl`, `PageAnnotationLayer` and `ImageAnnotation` take `cursors`, the core's option: your own CSS cursors by tool (`cursors={{ rect: "crosshair" }}`), or `false`. It is read at mount.
+- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). It is on the canvas, and on the text layer for the text marker and its eraser. `cursors={false}` sets no tool cursor.
+- New: `<DoodlCanvas>`, `PageAnnotationLayer` and `ImageAnnotation` take `cursors`, the core's option: your own CSS cursors by tool (`cursors={{ rect: "crosshair" }}`), or `false`.
 - Fix: importing the package starts no timer. The shared canvas pool started its clean-up timer on import, so a Node script or test that imported `@n-uf/doodl-react` never ended by itself. The timer now runs only while the pool holds a canvas.
 
 ## 26.12.1 — 2026-12-23

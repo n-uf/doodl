@@ -18,18 +18,11 @@ Version 2: a new engine and a new API. Code written for 26.x has to be changed; 
 - New: `lineShape` with `lineTool` and `arrowTool`, for lines, arrows and curves with one bend.
 - New: `eraserTool`, which deletes the shapes it sweeps over.
 - New: `toSVG` and `toCanvasBlob`, the drawing as an SVG or a picture file.
-
-## Unreleased
-
-- Change: the default cursors are doodl's own, one for each tool, in place of the browser's arrow, crosshair and text cursor. Select is a blue arrow; Rectangle, Ellipse and Polygon are a cross with the shape beside it; Freehand keeps its ring, now with a pen beside it; Highlight and the text marker are a text beam with a marker, the marker's eraser a beam with an eraser, Text a beam with a T. Each shows the colour a new mark gets and changes with it. They are at most 32 px, with the browser's cursor as the fallback. `move`, `grabbing` and the resize cursors are as before.
-  - To keep the old ones, pass `cursors: { select: "default", rect: "crosshair", ellipse: "crosshair", polygon: "crosshair", freehand: "crosshair", highlight: "crosshair", text: "text", "text-highlight": "text", "text-unhighlight": "text" }`, or the same in short, `cursors: false`. (Freehand was a ring without the pen.)
-  - Select has its arrow from the start, not only after a tool change, unless the page gives the canvas a cursor (on it, or on an element around it) or the drawing is read-only. If you change the cursor of an element around the canvas later, pass `cursors: { select: "inherit" }`.
-  - A read-only drawing shows no tool's cursor, but the page's own, also one that is switched to read-only.
-  - The cursors are `data:` images. Where a Content-Security-Policy blocks those, the browser's own cursor shows, and the console names the blocked image; `cursors: false` avoids that.
-  - If you compare `canvas.style.cursor` with `"crosshair"` or `"text"` in a test, compare it with `getToolCursor(tool, color)`.
-- New: `createDoodl` and `createCoreDoodl` take `cursors`: your own CSS cursors by tool, or `false` for the browser's (type `ToolCursors`).
-- New: `getToolCursor(tool, color, cursors)` gives a tool's cursor as a CSS value, for an element of your own, and `getToolColor(tool, style, textStyle)` the colour it shows. Both are pure functions and work on a server.
-- New: `SelectionDriver` has `setCursor(cursor)`, the cursor over the text while the driver is enabled.
+- Change: the default cursors are doodl's own, one for each tool, in place of the browser's arrow, crosshair and text cursor: 24×24 SVG images in the colour a new mark gets, with the browser's cursor as the fallback. `move` and the resize cursors are as before. `cursors: false` sets no tool cursor, and `cursors: { select: "inherit" }` replaces one. A read-only view shows none.
+  - They are `data:` images. Where a Content-Security-Policy blocks those, the browser's own cursor shows, and the console names the blocked image; `cursors: false` avoids that.
+  - A test that compares `canvas.style.cursor` with `"crosshair"` or `"text"` has to compare it with `cursorToCss(CURSORS.rect, color)`, or set `cursors: false`.
+- New: `createDoodl` and `mountView` take `cursors`: your own CSS cursors by tool, or `false` for the browser's.
+- New: `CURSORS`, the drawings of the built-in tools' cursors, and `cursorToCss(cursor, color)`, which makes a CSS value of one for an element of your own (types `CursorDescriptor` and `CursorName`).
 - Fix: leaving the text marker puts back the cursor the text layer had. It set it to `default`.
 - Fix: a CommonJS file in TypeScript with `moduleResolution` `node16` or `nodenext` gets the types for `require`. It got the ones of the ES module, and error TS1479.
 

@@ -15,10 +15,7 @@ For version 2 of `@n-uf/doodl` (see its changelog, and those of `@n-uf/doodl-rea
 - New: tools for lines, arrows, a freehand marker, the eraser, and underline, strikeout and squiggly on text. The tools are two in a row.
 - New buttons save a page's marks as SVG and PNG. The ref has `exportPage` for that, and `importJSON` and `getDocument`.
 - New: `getToolStyle`.
-
-## Unreleased
-
-- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor, on images and on PDF pages (see the `@n-uf/doodl` changelog). To keep the old ones, set them on `TOOL_CONFIGS` of `@n-uf/doodl` before the first render, for example `TOOL_CONFIGS.rect.cursor = "crosshair"`.
+- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor, on images and on PDF pages (see the `@n-uf/doodl` changelog).
 
 ## 26.12.1 — 2026-12-23
 

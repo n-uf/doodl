@@ -19,9 +19,6 @@ For version 2 of `@n-uf/doodl` and `@n-uf/doodl-react` (see their changelogs). C
 - Change: highlights are painted as crisp boxes. For the wavy marker pass a `renderConfig` of `{ markupRenderer: organicMarker() }`, made once outside the component.
 - New: `parsePdfAnnotations`, `pdfPageId`, `pdfPageNumber` and `getAnnotationType`.
 - New options `selectionMode`, `interceptErase` and `onPendingSelection` of the page and the viewer: selected text can wait for the host.
-
-## Unreleased
-
 - Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). Over the words of a page the text marker and its eraser show theirs: `styles/text-layer.css` now has the words take the cursor of their text layer.
 - New: `PdfAnnotationPage` and `PdfAnnotationViewer` take `cursors`, the core's option: your own CSS cursors by tool, or `false` for the browser's own.
 
