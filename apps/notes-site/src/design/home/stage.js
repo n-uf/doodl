@@ -189,7 +189,7 @@ let leaves; function address(text) {
     if (x >= 3 && x < 4.34) address(clear4 || wall.linkSent ? wall.linkSent || "" : ""); else if (x >= 4.34 && playing !== "live" && !clear5) address("");
     box.style.setProperty("--pane", (x > 5 ? 1 - part(x, 5, 5.32) : part(x, 4.68, 4.95)).toFixed(3)); box.toggleAttribute("data-way", x !== 5); wall.link?.fade(x < 3.98 ? 0 : 1 - part(x, 4, 4.25));
     // the end: what the tool doesn't do, small on the hill; the next balloon is the visitor's own
-    const last1 = part(x, 5.86, 6); limits.style.opacity = last1; limits.style.visibility = last1 > 0 ? "visible" : "hidden"; limits.inert = x !== LAST; wall.end?.(last1, { sk: P.sk, x: pad + (room === "last" ? 0.735 : 0.62) * W, y: pad, hill: (402 - P.up) * P.sk });
+    const last1 = part(x, 5.86, 6); limits.style.opacity = last1 * (wall.aside ?? 1); limits.style.visibility = last1 * (wall.aside ?? 1) > 0 ? "visible" : "hidden"; limits.inert = x !== LAST; wall.end?.(last1, { sk: P.sk, x: pad + (room === "last" ? 0.735 : 0.62) * W, y: pad, hill: (402 - P.up) * P.sk });
     const there = !held && x === at.goal && Number.isInteger(x) && (x !== 5 || ((dock.x === 1 || !wall.tool || calm) && !freed && !wall.busy)) ? NAMES[x] : ""; if (there !== playing) { const was = playing; playing = there; if (was === "link") wall.link?.leave(); if (was === "live") { wall.sim?.leave(); } if (there === "link") { const done = clear4; wall.link?.enter(done); } if (there === "live") wall.sim?.enter(clear5); if (there === "end") wall.end?.(1, undefined, true); }
     carry(x); if (x > 3.5 && x < 4.6) wall.sim?.prepare(); if (x <= 4.6 || x >= 5.32) wall.sim?.clear(x);
     wall.track?.(x);
@@ -212,7 +212,7 @@ let leaves; function address(text) {
     open(k, text) { if (text !== undefined) address(text); if (k > 0) clear5 = true; else if (k === 0) clear5 = false; wipe = k; frost.style.setProperty("--w", k); frost.style.opacity = 1; frost.style.visibility = k < 1 ? "visible" : "hidden"; },
     /** Without the tool (a phone): the marks are hung into the page itself. */
     marks(n) { size(); pin(site, measure(wall.plan().slice(0, n))); },
-    home() { freed = true; goal(); }, hold(on) { held = on; clearTimeout(idle); paint(); }, seek(x) { const n = Math.min(WAY.length - 1, Math.floor(x)), [a, b] = WAY[n]; scrollTo({ top: ((a + (b - a) * (x - n)) / 100) * stage.clientHeight, behavior: "instant" }); }, go(n) { const y = place(n); scrollTo({ top: y, behavior: "instant" }); }, arrange() { moved.to = moved.to ? 0 : 1; wake(); return moved.to; }, fit() { size(); wall.refit?.(); places3(); paint(); }, get x() { return at.x; }, get dock() { return dock.x; }, get still() { return !raf && !leaping; }, wake: () => wake(),
+    home() { freed = true; goal(); }, hold(on) { held = on; clearTimeout(idle); paint(); }, seek(x) { const n = Math.min(WAY.length - 1, Math.floor(x)), [a, b] = WAY[n]; scrollTo({ top: ((a + (b - a) * (x - n)) / 100) * stage.clientHeight, behavior: "instant" }); }, go(n) { const y = place(n); scrollTo({ top: y, behavior: "instant" }); }, place, arrange() { moved.to = moved.to ? 0 : 1; wake(); return moved.to; }, fit() { size(); wall.refit?.(); places3(); paint(); }, get x() { return at.x; }, get dock() { return dock.x; }, get still() { return !raf && !leaping; }, wake: () => wake(),
   };
 
   /* ---------- 5 by hand: the handle on the front sheet's edge follows the pointer ---------- */
@@ -223,7 +223,7 @@ let leaves; function address(text) {
   pull.addEventListener("keydown", (e) => { const d = { ArrowRight: -2, ArrowUp: -2, ArrowLeft: 2, ArrowDown: 2 }[e.key]; if (d) { e.preventDefault(); turn(d); } if (e.key === "Home") { e.preventDefault(); yaw.to = 0; wake(); } });
 
   // What the tool doesn't do has no room in a small window.
-  const small = matchMedia("(max-width: 640px), (max-height: 539px)"), home2 = limits.previousElementSibling, lay = () => { const on = small.matches; if (on === limits.classList.contains("flat")) return; limits.classList.toggle("flat", on); if (on) document.getElementById("questions").before(limits); else home2.after(limits); };
+  const small = matchMedia("(max-width: 640px), (max-height: 539px)"), home2 = limits.previousElementSibling, lay = () => { const on = small.matches; if (on === limits.classList.contains("flat")) return; limits.classList.toggle("flat", on); if (on) document.getElementById("questions").prepend(limits); else home2.after(limits); };
   lay(); small.addEventListener("change", () => { lay(); size(); fresh = true; look(); paint(); });
   document.fonts?.ready.then(() => room && furnish(room));
   size(); look(); addEventListener("scroll", look, { passive: true });

@@ -12,7 +12,7 @@
       if (n !== i) { i = n; items.forEach((e, m) => { e.toggleAttribute("data-done", m < i); e.style.setProperty("--q", m < i ? 1 : 0); if (m === i) e.setAttribute("aria-current", "step"); else e.removeAttribute("aria-current"); }); play.toggleAttribute("data-end", i >= N); if (i >= N && from >= 0 && !quiet && !calm) fin.animate([{ boxShadow: "0 0 0 0 rgb(var(--sh) / 0.34)" }, { boxShadow: "0 0 0 5px rgb(var(--sh) / 0.14)", offset: 0.4 }, { boxShadow: "0 0 0 8px rgb(var(--sh) / 0)" }], { duration: 850, easing: "ease-out" }); wall.lift?.(name, me, quiet); }
       items[i]?.style.setProperty("--q", k.toFixed(4));
     }
-    function frame(t) { const q = k + Math.min(50, t - (was || t)) / ms; was = t; set(i, Math.min(1, q)); raf = k < 1 ? requestAnimationFrame(frame) : 0; }
+    function frame(t) { const q = k + (wall.paused ? 0 : Math.min(50, t - (was || t)) / ms); was = t; set(i, Math.min(1, q)); raf = k < 1 ? requestAnimationFrame(frame) : 0; }
     const stop = () => { cancelAnimationFrame(raf); raf = was = 0; };
     const me = (all[name] = {
       strip, N, set(n, q) { stop(); set(n, q); },

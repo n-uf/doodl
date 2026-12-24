@@ -37,7 +37,7 @@
 .balloon svg, .fly svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; } .bs { fill: #0a0634; fill-opacity: 0.17; }
 [data-up] .balloon { translate: 0 var(--rise); } [data-big] .balloon { scale: calc(var(--grow) * var(--bs, 1)); }
 @container (max-width: 760px) { .fit { --k: min(100cqw / 800, 100cqh / 420); } .far, .k4 { display: none; } .balloon { --sk: min(103cqh / 444, 0.125cqw); } .head { font-size: calc(54 * var(--k)); top: calc(90 * var(--k)); } }
-@container (max-width: 420px) { .stars path:is(:nth-child(1), :nth-child(4)) { display: none; } .balloon { --sk: min(103cqh / 444, 0.149cqw); } .sub { display: none; } .head { top: calc(92 * var(--k)); font-size: calc(53 * var(--k)); } .book { top: calc(258 * var(--k)); } }
+@container (max-width: 420px) { .stars path:is(:nth-child(1), :nth-child(4)), .village { display: none; } .balloon { --sk: min(103cqh / 444, 0.149cqw); } .sub { display: none; } .head { top: calc(92 * var(--k)); font-size: calc(53 * var(--k)); } .book { top: calc(258 * var(--k)); } }
 @container (max-aspect-ratio: 2 / 1) { .far { display: none; } }
 /* The clouds that carry a note's text keep their size in a low window, and the large one its distance from the words (home.js). */
 :is(.k1, .k2) path { scale: var(--cs, 1); } .k3 path { scale: var(--cl, 1); }

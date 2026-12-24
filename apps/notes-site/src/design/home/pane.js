@@ -28,7 +28,7 @@
     openNote(id) { const i = (tool.getDocument().notes ?? []).findIndex((x) => x.id === id); tool.host.shadowRoot.querySelectorAll(".badge")[i]?.click(); },
     state(k) { site.toggleAttribute(k, true); const t0 = performance.now(); (function step(t) { site.classList.toggle("moved"); if (t - t0 < 2400) requestAnimationFrame(step); })(t0); },
   };
-  const s = document.createElement("script"); s.dataset.theme = "light"; s.src = "./doodl-notes.js";
+  const s = document.createElement("script"); s.dataset.theme = "light"; s.src = "./tool/doodl-notes.js";
   s.onload = async () => {
     tool = window.doodlNotes; tool.use({ name: "pane", setup(h) { host = h; document.body.append(mouse); place(); } });
     tool.use((await import("./local.js")).liveOver(sim.connect)); sim.ready(window);

@@ -28,17 +28,16 @@
   $("arrange").addEventListener("click", (e) => { const on = wall.stage.arrange(); e.currentTarget.setAttribute("aria-pressed", String(!on)); });
 
   /* ---------- 3 who can see what: a sheet that comes up over the windows ---------- */
-  const who = $("who"), sheetWho = $("who-text"), open = (on) => { who.setAttribute("aria-expanded", String(on)); sheetWho.toggleAttribute("data-open", on); sheetWho.inert = !on; }; open(false);
-  who.addEventListener("click", () => open(who.getAttribute("aria-expanded") !== "true")); $("who-close").addEventListener("click", () => { open(false); who.focus({ preventScroll: true }); });
-  addEventListener("keydown", (e) => e.key === "Escape" && sheetWho.hasAttribute("data-open") && (open(false), who.focus({ preventScroll: true }))); hear.scene.push((n) => n !== "live" && open(false));
+  const who = $("who"), sheetWho = $("who-text"), open = (on, back) => { if (on) { const o = box.getBoundingClientRect(), r = who.getBoundingClientRect(); sheetWho.style.setProperty("--from-l", `${Math.max(0, r.x - o.x).toFixed(0)}px`); sheetWho.style.setProperty("--from-r", `${Math.max(0, o.right - r.right).toFixed(0)}px`); sheetWho.offsetWidth; } wall.paused = on; who.setAttribute("aria-expanded", String(on)); sheetWho.toggleAttribute("data-open", on); sheetWho.inert = !on; if (on) sheetWho.focus({ preventScroll: true }); else if (back) who.focus({ preventScroll: true }); }; sheetWho.tabIndex = -1; open(false);
+  const shut = () => !sheetWho.hasAttribute("data-open"); who.addEventListener("click", () => open(shut(), true)); $("who-close").addEventListener("click", () => open(false, true)); addEventListener("pointerdown", (e) => { if (!shut() && !e.target.closest?.("#who, #who-text")) open(false, !e.target.closest?.("a, button")); });
+  addEventListener("keydown", (e) => e.key === "Escape" && !shut() && open(false, true)); hear.scene.push((n) => n !== "live" && !shut() && open(false));
 
-  /* ---------- 4 the tracker: where one is in the story. Its balloon only ever rises: from the dot of the scene that stands to the next one,
-     with the steps under the window (steps.js) or by itself, sending small paper shapes ahead, and there it floats. The scroll carries it on; it comes
-     down only when the visitor goes back. It can be taken: then the scroll follows the hand. ---------- */
+  /* ---------- 4 the tracker: where one is in the story. A dot for each scene, where it begins in time, and one for the end; one balloon, which rises with the
+     story without a stop, up to the top of its line. It can be taken: then the story goes with the hand. ---------- */
   {
   const nav = $("tracker"), dots = [...nav.querySelectorAll("button")], NAME = dots.map((b) => b.getAttribute("aria-label")), ship = $("ship"), sail = ship.firstElementChild, cloth = sail.firstElementChild, tag = ship.querySelector("span"), LAST = dots.length - 1, STAGE = { draw: 0, link: 4, live: 5 };
-  const over = dots.map(() => 0); let x = 0, shown = -1, held, there = -1, reached = -1, named = false, playing = -1;
-  const flat = () => nav.clientWidth > nav.clientHeight, stretch = () => (flat() ? nav.clientWidth : nav.clientHeight) / LAST, any = (a, b) => a + Math.random() * (b - a), steps = (n) => Object.values(STAGE).includes(n);
+  const over = dots.map(() => 0), last = nav.querySelector(".tr-end"), fill = nav.querySelector(".tr-line b"); let x = 0, shown = -1, held;
+  const flat = () => nav.clientWidth > nav.clientHeight, any = (a, b) => a + Math.random() * (b - a);
 
   // What it sends up: 28 units a side, cut from the page's papers, with the light from the upper left and one soft shadow.
   const cut = (d, fill, more = "") => `<path d="${d}" transform="translate(1.6 2.8)" fill="#1d2747" fill-opacity=".2" ${more}/><path d="${d}" fill="${fill}" ${more}/><path d="${d}" fill="url(#tl)" ${more}/>`, line = (d, ink, w) => `<g fill="none" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" transform="translate(1.4 2.6)" stroke="#1d2747" stroke-opacity=".2"/><path d="${d}" stroke="${ink}"/></g>`;
@@ -51,126 +50,116 @@
     plane: `<path d="M1.8 13.4L26.4 3 17.8 25 12.2 17.2Z" transform="translate(1.6 2.8)" fill="#1d2747" fill-opacity=".2"/><path d="M1.8 13.4L26.4 3 9.6 16.2Z" fill="#a9b9f7"/><path d="M12.2 17.2L26.4 3 17.8 25Z" fill="#7f95ee"/><path d="M9.6 16.2L10.4 23.4 13.4 18.8 12.2 17.2 26.4 3Z" fill="#4a63c9"/>`,
     hands: HAND(0.4, 0.6, 1.02, MIRA) + HAND(11.4, 9.6, 1.02, MESA), mira: HAND(1.6, 1, 1.5, MIRA), mesa: HAND(1.6, 1, 1.5, MESA), star: cut(FIVE, "#ffc53d"), heart: cut("M14 25C6.4 18.8 2.8 14.6 2.8 9.8A5.9 5.9 0 0 1 14 7.4 5.9 5.9 0 0 1 25.2 9.8C25.2 14.6 21.6 18.8 14 25Z", "#ee5a78"),
   };
-  const TELLS = { 0: ["arrow", "box", "marker", "number", "cloud"], 1: "sheets", 2: "spark", 3: "pin", 4: ["plane", "plane", "arrow"], 5: ["mira", "plane", "mesa", "hands"], 6: "star" };
+  const TELLS = { 0: ["arrow", "box", "marker", "number", "cloud"], 1: "sheets", 2: "spark", 3: "pin", 4: ["plane", "plane", "arrow"], 5: ["mira", "plane", "mesa", "hands"], 6: ["star", "star", "heart", "heart"] };
   cloth.insertAdjacentHTML("beforeend", '<defs><linearGradient id="tl" x1="0" y1="0" x2="1" y2="1"><stop offset=".1" stop-color="#fff" stop-opacity=".42"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#2a0a3a" stop-opacity=".16"/></linearGradient></defs><path class="warm" d="M80 6C144 6 198 92 99 168L61 168C-38 92 16 6 80 6Z" fill="#ffe08a" opacity="0"/><g class="flame" opacity="0"><path d="M80 116C88 134 104 146 104 166A24 24 0 0 1 56 166C56 146 72 134 80 116Z" fill="#ffb224"/><path d="M80 142C85 152 92 158 92 168A12 12 0 0 1 68 168C68 158 75 152 80 142Z" fill="#fff6d5"/></g>');
-  const [warm, flame] = [".warm", ".flame"].map((s) => sail.querySelector(s)), sky = document.createElement("span"); sky.className = "tr-air"; sky.setAttribute("aria-hidden", "true"); ship.before(sky);
-  wall.paper = (name) => `<svg viewBox="0 0 28 28">${PAPER[name]}</svg>`;
+  const [warm, flame] = [".warm", ".flame"].map((s) => sail.querySelector(s)), stage = $("stage"), sky = document.createElement("span"); sky.className = "tr-air"; sky.setAttribute("aria-hidden", "true"); ship.before(sky);
+  wall.paper = (name) => `<svg viewBox="0 0 28 28">${PAPER[name]}</svg>`; wall.papers = Object.keys(PAPER);
 
-  let air = [], side = 1;
-  /** A dot answers with a short ring; `wide`: around the balloon that has just reached it. */
-  const ring = (b, delay = 0, wide = 0) => b.animate([{ boxShadow: "0 0 0 0 rgb(var(--sh) / 0.34), inset 0 0 0 1.5px rgb(var(--sh) / 0.42)" }, { boxShadow: `0 0 0 ${wide ? 17 : 5}px rgb(var(--sh) / 0.14), inset 0 0 0 1.5px rgb(var(--sh) / 0.7)`, offset: 0.4 }, { boxShadow: `0 0 0 ${wide || 8}px rgb(var(--sh) / 0), inset 0 0 0 1.5px rgb(var(--sh) / 0.42)` }], { duration: wide ? 1300 : 850, delay, easing: "ease-out", pseudoElement: "::before" });
-  const gone = (a) => { air = air.filter((q) => q !== a); a.el.remove(); }, fade = (a) => { if (a.off) return; a.off = true; a.rings.forEach((r) => r.cancel()); a.el.animate([{ opacity: getComputedStyle(a.el).opacity }, { opacity: 0 }], { duration: 380, fill: "forwards" }).onfinish = () => gone(a); };
-  /** One shape goes up, out from behind the envelope, beside it and on along the line: quick first, then slower and slower, like warm air. `small`: one that follows. `short`: it fades beside the envelope, below a name that stands there. */
-  function send(kind, { small = false, delay = 0, short = false, last } = {}) {
-    if (calm || flat() || document.hidden || nav.hasAttribute("data-away")) return last?.(); const alive = air.filter((a) => !a.off); if (alive.length >= 3) { if (small) return; fade(alive[0]); }
-    const big = innerWidth >= 1440, size = small ? (big ? any(13.4, 15.4) : any(10, 11.5)) : short ? (big ? any(13.5, 17) : any(10, 12.5)) : big ? 19 : 14, h = stretch(), foot = (v + off) * h, y0 = foot + 4, y1 = Math.min(LAST * h + 44, y0 + (short ? 30 : any(74, 104))), s = (side = -side), room = Math.min(20, nav.offsetLeft + 14 - 10 - size * 0.62), wide = room * any(0.86, 1), beat = any(0, 6), T = small ? any(3400, 4100) : short ? any(2300, 2800) : any(2900, 3400), turn = any(8, 16), top = small ? 0.88 : 1;
-    const up = (t) => y0 + (y1 - y0) * (1 - (1 - t) ** 2.1), el = document.createElement("span"), frames = []; el.className = "tr-bit"; el.style.cssText = `width:${size}px;height:${size}px;margin:${-size / 2}px`; el.innerHTML = wall.paper(kind); sky.append(el);
-    for (let i = 0; i <= 30; i++) { const t = i / 30, out = Math.sin(Math.min(1, t / 0.4) * 1.5708), X = s * wide * out * (1 - (short ? 0 : 0.3) * ease(part(t, 0.45, 1))) + 1.7 * Math.sin(beat + t * 9) * out, k = 0.35 + 0.65 * ease(part(t, 0, 0.3)) - 0.12 * ease(part(t, 0.8, 1)); frames.push({ transform: `translate(${X.toFixed(2)}px,${(-up(t)).toFixed(2)}px) rotate(${(s * (turn * (t * 1.6 - 0.6)) + 5 * Math.sin(beat + t * 7)).toFixed(1)}deg) scale(${k.toFixed(3)})`, opacity: (top * Math.min(part(t, 0, 0.1), 1 - part(t, short ? 0.7 : 0.82, 1))).toFixed(3) }); }
-    const a = { el, rings: [] }; air.push(a); const run = el.animate(frames, { duration: T, delay, fill: "both" }); run.onfinish = () => { gone(a); if (!a.off) last?.(); };
-    if (!small && !short) dots.forEach((b, i) => { const y = i * h; if (y > foot + 30 && y < y1 - 6) a.rings.push(ring(b, delay + T * (1 - (1 - (y - y0) / (y1 - y0)) ** (1 / 2.1)))); });
-    // It gets a little push from what leaves.
-    if (!small) sail.animate([{ transform: "none" }, { transform: `translate(${-s * 1.8}px,-2px) rotate(${-s * 3.4}deg)`, offset: 0.28 }, { transform: `translate(${s * 0.6}px,0) rotate(${s * 1.4}deg)`, offset: 0.62 }, { transform: "none" }], { duration: 1100, delay: delay + 120, easing: "ease-in-out", composite: "add" });
-  }
+  let air = [], side = 1, trailing, seen = true;
+  const asleep = () => document.hidden || !seen || !!wall.paused;
+  /** A dot answers with a short ring. */
+  const ring = (b, delay = 0) => b.animate([{ boxShadow: "0 0 0 0 rgb(var(--sh) / 0.34), inset 0 0 0 1.5px rgb(var(--sh) / 0.42)" }, { boxShadow: "0 0 0 5px rgb(var(--sh) / 0.16), inset 0 0 0 1.5px rgb(var(--sh) / 0.7)", offset: 0.4 }, { boxShadow: "0 0 0 9px rgb(var(--sh) / 0), inset 0 0 0 1.5px rgb(var(--sh) / 0.42)" }], { duration: 900, delay, easing: "ease-out", pseudoElement: "::before" });
 
-  /** The burner: the flame flares, and its light is in the envelope. */
-  const flare = () => { flame.animate([[0, "scale(.4,.2)"], [1, "scale(1,1.12)"], [1, "scale(.88,.9)"], [1, "scale(1.05,1.16)"], [0, "scale(.5,.3)"]].map(([opacity, transform]) => ({ opacity, transform })), { duration: 760, easing: "ease-out" }); warm.animate([{ opacity: 0 }, { opacity: 0.5 }, { opacity: 0.36 }, { opacity: 0 }], { duration: 900 }); };
-  /** One hop of the balloon itself, on top of where it goes: it draws together and leans in, stretches, and swings out. */
-  const HOP = [[1, 1, 0], [1.07, 0.9, -5], [0.91, 1.14, -3.5], [0.98, 1.03, 5], [1.02, 0.98, -4], [1, 1, 2.6], [1, 1, -1.2], [1, 1, 0]], AT = [0, 0.07, 0.22, 0.4, 0.57, 0.73, 0.88, 1];
-  const hop = () => { flare(); const row = flat(); sail.animate(HOP.map(([a, b, r], i) => ({ offset: AT[i], transform: `scale(${row ? `${b}, ${a}` : `${a}, ${b}`}) rotate(${r}deg)` })), { duration: 1900, easing: "ease-in-out" }); };
-
-  /* How it hangs in the air: on its way it sways in a light wind; at a dot it floats, a little up and down as well. */
-  const WIND = { sway: [[["-1.1px", "0px", -3.2], ["1.3px", "0px", 3.4], ["-1.1px", "0px", -3.2]], 3800], float: [[["0px", "0px", -2.6], ["1.4px", "-2.8px", 0.8], ["0.3px", "0.2px", 3], ["-1.4px", "-2.4px", -0.4], ["0px", "0px", -2.6]], 6200] };
-  let wind, air2 = "", gust, puff;
-  function blow(how) {
-    if (how === air2 || calm) return; air2 = how; const m = getComputedStyle(cloth).transform; wind?.cancel(); wind = undefined; const [K, T] = WIND[how] ?? [], css = ([a, b, r]) => `translate(${a}, ${b}) rotate(${r}deg)`;
-    const lead = cloth.animate([{ transform: m }, { transform: K ? css(K[0]) : "none" }], { duration: 800, easing: "ease-in-out" }); wind = lead; if (K) lead.onfinish = () => { if (wind !== lead) return; wind = cloth.animate(K.map((k) => ({ transform: css(k), easing: "ease-in-out" })), { duration: T, iterations: Infinity }); if (asleep()) wind.pause(); };
-  }
-  /** While steps play there is always something in the air: after the one of the hop smaller ones of its kind. */
-  function trail(kind) { clearTimeout(gust); if (kind) gust = setTimeout(function more() { if (!asleep()) send(kind, { small: true }); gust = setTimeout(more, any(1050, 1500)); }, 900); }
-  /** At its dot: every now and then the flame, and one shape. */
-  function idle(kind) { clearTimeout(puff); puff = setTimeout(() => { if (!asleep()) { flare(); send(Array.isArray(kind) ? kind[Math.floor(any(0, kind.length))] : kind, { short: true, delay: 140 }); } idle(kind); }, any(6000, 8000)); }
-
-  /* ---------- where it is. `v`: its place in scenes (0 the lowest dot), which only grows, but where the visitor goes back; `off`: what a hop or a
-     long way still has to make up. It climbs from the dot of the scene that stands to the next one: half of it in hops, half as a steady drift. */
-  let v = 0, px = 0, off = 0, vel = 0, fly = 0, then = 0, spring = "go", climb, seen = true;
-  const SPRING = { hop: [64, 16.4], down: [30, 10], go: [46, 13.6] }, asleep = () => document.hidden || !seen || !!held?.on || !!wall.busy; // (busy: the visitor adds notes)
-  function hang() { const y = clamp(v + off, held?.on ? 0 : -0.04, LAST + 0.05); nav.style.setProperty("--x", (y / LAST).toFixed(5)); dots.forEach((b, i) => b.toggleAttribute("data-past", i <= Math.max(y, Math.round(x)) + 0.02)); }
-  /** To a place: at once, or with a spring (`how`). */
-  function aim(to, how) { if (how && !calm) { off += v - to; spring = how; } v = to; if (!fly && !calm) fly = requestAnimationFrame(tick); hang(); }
-  /** How far the climb is, 0 … 1: `i` hops of `N` done, and the drift since the last one. The drift never quite stands, however long a step takes. */
-  function far(c, dt) {
-    if (c.mode === "wait") return; // (see tick)
-    let q; if (c.mode === "show") { q = c.me.k; if (q >= 1) { c.late = (c.late ?? 0) + dt; q = 0.86 + 0.14 * (1 - Math.exp(-c.late / 5)); } else q *= 0.86; } else { c.t += dt; const one = c.T / c.N, i = Math.min(c.N - 1, Math.floor(c.t / one)); if (i > c.i) lifts(c, i); q = Math.min(1, c.t / one - c.i); if (c.t >= c.T) return 1; }
-    return (c.i + 0.5 + 0.5 * q) / c.N;
-  }
-  function lifts(c, i) { c.i = i; c.late = 0; hop(); const kind = c.kinds ? c.kinds[i] : c.kind; send(kind, { delay: 160 }); if (c.mode === "show") trail(kind); else setTimeout(() => climb === c && send(kind, { small: true }), 900); c.jump = true; }
+  /* ---------- the story's time. One number, `now` (seconds of the story), says where everything is, and the balloon's height is that number and nothing else.
+     `PLAN`: the way to a scene, the time before its steps, its steps, or how long it stands. What plays tells where it is (`mark`); the time runs on evenly and
+     makes up what that differs, never slower than three fifths of its pace. By itself the page goes on from scene to scene (`auto`) until the visitor takes over;
+     from then on the scroll leads, and the time follows it both ways. ---------- */
+  const GO = 1.9, PLAN = [{ go: 0, pre: 0.6, steps: [4, 3.9, 4.6, 2.2, 1.1] }, { go: GO, pre: 4.6 }, { go: GO, pre: 4.8 }, { go: GO, pre: 4.6 }, { go: GO, pre: 0.2, steps: [1.7, 2.9, 1.8] }, { go: GO, pre: 1, steps: [2.7, 1.7, 2.6, 7.2] }, { go: GO, pre: 0.1, steps: [2.9, 1.65, 3.15, 2] }];
+  const sum = (l = []) => l.reduce((p, q) => p + q, 0), AT = []; { let t = 0; for (const p of PLAN) { AT.push((t += p.go)); t += p.pre + sum(p.steps); } AT.push(t); } // when each scene stands, and the end
+  const ALL = AT.at(-1), stay = (n) => AT[n] + PLAN[n].pre + sum(PLAN[n].steps), offset = (n, i) => AT[n] + PLAN[n].pre + sum(PLAN[n].steps?.slice(0, i));
+  let now = 0, ref = 0, cap = 0, auto = false, off = 0, vel = 0, fly = 0, then = 0, there = -1, playing = -1, px = 0, told2 = 0, seg, passed = -1, rail = [], still = 0, going;
+  /** Where the dots stand: where their scenes begin in the story, but never closer than a finger or an eye can tell apart. */
+  function lay() { const L = flat() ? nav.clientWidth : nav.clientHeight, least = flat() ? Math.min(13, L / 8) : Math.min(34, L / 8), g = AT.slice(1).map((t, i) => ((t - AT[i]) / ALL) * L), low = g.map((v) => Math.max(least, v)), more = sum(low) - L, big = sum(low.filter((v) => v > least).map((v) => v - least)) || 1, fit = low.map((v) => (v > least ? v - (more * (v - least)) / big : v)); rail = [0]; for (const v of fit) rail.push(Math.min(1, rail.at(-1) + v / L)); rail[rail.length - 1] = 1; [...dots, last].forEach((b, i) => { b.style.setProperty("--n", rail[i].toFixed(5)); if (flat()) b.style.setProperty("--w", `${Math.min(22, 2 * L * Math.min(...[rail[i] - rail[i - 1], rail[i + 1] - rail[i]].filter((v) => v > 0).map((v) => v / 2))).toFixed(1)}px`); }); show(); }
+  const along = (t, from, to) => { const k = clamp(from.findLastIndex((v) => v <= t), 0, from.length - 2); return to[k] + (to[k + 1] - to[k]) * clamp((t - from[k]) / (from[k + 1] - from[k]), 0, 1); }, height = () => along(now, AT, rail) + off;
+  function show() { const y = clamp(height(), 0, 1), row = flat(); ship.style.translate = row ? `${(y * nav.clientWidth).toFixed(2)}px 0` : `0 ${(-y * nav.clientHeight).toFixed(2)}px`; fill.style.transform = `scale${row ? "X" : "Y"}(${y.toFixed(5)})`; const n = AT.findLastIndex((t) => t <= now + 0.02); if (n !== passed) { [...dots, last].forEach((b, i) => b.toggleAttribute("data-past", i <= n)); if (n > passed && passed >= 0 && !calm && !held?.on) ring([...dots, last][n]); passed = n; } }
+  /** The story goes to a moment that isn't the next one (the visitor goes back, or plays again): the balloon glides there. */
+  function jump(t) { if (!calm && rail.length) off += along(now, AT, rail) - along(t, AT, rail); now = t; wake(); }
   function tick(t) {
-    let dt = Math.min(0.05, then ? (t - then) / 1000 : 1 / 60); then = t; const c = climb;
-    if (c && !asleep()) {
-      if (c.mode === "wait") { c.t += dt; v = Math.min(c.n + 0.5, v + (2.4 / stretch()) * dt); if (c.t > 4.5) timed(c.n); }
-      else { const p = far(c, dt), to = c.from + (c.n + 1 - c.from) * p; if (c.jump) { c.jump = false; if (to > v) { off += v - to; spring = "hop"; } v = Math.max(v, to); } else if (to > v) v = to; if (p >= 1) arrive(c); }
+    let dt = Math.min(0.05, then ? (t - then) / 1000 : 1 / 60); then = t; const n = there;
+    if (!asleep() && !held?.on) {
+      if (auto || playing >= 0) { ref = Math.min(cap, ref + dt); const top = auto ? Math.min(ALL, cap + 3) : n >= 0 ? stay(n) : now; now = Math.min(top, now + dt * clamp(1 + (ref - now) / 1.5, 0.62, 1.6)); }
+      if (auto && n >= 0 && playing < 0) { still += dt; if (still >= (PLAN[n].steps && !over[n] ? PLAN[n].pre + 6 : over[n] ? 0.25 : PLAN[n].pre) && n < LAST) glide(n + 1); }
     }
-    const [stiff, damp] = SPRING[spring]; for (; dt > 1e-6; dt -= 1 / 240) { const h = Math.min(dt, 1 / 240); vel += (-stiff * off - damp * vel) * h; off += vel * h; } if (Math.abs(off) < 0.0006 && Math.abs(vel) < 0.01) off = vel = 0;
-    if (!held?.on) hang(); if ((climb && !asleep()) || off || vel) fly = requestAnimationFrame(tick); else fly = then = 0;
+    for (; dt > 1e-6; dt -= 1 / 240) { const h = Math.min(dt, 1 / 240); vel += (-34 * off - 11.5 * vel) * h; off += vel * h; } if (Math.abs(off) < 0.0002 && Math.abs(vel) < 0.002) off = vel = 0;
+    if (!held?.on) show(); if (auto || playing >= 0 || off || vel) fly = requestAnimationFrame(tick); else fly = then = 0;
   }
-  const wake = () => { if (!calm) fly ||= requestAnimationFrame(tick); };
-  /** The scene stands: it goes on up at once. Where steps are about to play, slowly, until they do; else in three hops, some twelve seconds for the whole way. */
-  function begin(n) {
-    if (calm || held?.on) return; if (n >= LAST) { climb = undefined; there = n; blow("float"); hop(); send(TELLS[n], { delay: 160 }); return idle(["star", "heart"]); }
-    if (steps(n) && !over[n]) { climb = { mode: "wait", n, t: 0 }; blow("sway"); return wake(); } timed(n);
+  const wake = () => { if (!calm) fly ||= requestAnimationFrame(tick); else show(); };
+  /** What plays is at this moment now, and has until `till`. */
+  function mark(t, till) { ref = t; cap = till; if (Math.abs(now - t) > 4) jump(t); wake(); }
+  /** On to a scene: the page itself scrolls, softly. One frame after the visitor has touched anything it doesn't any more. */
+  let want; function glide(n) {
+    if (going || !auto) return; const from = scrollY; let t = 0, was; going = n; mark(stay(n - 1), AT[n]); trail();
+    requestAnimationFrame(function f(s) { if (!auto || going !== n) return; t += Math.min(50, s - (was ?? s)); was = s; const k = Math.min(1, t / 1750), to = wall.stage.place(n); scrollTo({ top: (want = from + (to - from) * (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)), behavior: "instant" }); if (k < 1) requestAnimationFrame(f); else { want = undefined; going = undefined; } });
   }
-  function timed(n) { const from = Math.max(n, v), rest = clamp(n + 1 - from, 0.2, 1); climb = { mode: "time", n, from, t: 0, T: 12 * rest, N: rest > 0.7 ? 3 : 2, i: -1, kind: Array.isArray(TELLS[n]) ? "spark" : TELLS[n] }; blow("sway"); lifts(climb, 0); wake(); }
-  /** It has reached the next dot. That dot answers, a heart, a star and a heart go up, then the name of what comes next stands there; and the balloon floats. */
-  function arrive(c) {
-    climb = undefined; trail(); const n = c.n, name = () => { if (reached !== n) return; named = true; signs(); }; reached = n; named = false; ring(dots[n + 1], 0, 26); signs(); blow("float"); air.forEach(fade);
-    if (c.mode === "show") { hop(); [["heart", 0], ["star", 500], ["heart", 1000]].forEach(([k, delay], i) => send(k, { delay, last: i === 2 ? name : undefined })); if (flat()) name(); } else { send("heart", { last: name }); if (flat()) name(); }
-    idle(TELLS[n]);
+  /** The visitor is there: from here on the page moves only with them. */
+  function take() { if (!auto) return; auto = false; going = want = undefined; seg = undefined; signs(); wake(); }
+  function goOn() { if (calm) return; auto = true; seg = undefined; signs(); wake(); }
+  for (const t of ["pointerdown", "wheel", "touchstart", "keydown"]) addEventListener(t, (e) => { if (!auto || !(e.isTrusted || e.detail === "test") || wall.paused || e.target.closest?.("#ship, #tracker button, .steps button, #who")) return; if (t === "keydown" && /^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return; take(); }, { capture: true, passive: true });
+  addEventListener("scroll", () => { if (auto && going === undefined && there >= 0 && Math.abs(scrollY - wall.stage.place(there)) > 3) take(); else if (auto && want !== undefined && Math.abs(scrollY - want) > 60) take(); }, { passive: true });
+
+  /** The burner: the flame flares, its light is in the envelope, and the balloon stretches and leans a little. It goes no way by that. */
+  const flare = () => { if (calm) return; flame.animate([[0, "scale(.4,.2)"], [1, "scale(1,1.12)"], [1, "scale(.88,.9)"], [1, "scale(1.05,1.16)"], [0, "scale(.5,.3)"]].map(([opacity, transform]) => ({ opacity, transform })), { duration: 760, easing: "ease-out" }); warm.animate([{ opacity: 0 }, { opacity: 0.5 }, { opacity: 0.36 }, { opacity: 0 }], { duration: 900 }); sail.animate([[1, 1, 0], [1.05, 0.93, -4], [0.93, 1.1, -3], [0.99, 1.02, 4], [1.01, 0.99, -3], [1, 1, 1.6], [1, 1, 0]].map(([w, h, r], k) => ({ offset: [0, 0.05, 0.17, 0.33, 0.52, 0.76, 1][k], transform: `scale(${w}, ${h}) rotate(${r}deg)` })), { duration: 2100, easing: "ease-in-out" }); };
+  const sway = calm ? undefined : cloth.animate([{ transform: "translateX(-1.4px) rotate(-3deg)" }, { transform: "translateX(1.6px) rotate(3.2deg)" }], { duration: 2100, iterations: Infinity, direction: "alternate", easing: "ease-in-out" }); if (sway) sway.currentTime = 1000;
+
+  const gone = (a) => { air = air.filter((q) => q !== a); a.el.remove(); }, fade = (a) => { if (a.off) return; a.off = true; a.el.animate([{ opacity: getComputedStyle(a.el).opacity }, { opacity: 0 }], { duration: 380, fill: "forwards" }).onfinish = () => gone(a); };
+  /** One shape leaves the balloon, out from behind its envelope, and rises ahead of it: quick first, then slower and slower, like warm air. `small`: one that follows. */
+  function send(kind, { small = false, delay = 0 } = {}) {
+    if (calm || !rail.length || flat() || asleep() || nav.hasAttribute("data-away")) return; const alive = air.filter((a) => !a.off); if (alive.length >= 3) { if (small) return; fade(alive[0]); }
+    const big = innerWidth >= 1440, size = small ? (big ? any(13.4, 15.4) : any(10, 11.5)) : big ? 19 : 14, y0 = height() * nav.clientHeight + 4, top = nav.getBoundingClientRect().bottom - 8, y1 = Math.min(top, y0 + any(120, 160)), s = (side = -side), room = Math.min(20, nav.offsetLeft + 14 - 10 - size * 0.62), wide = room * any(0.86, 1), beat = any(0, 6), T = small ? any(3400, 4100) : any(2900, 3400), turn = any(8, 16), full = small ? 0.88 : 1;
+    if (y1 - y0 < 40) return; const up = (t) => y0 + (y1 - y0) * (1 - (1 - t) ** 1.9), el = document.createElement("span"), frames = []; el.className = "tr-bit"; el.style.cssText = `width:${size}px;height:${size}px;margin:${-size / 2}px`; el.innerHTML = wall.paper(kind); sky.append(el);
+    for (let i = 0; i <= 30; i++) { const t = i / 30, out = Math.sin(Math.min(1, t / 0.35) * 1.5708), X = s * wide * out * (1 - 0.2 * ease(part(t, 0.45, 1))) + 1.7 * Math.sin(beat + t * 9) * out, k = 0.35 + 0.65 * ease(part(t, 0, 0.3)) - 0.12 * ease(part(t, 0.8, 1)); frames.push({ transform: `translate(${X.toFixed(2)}px,${(-up(t)).toFixed(2)}px) rotate(${(s * (turn * (t * 1.6 - 0.6)) + 5 * Math.sin(beat + t * 7)).toFixed(1)}deg) scale(${k.toFixed(3)})`, opacity: (full * Math.min(part(t, 0, 0.1), 1 - part(t, 0.8, 1))).toFixed(3) }); }
+    const a = { el }; air.push(a); el.animate(frames, { duration: T, delay, fill: "both" }).onfinish = () => gone(a);
   }
-  /** The visitor goes on, or takes it: nothing more from here; what is in the air fades. */
-  function leave() { climb = undefined; reached = -1; named = false; there = -1; playing = -1; clearTimeout(puff); trail(); air.forEach(fade); blow("sway"); }
+  /** While steps play there is always something in the air: after the shape of the step smaller ones of its kind. */
+  function trail(kind) { clearTimeout(trailing); if (kind) trailing = setTimeout(function more() { send(kind, { small: true }); trailing = setTimeout(more, any(1100, 1600)); }, 1000); }
 
   function name(n) { if (n === shown) return; shown = n; dots.forEach((b, i) => (i === n ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"))); ship.setAttribute("aria-valuenow", n); ship.setAttribute("aria-valuetext", NAME[n]); tag.textContent = NAME[n]; }
-  /** The name of the scene that comes next stands at the dot the balloon has reached, and the scene's own dot plays it again. */
+  /** When the page no longer goes on by itself: the next scene's name stands at its dot once this one is over, and its own dot plays it again. */
   function signs() {
-    const n = Math.round(x), rest = Math.abs(x - n) < 0.004 && !held?.on; dots.forEach((b, i) => { b.toggleAttribute("data-ahead", rest && i === n + 1 && (calm ? !!over[n] : named && reached === n)); const own = rest && i === n && steps(n) && !!over[n], t = own ? "Play again" : NAME[i]; b.toggleAttribute("data-again", own); if (b.getAttribute("aria-label") !== t) { b.setAttribute("aria-label", t); b.firstElementChild.textContent = t; b.tabIndex = own ? 0 : -1; } });
+    const n = Math.round(x), rest = Math.abs(x - n) < 0.004 && !held?.on && !auto; dots.forEach((b, i) => { b.toggleAttribute("data-ahead", rest && i === n + 1 && (rail[i + 1] - rail[i]) * nav.clientHeight > 60 && (!PLAN[n].steps || !!over[n])); const own = rest && i === n && !!PLAN[n].steps && !!over[n], t = own ? "Play again" : NAME[i]; b.toggleAttribute("data-again", own); if (b.getAttribute("aria-label") !== t) { b.setAttribute("aria-label", t); b.firstElementChild.textContent = t; b.tabIndex = own ? 0 : -1; } });
   }
-  /** From the picture (stage.js): where the story is. The balloon goes with it: up, at least to the new scene's dot and always a little further than it was; down only when the story goes back. */
-  let part0; wall.track = (to) => {
-    x = to; const n = clamp(Math.round(x), 0, LAST), rest = Math.abs(x - n) < 1e-6; name(n); if (calm) { px = x; v = x; hang(); return signs(); }
-    if (held?.on) { px = x; return; } const d = x - px;
-    if (Math.abs(d) > 1e-5) {
-      if (there !== -1) leave(); let a = px, w = v; const up = d > 0;
-      while (Math.abs(x - a) > 1e-6) { const e = up ? Math.floor(a + 1e-6) + 1 : Math.ceil(a - 1e-6) - 1, b = up ? Math.min(x, e) : Math.max(x, e); if (!part0 || part0.e !== e || part0.up !== up) part0 = { e, up, goal: up ? Math.min(LAST, Math.max(e, w + 0.16)) : e }; w += ((b - a) / (e - a)) * (part0.goal - w); a = b; }
-      px = x; if (up) w = Math.max(w, v); if (w !== v) aim(w, Math.abs(w - v) > 0.1 ? "go" : undefined); if (rest) part0 = undefined;
-    }
-    if (rest && there !== n) { there = n; begin(n); } signs();
+  /** A scene stands. */
+  function stand(n) { there = told2 = n; still = 0; if (auto) told.textContent = NAME[n]; mark(AT[n], PLAN[n].steps ? AT[n] + PLAN[n].pre : stay(n)); if (calm) return; if (!PLAN[n].steps) { flare(); send(TELLS[n], { delay: 160 }); if (auto) trail(TELLS[n]); } }
+  /** From the picture (stage.js): how far the scroll is. While the visitor leads, the time goes with it: to the next scene's moment when it goes on, back to the one before when it goes back. */
+  wall.track = (to) => {
+    x = to; const n = clamp(Math.round(x), 0, LAST), rest = Math.abs(x - n) < 1e-6; name(n); const d = x - px;
+    if (Math.abs(d) > 1e-6) { if (there !== -1 && Math.abs(x - there) > 0.01) { there = playing = -1; trail(); air.forEach(fade); }
+      if (calm) now = along(x, AT.map((_, i) => i), AT); else if (!auto && !held?.on) { let q = px, w = now; const up = d > 0; while (Math.abs(x - q) > 1e-6) { const e = up ? Math.floor(q + 1e-6) + 1 : Math.ceil(q - 1e-6) - 1, b = up ? Math.min(x, e) : Math.max(x, e); w += ((b - q) / (e - q)) * (AT[e] - w); q = b; } if (Math.abs(d) > 0.3) jump(w); else now = w; ref = cap = w; }
+      px = x; show(); }
+    if (rest && there !== n && !held?.on) stand(n); else if (rest && auto && told2 !== n) { told2 = n; told.textContent = NAME[n]; } signs();
   };
-  /** From the steps under the window. A step begins: a hop, and what it is about goes up. They are over: it is at the next dot, in this moment. */
-  wall.lift = (strip, me, quiet) => {
-    const n = STAGE[strip]; if (n === undefined) return; const here = there === n || (Math.abs(x - n) < 0.01 && !held?.on);
-    if (me.i < 0 || me.i >= me.N) { over[n] = me.i >= me.N ? 1 : 0; const was = playing === n; playing = -1; if (here && was && !calm) { trail(); if (me.i >= me.N && !quiet) { off += v - (n + 1); spring = "hop"; v = n + 1; wake(); arrive({ n, mode: "show" }); } else if (v < n + 1) timed(n); } return signs(); }
-    if (calm) { over[n] = 0; return signs(); }
-    if (playing !== n) { const once = over[n]; playing = n; over[n] = 0; reached = -1; named = false; clearTimeout(puff); there = n; if (v - n > (once ? 0.2 : 0.5)) { air.forEach(fade); aim(n, "down"); } climb = { mode: "show", n, me, N: me.N, i: -1, from: Math.max(n, v), kinds: TELLS[n] }; blow("sway"); }
-    signs(); lifts(climb, me.i); wake();
+  /** From what plays: step `i` of scene `n` begins, or (`i` as many as there are) they are over. */
+  wall.phase = (n, i, quiet) => {
+    const N = PLAN[n].steps.length, here = there === n || (Math.abs(x - n) < 0.01 && !held?.on); if (i < 0 || i >= N) { over[n] = i >= N ? 1 : 0; const was = playing === n; playing = -1; still = 0; trail(); if (here && was && over[n] && !quiet) { mark(stay(n), n < LAST ? stay(n) + 0.6 : ALL); if (n === LAST) { auto = false; jump(ALL); } } else if (here) ref = cap = now; signs(); return wake(); }
+    over[n] = 0; playing = n; signs(); if (calm || !here) return; there = n; mark(offset(n, i), offset(n, i + 1)); flare(); const kind = TELLS[n][Math.min(i, TELLS[n].length - 1)]; send(kind, { delay: 160 }); trail(kind);
   };
-  /** The scene once more, from its start. Without steps: only the climb. */
-  function again(n) { if (n === 0) return wall.replay(); if (n === 4) return wall.link.again(); if (n === 5) return wall.sim.again(); leave(); there = n; if (n < LAST) aim(n, "down"); begin(n); }
-  const pause = () => { if (asleep()) wind?.pause(); else { wind?.play(); then = 0; wake(); } }; document.addEventListener("visibilitychange", pause); hear.busy.push(pause); new IntersectionObserver(([e]) => { seen = e.isIntersecting; pause(); }).observe(nav);
-  dots.forEach((b, i) => b.addEventListener("click", () => (Math.abs(x - i) < 0.01 ? again(i) : wall.stage.go(i))));
-  ship.addEventListener("keydown", (e) => { const n = Math.round(x), to = { ArrowUp: n + 1, ArrowRight: n + 1, ArrowDown: n - 1, ArrowLeft: n - 1, Home: 0, End: LAST }[e.key]; if (held) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return again(n); } if (to === undefined) return; e.preventDefault(); e.stopPropagation(); wall.stage.go(clamp(to, 0, LAST)); });
-  // By hand.
-  const lean = (d) => sail.style.setProperty("--lean", `${d.toFixed(1)}deg`);
-  ship.addEventListener("pointerdown", (e) => { if (e.button || held || wall.tool?.adding) return; e.preventDefault(); ship.focus({ preventScroll: true, focusVisible: false }); try { ship.setPointerCapture(e.pointerId); } catch {} held = { id: e.pointerId, x: e.clientX, y: e.clientY, from: clamp(v + off, 0, LAST), home: Math.round(x), at: e.timeStamp, last: 0 }; for (const [k, delay] of [["heart", 0], ["star", 240], ["heart", 480]]) send(k, { short: true, delay }); });
+  wall.lift = (strip, me, quiet) => { const n = STAGE[strip]; if (n !== undefined) wall.phase(n, me.i, quiet); };
+  /** A scene from its start, and the story goes on from there. */
+  function again(n) { goOn(); over[n] = 0; still = 0; if (n === 0) wall.replay(); else if (n === 4) wall.link.again(); else if (n === 5) wall.sim.again(); else if (n === LAST) wall.finale?.(); else jump(AT[n]); if (PLAN[n].steps) return; mark(AT[n], stay(n)); flare(); send(TELLS[n]); }
+  /** The balloon is pressed: on with the story, or, at its end or within a scene that was broken off, this scene once more. */
+  function press() { const n = clamp(Math.round(x), 0, LAST); if (calm) return; if (auto) return take(); if (n === LAST || (PLAN[n].steps && !over[n] && playing !== n)) return again(n); goOn(); }
+  wall.story = { get auto() { return auto; }, get now() { return now; }, ALL, AT, play: goOn, take, height };
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (sway) seen && !document.hidden ? sway.play() : sway.pause(); }).observe(nav); document.addEventListener("visibilitychange", () => { then = 0; });
+  let sized; addEventListener("resize", () => { lay(); if (auto && there >= 0 && going === undefined) scrollTo({ top: wall.stage.place(there), behavior: "instant" }); clearTimeout(sized); sized = setTimeout(lay, 200); });
+  requestAnimationFrame(function first() { if (!nav.clientHeight || !stage.style.getPropertyValue("--wh")) return requestAnimationFrame(first); lay(); });
+  // It begins by itself where the page is opened at its start, and nobody has notes, a link or a session here.
+  if (!calm && !location.hash && scrollY < 4) auto = true;
+
+  dots.forEach((b, i) => b.addEventListener("click", () => { if (Math.abs(x - i) < 0.01) return again(i); take(); wall.stage.go(i); }));
+  ship.addEventListener("keydown", (e) => { const n = Math.round(x), to = { ArrowUp: n + 1, ArrowRight: n + 1, ArrowDown: n - 1, ArrowLeft: n - 1, Home: 0, End: LAST }[e.key]; if (held) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return press(); } if (to === undefined) return; e.preventDefault(); e.stopPropagation(); take(); wall.stage.go(clamp(to, 0, LAST)); });
+  // By hand: the story's time goes with the balloon, and the page with the time.
+  const lean = (d) => sail.style.setProperty("--lean", `${d.toFixed(1)}deg`), turns = AT.map((_, i) => i);
+  ship.addEventListener("pointerdown", (e) => { if (e.button || held || wall.tool?.adding) return; e.preventDefault(); ship.focus({ preventScroll: true, focusVisible: false }); try { ship.setPointerCapture(e.pointerId); } catch {} held = { id: e.pointerId, x: e.clientX, y: e.clientY, from: height(), home: Math.round(x), at: e.timeStamp, last: 0 }; ["heart", "star", "heart"].forEach((k, i) => setTimeout(() => send(k), i * 240)); });
   ship.addEventListener("pointermove", (e) => {
     if (!held || e.pointerId !== held.id) return; const row = flat(), d = row ? e.clientX - held.x : held.y - e.clientY; if (!held.on && Math.abs(d) < 3) return;
-    if (!held.on) { held.on = true; held.cut = wall.hush(); leave(); air.forEach(fade); signs(); ship.dataset.held = ""; wall.stage.hold(true); off = vel = 0; }
-    v = clamp(held.from + (d / (row ? nav.clientWidth : nav.clientHeight)) * LAST, 0, LAST); held.v = v; hang(); name(Math.round(v));
+    if (!held.on) { take(); held.on = true; held.cut = wall.hush(); there = playing = -1; trail(); signs(); ship.dataset.held = ""; wall.stage.hold(true); off = vel = 0; }
+    now = along(clamp(held.from + d / (row ? nav.clientWidth : nav.clientHeight), 0, 1), rail, AT); held.v = Math.min(LAST, along(now, AT, turns)); show(); name(Math.round(held.v));
     if (!calm) { const fast = (d - held.last) / Math.max(1, e.timeStamp - held.at); lean(clamp(fast * (row ? 9 : -7), -9, 9)); clearTimeout(held.t); held.t = setTimeout(() => lean(0), 70); } held.last = d; held.at = e.timeStamp;
-    wall.stage.seek(v);
+    wall.stage.seek(held.v);
   });
-  /** Let go: it floats to the nearest dot, and the page with it. `back`: to where both were. Only pressed: the scene plays again. */
+  /** Let go: the page goes to the nearest scene, and the balloon to its dot. `back`: to where both were. Only pressed: the story goes on. */
   function free(back) {
-    if (!held) return; const h = held; held = undefined; if (!h.on) return void (back || again(h.home)); clearTimeout(h.t); lean(0); delete ship.dataset.held; const n = back ? h.home : Math.round(h.v); part0 = undefined; there = -1; signs(); wall.stage.hold(false); wall.stage.go(n); if (Math.abs(x - n) < 0.002) { aim(n, "go"); there = n; begin(n); } if (n === 0 && h.home === 0 && h.cut) wall.replay();
+    if (!held) return; const h = held; held = undefined; if (!h.on) return void (back || press()); clearTimeout(h.t); lean(0); delete ship.dataset.held; const n = back ? h.home : clamp(Math.round(h.v), 0, LAST); px = x; wall.stage.hold(false); wall.stage.go(n); jump(AT[n]); if (Math.abs(x - n) < 1e-6) stand(n); signs(); if (n === 0 && h.home === 0 && h.cut) wall.replay();
     name(n); ship.focus({ preventScroll: true, focusVisible: false });
   }
   for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) ship.addEventListener(t, (e) => held?.id === e.pointerId && free(!held.on && t !== "pointerup"));
@@ -192,19 +181,60 @@
   yours.innerHTML = `<g><g class="done" style="opacity:0">${$("ship").querySelector("svg").innerHTML.replaceAll("bt", "by")}</g><path class="ring" d="${WHOLE}" fill="none" stroke="#ffc53d" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/></g><g><path d="M3 2.4v21.2l5.7-5.2 3.5 8.3 4.3-1.8-3.5-8.2h7.6z" fill="#0b0b0c" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/></g>` + written;
   wish.firstElementChild.innerHTML = `<defs><radialGradient id="wg"><stop offset=".3" stop-color="#ffd97a" stop-opacity=".5"/><stop offset="1" stop-color="#ffd97a" stop-opacity="0"/></radialGradient></defs><circle cx="50" cy="52" r="88" fill="url(#wg)"/><g><path d="${STAR}Z" transform="translate(3 9)" fill="#070430" fill-opacity=".14"/><path d="${STAR}Z" transform="translate(2 4)" fill="#070430" fill-opacity=".2"/><path class="paper" d="${STAR}Z"/></g><path class="line" d="${STAR}" pathLength="1"/>`;
   const all = yours.children[0], hand = yours.children[1], done = all.firstElementChild, ring = all.children[1], long = ring.getTotalLength(), [, glow, paper, line] = wish.firstElementChild.children, words = wish.lastElementChild, around = line.getTotalLength();
-  const T = 4100, MORE = 1700, A = 0.29, B = 0.4, C = 0.55; let raf = 0, k = 0, j = 0, was, been = false, small = false, at = { x: 0, y: 0, k: 1 }, sky = { x: 0, y: 0, k: 1 }; // (the star · it settles · the way over · the balloon)
-  ring.setAttribute("stroke-dasharray", `${long} ${long}`); line.setAttribute("stroke-dasharray", "1 1");
-  const onStar = (f) => { const p = line.getPointAtLength(f * around); return [sky.x + p.x * sky.k, sky.y + p.y * sky.k]; }, onRing = (f) => { const p = ring.getPointAtLength(f * long); return [at.x + p.x * at.k, at.y + p.y * at.k]; };
+  const T = 1640; let raf = 0, k = 0, h = 0, was, been = false, broke = false, small = false, at = { x: 0, y: 0, k: 1 }, sky = { x: 0, y: 0, k: 1 }, love = { x: 0, y: 0, k: 1 };
+  line.setAttribute("stroke-dasharray", "1 1");
+  const onStar = (f) => { const p = line.getPointAtLength(f * around); return [sky.x + p.x * sky.k, sky.y + p.y * sky.k]; }, ends = ring.getPointAtLength(long), onRing = () => [at.x + ends.x * at.k, at.y + ends.y * at.k];
+  const hold = (p) => hand.setAttribute("transform", `translate(${(p[0] - 3.4 * at.k).toFixed(2)} ${(p[1] - 2.6 * at.k).toFixed(2)}) scale(${(0.95 * at.k).toFixed(3)})`);
+  /** The star: drawn, then paper. */
   function draw(v) {
-    const a = ease(part(v, 0, A)), full = ease(part(v, A - 0.01, B)), over = ease(part(v, B - 0.03, C)), b = ease(part(v, C, 1));
+    const a = ease(part(v, 0, 0.72)), full = ease(part(v, 0.7, 1));
     line.setAttribute("stroke-dashoffset", String(1 - a)); line.style.opacity = v > 0 ? 1 - full : 0; paper.style.opacity = full; paper.style.transform = `scale(${(1 + 0.09 * Math.sin(full * Math.PI)).toFixed(4)})`; glow.style.opacity = (full * (1 + 0.8 * Math.sin(Math.min(1, full) * Math.PI))) / 1.8; words.style.opacity = full; words.style.translate = `${((1 - full) * -6).toFixed(2)}px 0`;
-    ring.setAttribute("stroke-dashoffset", String(long * (1 - b))); ring.style.opacity = b > 0 && !small ? 1 : 0; hand.style.opacity = small ? 1 - full : 1; let p; if (v < B - 0.03) p = onStar(a); else if (b > 0) p = onRing(b); else { const s = onStar(1), z = onRing(0); p = [s[0] + (z[0] - s[0]) * over, s[1] + (z[1] - s[1]) * over - Math.sin(over * Math.PI) * 16]; }
-    // On touch: it fills, lifts a little, and the hand goes.
-    const fill = touch ? ease(part(j, 0, 0.36)) : 0, up = touch ? ease(part(j, 0.22, 1)) : 0; done.style.opacity = fill; if (touch) { ring.style.opacity = b > 0 ? 1 - fill : 0; all.setAttribute("transform", `translate(${at.x} ${(at.y - 9 * at.k * up).toFixed(2)}) scale(${at.k})`); hand.style.opacity = 1 - ease(part(j, 0.1, 0.5)); p[0] += 46 * ease(part(j, 0.05, 0.5)); p[1] += 40 * ease(part(j, 0.05, 0.5)); }
-    hand.setAttribute("transform", `translate(${(p[0] - 3.4 * at.k).toFixed(2)} ${(p[1] - 2.6 * at.k).toFixed(2)}) scale(${(0.95 * at.k).toFixed(3)})`);
+    hold(onStar(a)); hand.style.opacity = 1;
   }
+  /** The next balloon, begun and left to the visitor; whole where nobody can draw. */
+  function wait(o) { ring.style.opacity = touch || small ? 0 : o; done.style.opacity = touch && !small ? o : 0; all.setAttribute("transform", `translate(${at.x} ${at.y - (touch ? 9 * at.k : 0)}) scale(${at.k})`); }
+
+  // The heart: drawn in one line, it becomes paper, beats twice, takes a breath, and blows up over the whole window; then it opens from its middle, and the
+  // page is there again, with the next balloon. `h`: milliseconds since the star.
+  const HEART = [50, 20, 46, 11, 38, 6, 29, 6, 16, 6, 5, 16, 5, 31, 5, 50, 22, 68, 50, 91, 78, 68, 95, 50, 95, 31, 95, 16, 84, 6, 71, 6, 62, 6, 54, 11, 50, 20], MID = [50, 47];
+  /** The heart's outline, `s` times as large, with its middle at x, y. */
+  const outline = (x, y, s) => { let d = ""; for (let i = 0; i < HEART.length; i += 2) d += `${i === 0 ? "M" : i % 6 === 2 ? "C" : " "}${(x + (HEART[i] - MID[0]) * s).toFixed(1)} ${(y + (HEART[i + 1] - MID[1]) * s).toFixed(1)}`; return d + "Z"; }, SHAPE = outline(...MID, 1);
+  const PEN = 380, FULL = 1400, BEAT = 1820, BREATH = 2720, BLOW = 3150, RED = 4050, OPEN = 4350, END = 5150, SOFT = 7; // (its shadow: so many thin layers)
+  const heart = document.createElementNS(NS, "g"); heart.setAttribute("class", "love"); heart.innerHTML = `<defs><linearGradient id="hf" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="100"><stop stop-color="#ff5a3c"/><stop offset=".5" stop-color="#ee3f4f"/><stop offset="1" stop-color="#f2608f"/></linearGradient><linearGradient id="hl" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="100"><stop offset=".1" stop-color="#fff" stop-opacity=".4"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#2a0a3a" stop-opacity=".16"/></linearGradient></defs><g><path d="${SHAPE}" transform="translate(3 9)" fill="#070430" fill-opacity=".14"/><path d="${SHAPE}" transform="translate(2 4)" fill="#070430" fill-opacity=".2"/><path d="${SHAPE}" fill="url(#hf)"/><path d="${SHAPE}" fill="url(#hl)"/></g><path d="${SHAPE}" fill="none" stroke="#ffc53d" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>`; yours.insertBefore(heart, hand);
+  const [, body, trace] = heart.children, girth = trace.getTotalLength(), onHeart = (f) => { const p = trace.getPointAtLength(f * girth); return [love.x + p.x * love.k, love.y + p.y * love.k]; }; trace.setAttribute("stroke-dasharray", `${girth} ${girth + 9}`);
+  const thump = (q) => Math.sin(Math.PI * q ** 0.62) * (1 - 0.3 * q), size = () => 1 + 0.13 * thump(part(h, BEAT, BEAT + 420)) + 0.1 * thump(part(h, BEAT + 460, BEAT + 880)) - 0.13 * ease(part(h, BREATH, BLOW));
+  let cover, blown = false, gone; // the sheet over the window, whether it did blow up, and when it was left instead
+  /** Nothing of this while somebody does something here. */
+  const free = () => !(wall.asking > 0) && !document.hidden && !wall.busy && !wall.tool?.adding && !wall.menu && !(getSelection()?.toString()) && !sheetWho.hasAttribute("data-open");
+  function unfold() {
+    const el = make("div", "bloom"), r = yours.getBoundingClientRect(), INKS = ["#ffd3da", "#ffe9c4", "#ff9fb4", "#ffc53d", "#ffe3e8", "#ffb3a0", "#ffd3da"]; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i>".repeat(SOFT) + "<i><b></b><u></u></i>" + INKS.map((c) => `<svg viewBox="0 0 100 100"><path d="${SHAPE}" transform="translate(4 9)" fill="#5a0a28" fill-opacity=".22"/><path d="${SHAPE}" fill="${c}"/></svg>`).join("");
+    const x = r.x + love.x + MID[0] * love.k, y = r.y + love.y + MID[1] * love.k, X = innerWidth, Y = innerHeight, s0 = love.k * size(), far = Math.hypot(Math.max(x, X - x), Math.max(y, Y - y));
+    // (each small one: its direction, how far it stays from the middle while all is red, its size, how it turns)
+    const bits = [[-2.62, 0.62, 34, -14], [-1.95, 0.4, 24, 10], [-0.95, 0.52, 40, 16], [-0.28, 0.7, 26, -8], [0.42, 0.44, 30, 12], [1.35, 0.5, 22, -12], [2.45, 0.56, 38, 9]].map(([a, d, size, turn]) => { const c = Math.cos(a), s = Math.sin(a), room = Math.min(c > 0 ? (X - x) / c : -x / (c || 1), s > 0 ? (Y - y) / s : -y / (s || 1)); return { c, s, stay: room * (0.35 + d * 0.75), size: size * clamp(X / 1300, 0.62, 1.15), turn }; });
+    document.body.append(el); cover = { el, x, y, X, Y, s0, s1: far / 25, sheets: [...el.querySelectorAll("i")], face: el.querySelector("b"), light: el.querySelector("u"), svgs: [...el.querySelectorAll("svg")], bits };
+  }
+  function bloom() {
+    const { x, y, X, Y, s0, s1, sheets, face, light, svgs, bits } = cover, a = part(h, BLOW, RED), o = part(h, OPEN, END), s = s0 * (s1 / s0) ** (a ** 1.35), hole = o > 0 ? s1 * o ** 2.3 : 0, lift = Math.min(3.4, s0 * (s / s0) ** 0.5), all = `M0 0H${X}V${Y}H0Z`;
+    for (let i = 0; i < SOFT; i++) { const q = (i + 1) / SOFT, dx = 3.6 * q * lift, dy = 9 * q * lift; sheets[i].style.clipPath = hole ? `path(evenodd, "${all}${outline(x + dx, y + dy, hole)}")` : `path("${outline(x + dx, y + dy, s)}")`; }
+    sheets[SOFT].style.clipPath = hole ? `path(evenodd, "${all}${outline(x, y, hole)}")` : `path("${outline(x, y, s)}")`; face.style.transform = `translate(${(x - MID[0] * s).toFixed(1)}px,${(y - MID[1] * s).toFixed(1)}px) scale(${(s / 10).toFixed(4)})`; light.style.opacity = ease(part(a, 0.35, 1)).toFixed(3);
+    bits.forEach((b, i) => { const drift = part(h, BLOW, END), out = s * 26, r = Math.max((out * b.stay) / (out + b.stay * 0.5) * 1.15 + 26 * drift, hole * 46 + b.size), q = ease(part(a, 0.12, 0.6)); svgs[i].style.opacity = q.toFixed(3); svgs[i].style.transform = `translate(${(x + b.c * r).toFixed(1)}px,${(y + b.s * r).toFixed(1)}px) rotate(${(b.turn * (0.4 + drift)).toFixed(1)}deg) scale(${((b.size / 100) * (0.4 + 0.6 * q)).toFixed(3)})`; });
+  }
+  /** The sheet goes: over, or left in the middle (then it fades). */
+  function fold(soft) { if (!cover) return; const { el } = cover; cover = undefined; if (!soft) return el.remove(); el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: "ease-out", fill: "forwards" }).onfinish = () => el.remove(); }
+  function beat() {
+    const a = ease(part(h, PEN, FULL)), full = ease(part(h, FULL - 40, FULL + 330)), over = ease(part(h, 0, PEN)), aside = ease(part(h, FULL + 60, FULL + 420)), leave = gone === undefined ? 0 : ease(part(h, gone, gone + 520)), red = h >= RED;
+    if (h >= BLOW && !blown && gone === undefined) { been = true; if (free()) { blown = true; unfold(); } else gone = h; }
+    trace.setAttribute("stroke-dashoffset", String(girth * (1 - a))); trace.style.opacity = h > PEN ? 1 - full : 0; body.style.opacity = full; heart.style.opacity = h < BLOW ? 1 : gone === undefined ? 0 : 1 - leave; const z = size() * (1 + 0.09 * Math.sin(full * Math.PI)); body.style.transform = `translate(${MID[0]}px,${MID[1]}px) scale(${z.toFixed(4)}) translate(${-MID[0]}px,${-MID[1]}px)`;
+    const s = onStar(1), first = onHeart(0), wide = 74 * love.k; let p = h < PEN ? [s[0] + (first[0] - s[0]) * over, s[1] + (first[1] - s[1]) * over - Math.sin(over * Math.PI) * 16] : onHeart(a); p = [p[0] + wide * aside, p[1] + wide * 0.86 * aside];
+    if (gone !== undefined) { const e = onRing(); p = [p[0] + (e[0] - p[0]) * leave, p[1] + (e[1] - p[1]) * leave]; hand.style.opacity = touch || small ? 1 - leave : 1; wait(leave); } else { wait(red ? 1 : 0); if (red) p = onRing(); hand.style.opacity = red && (touch || small) ? 0 : 1; } hold(p);
+    if (cover) { if (h >= END) fold(); else bloom(); }
+  }
+  /** All of it as it stands in the end. */
+  function whole() { w = k = 1; h = END; sign(1); draw(1); fold(); trace.style.opacity = 0; heart.style.opacity = calm ? 1 : 0; body.style.opacity = 1; body.style.transform = ""; wait(1); hold(onRing()); hand.style.opacity = touch || small ? 0 : 1; }
+  /** Nothing of it yet. */
+  function none() { w = k = h = 0; gone = undefined; blown = false; sign(0); draw(0); fold(); heart.style.opacity = trace.style.opacity = body.style.opacity = 0; wait(0); hand.style.opacity = 0; }
   // The signature: longer strokes go quicker, the pen is lifted between two of them, a moment longer around the hyphen.
-  const signed = yours.children[2], ball = signed.children[1], shades = [...signed.children[0].children], lines = [...signed.children[2].children], lens = lines.map((l) => l.getTotalLength()), SIGN = 2900; let w = 0, mark = { x: 0, y: 0, k: 1 }, fell = 0;
+  const signed = yours.lastElementChild, ball = signed.children[1], shades = [...signed.children[0].children], lines = [...signed.children[2].children], lens = lines.map((l) => l.getTotalLength()), SIGN = 2900; let w = 0, mark = { x: 0, y: 0, k: 1 }, fell = 0;
   const beats = (() => { const rest = [0, 0.05, 0.35, 0.75, 0.75, 0.35, 0.35, 0.8], sum = lens.map((l) => l ** 0.68), whole = sum.reduce((p, q) => p + q, 0), gap = rest.map((r) => r * 0.055), room = 1 - gap.reduce((p, q) => p + q, 0); let t = 0; return sum.map((s, i) => { const a = (t += gap[i]), b = (t += (s / whole) * room); return [a, b]; }); })();
   lines.forEach((l, i) => { for (const e of [l, shades[i]]) e.setAttribute("stroke-dasharray", `${lens[i]} ${lens[i] + 20}`); });
   const pace = (q) => q * 0.55 + ease(q) * 0.45, onName = (i, f) => { const p = lines[i].getPointAtLength(f * lens[i]); return [mark.x + p.x * mark.k, mark.y + p.y * mark.k]; };
@@ -215,7 +245,19 @@
   /** Now and then a spark falls from the pen. */
   function spill(p, t) { if (!p || t - fell < 230 || touch) return; fell = t; const g = document.createElementNS(NS, "g"), s = 0.2 + Math.random() * 0.14, dx = (Math.random() - 0.5) * 22; g.innerHTML = '<path d="M14 1.8C15.6 9.4 18.6 12.4 26.2 14 18.6 15.6 15.6 18.6 14 26.2 12.4 18.6 9.4 15.6 1.8 14 9.4 12.4 12.4 9.4 14 1.8Z" fill="#ffdf8f"/>'; yours.insertBefore(g, hand); g.animate([{ transform: `translate(${p[0]}px,${p[1] + 4}px) scale(${s * 0.4})`, opacity: 0 }, { transform: `translate(${p[0] + dx * 0.4}px,${p[1] + 9}px) scale(${s})`, opacity: 0.95, offset: 0.2 }, { transform: `translate(${p[0] + dx}px,${p[1] + 34}px) rotate(${dx * 5}deg) scale(${s * 0.5})`, opacity: 0 }], { duration: 950, easing: "ease-in", fill: "both" }).onfinish = () => g.remove(); }
   const stop = () => { cancelAnimationFrame(raf); raf = 0; };
-  function play() { stop(); w = calm || been ? 1 : 0; sign(w); k = calm ? 1 : been ? C - 0.04 : 0; j = calm ? 1 : 0; was = undefined; draw(k); if (calm) { been = true; return; } raf = requestAnimationFrame(function f(t) { const dt = Math.min(50, t - (was ?? t)); if (w < 1) { w = Math.min(1, w + dt / SIGN); was = t; hand.style.opacity = 1; spill(sign(w), t); return void (raf = requestAnimationFrame(f)); } if (k < 1) k = Math.min(1, k + dt / T); else j = Math.min(1, j + dt / MORE); was = t; if (k > B) been ||= !!(wish.dataset.done = "1"); draw(k); if (k < 1 || (touch && j < 1)) raf = requestAnimationFrame(f); else { raf = 0; if (!wish.dataset.said) { wish.dataset.said = "1"; wall.say?.("Your turn."); } } }); }
+  wall.finale = () => { been = false; play(); };
+  const yell = () => { if (wish.dataset.said) return; wish.dataset.said = "1"; wall.say?.("Your turn."); };
+  /** Once for each time the scene is played: who only comes back finds it as it stands in the end. Broken off and not left, it goes on where it was. */
+  function play() {
+    stop(); if (wall.story?.auto) been = broke = false; if (calm || been) { whole(); been = true; broke = false; wall.phase(6, 3); return void wall.phase(6, 4); }
+    if (!broke) none(); broke = false; was = undefined; let step = w < 1 ? 0 : k < 1 ? 1 : h < BLOW ? 2 : 3; wall.phase(6, step); const on = (n) => { if (n > step) wall.phase(6, (step = n)); };
+    raf = requestAnimationFrame(function f(t) {
+      const dt = wall.paused ? 0 : Math.min(50, t - (was ?? t)); was = t; raf = requestAnimationFrame(f);
+      if (w < 1) { w = Math.min(1, w + dt / SIGN); hand.style.opacity = 1; spill(sign(w), t); if (w >= 1) on(1); return; }
+      if (k < 1) { k = Math.min(1, k + dt / T); draw(k); if (k >= 1) { wish.dataset.done = "1"; on(2); } return; }
+      h = Math.min(END, h + dt); if (h >= BLOW) on(3); if (h >= RED) yell(); beat(); if (h >= END) { stop(); wall.phase(6, 4); }
+    });
+  }
   /** Beside the balloon in the free sky; where that is too narrow, the star stands above its words, on a phone at the left. */
   function place(geo) { const narrow = box.clientWidth < 420;
     const top = Math.max(16, 14 * geo.sk), s = Math.min(1.36 * geo.sk, (geo.hill - top - 12) / 206, narrow ? (box.clientWidth * 0.19) / 80 : 9); at = { x: geo.x - 80 * s, y: geo.y + top - 6 * s, k: s }; all.setAttribute("transform", `translate(${at.x} ${at.y}) scale(${s})`);
@@ -223,13 +265,46 @@
     { const W = box.clientWidth - 2 * geo.y, H = box.clientHeight - 2 * geo.y, low = $("limits").classList.contains("flat"), roof = low ? 0.725 * H : 0.31 * H, foot = low ? H - 0.03 * H : geo.hill - 18, m = Math.min((low ? 0.62 : 0.345) * W / 482, Math.max(20, foot - roof) / 150); mark = { x: geo.y + (low ? (W - 482 * m) / 2 : 0.052 * W), y: geo.y + roof + (foot - roof - 150 * m) * (low ? 0.5 : 0.62), k: m }; signed.setAttribute("transform", `translate(${mark.x.toFixed(1)} ${mark.y.toFixed(1)}) scale(${m.toFixed(4)})`); }
     const pad = geo.y; const right = [geo.x + 80 * s + 12, Math.min(box.clientWidth - pad - 14, geo.x + 430 * geo.sk)], left = [pad + 12, geo.x - 84 * s - 8], [l, r] = geo.hill < 150 ? [pad + 8, box.clientWidth - pad - 8] : right[1] - right[0] > 132 ? right : left, room = r - l, size = geo.hill < 150 ? clamp(geo.hill - 14, 24, 44) : clamp(98 * geo.sk, 44, 118); small = geo.hill < 150; wish.toggleAttribute("data-tall", !small); wish.toggleAttribute("data-left", l === left[0]); box.style.setProperty("--pale", small || l === left[0] ? 0 : 1);
     wish.style.setProperty("--star", `${size.toFixed(1)}px`); wish.style.maxWidth = `${room}px`; const w = wish.offsetWidth, h = wish.offsetHeight; wish.style.left = `${(l + Math.max(0, (room - w) * 0.42)).toFixed(1)}px`; wish.style.top = `${(geo.y + (small ? Math.max(2, (geo.hill - h) / 2 - 2) : Math.max(12, geo.hill * 0.27 - h / 2 + 6 * geo.sk))).toFixed(1)}px`; const p = wish.firstElementChild; sky = { x: wish.offsetLeft + p.clientLeft + p.parentElement.clientLeft + (wish.hasAttribute("data-tall") ? (w - size) / 2 : 8), y: wish.offsetTop + (wish.hasAttribute("data-tall") ? 6 : (h - size) / 2), k: size / 100 };
+    // The heart: above the moon, where the balloon will be; without motion a small one at the right of the name.
+    { const m = calm ? clamp(0.5 * sky.k, 0.2, 0.6) : clamp(1.15 * sky.k, 0.4, 1.36); love = calm ? { x: mark.x + 482 * mark.k + 6, y: mark.y + 70 * mark.k - 50 * m, k: m } : { x: geo.x - 50 * m, y: geo.y + Math.max(8, geo.hill * 0.44 - 50 * m), k: m }; heart.setAttribute("transform", `translate(${love.x.toFixed(1)} ${love.y.toFixed(1)}) scale(${m.toFixed(4)})`); }
   }
   wall.end = (seen, geo, start) => {
-    if (geo && (seen > 0 || !at.x)) { place(geo); if (!raf) { sign(w); draw(k); if (!w) hand.style.opacity = 0; } } if (start) return play(); if (seen < 1 && raf) stop(); if (seen === 0) { w = been ? 1 : 0; k = been ? C - 0.04 : 0; j = 0; }
+    if (geo && (seen > 0 || !at.x)) { place(geo); if (!raf && !broke) been || calm ? whole() : none(); } if (start) return play(); if (seen < 1 && raf) { stop(); fold(true); broke = !been; } if (seen === 0 && broke) { broke = false; none(); }
     for (const e of [yours, wish]) { e.style.opacity = seen; e.style.visibility = seen ? "visible" : "hidden"; } wish.inert = seen < 1;
   };
 
-  /* ---------- 6 the questions: an answer opens and closes softly; only what is below it moves ---------- */
+  /* ---------- 6 the picture goes along to the questions: with the scroll the window gets smaller and glides into the left column, under the word
+     "Questions"; the sky with the name, the balloon and the star stays, the ground with its small print goes. One number, `p` (0 … 1), and nothing else. ---------- */
+  {
+    const stage = $("stage"), ask = $("questions"), list = ask.querySelector(".asked"), word = ask.querySelector("h2"), band = stage.querySelector(".band"), nav = $("tracker"); let G, p = -1, past = 0; const stars = () => [...(($("cut").shadowRoot ?? $("cut")).querySelectorAll(".stars > *"))];
+    /** Where it goes: in px of the unscaled window. */
+    function plan() {
+      const w = box.clientWidth, h = box.clientHeight, rim = parseFloat(getComputedStyle($("win")).paddingLeft), S = stage.clientHeight, one = list.offsetLeft < 0.4 * innerWidth, top = box.offsetTop, left = box.offsetLeft, u = innerWidth / 1440;
+      const name = [mark.x, calm ? love.x + 96 * love.k : mark.x + 482 * mark.k], ship = [at.x, at.x + 160 * at.k], low = mark.y > at.y + 190 * at.k, wide = wish.offsetWidth, tag = wish.lastElementChild.offsetWidth, mid = wish.offsetLeft + wide / 2;
+      const col = one ? w : list.offsetLeft - left - Math.max(28, 40 * u), from = one ? parseFloat(getComputedStyle(stage).gridTemplateRows) + 6 : parseFloat(getComputedStyle(word).top) + word.offsetHeight + 20, tail = document.querySelector(".foot-line").offsetHeight, room = one ? S / 3 : S - from - 24 - tail; document.documentElement.style.setProperty("--foot", `${tail}px`);
+      let k = 0.7, near = 0, star = 0, cl = 0, cr = 0, cb = 0;
+      for (let i = 0; i < 4; i++) { // (the words at the star stay readable, and what they need depends on the size)
+        const label = Math.min(1.7, Math.max(1, 13.2 / (15 * k))); if (!low) { near = Math.max(0, ship[0] - name[1] - 0.03 * w); star = Math.min(0, ship[1] + 0.012 * w + (tag * label) / 2 - mid, w - rim - 14 - (tag * label) / 2 - mid); } else star = Math.max(0, rim + 9 + (tag * label) / 2 - mid);
+        const l = low ? 0 : name[0] + near - 0.035 * w, r = low ? w : Math.min(w, mid + star + (tag * label) / 2 + 0.03 * w + rim), foot = low ? h : Math.min(h, at.y + 215 * at.k + 0.13 * h);
+        cl = Math.max(0, l - rim); cr = Math.max(0, w - r); cb = Math.max(0, h - foot); k = Math.min(1, col / (w - cl - cr), room / (h - cb)); G = { cl, cr, cb, k, near, star, label, top, left, S, one, from, x: one ? (col - (w - cl - cr) * k) / 2 : 0, veil: one ? from + (h - cb) * k + 22 : top - box.offsetTop + parseFloat(getComputedStyle(stage).gridTemplateRows) + 14, end: ask.offsetTop };
+      }
+      // (small stars that the words, larger now, would touch, go)
+      const o = box.getBoundingClientRect(), z = o.width / w, e = wish.lastElementChild, half = (tag * G.label) / 2 + 12 / k, y0 = wish.offsetTop + e.offsetTop - 12 / k, y1 = wish.offsetTop + e.offsetTop + e.offsetHeight * G.label + 12 / k, x0 = mid + G.star;
+      G.dim = stars().map((s) => { const r = s.getBoundingClientRect(), a = (r.x - o.x) / z, b = (r.right - o.x) / z, c = (r.y - o.y) / z, d = (r.bottom - o.y) / z; return b > x0 - half && a < x0 + half && d > y0 && c < y1; });
+    }
+    function go() {
+      if (!G) plan(); past = scrollY - ask.offsetTop; const s = past / G.S, q = calm ? (s > 0.3 ? 1 : 0) : clamp(s / 0.6, 0, 1); if (q === p) return; p = q; const e = ease(p), on = p > 0, st = box.style, k = 1 + (G.k - 1) * e;
+      stage.toggleAttribute("data-ask", on); box.toggleAttribute("data-ask", on); wall.asking = p; wall.aside = 1 - part(p, 0, 0.4); const lim = $("limits"); if (!lim.classList.contains("flat")) { lim.style.opacity = wall.aside; lim.style.visibility = wall.aside > 0 ? "visible" : "hidden"; }
+      for (const [n, v] of [["--cl", G.cl], ["--cr", G.cr], ["--cb", G.cb]]) st.setProperty(n, `${(v * e).toFixed(2)}px`); st.transform = on ? `translate(${(G.x * e - G.cl * e * k).toFixed(2)}px,${((G.from - G.top) * e).toFixed(2)}px) scale(${k.toFixed(5)})` : "";
+      stars().forEach((s, i) => { s.style.opacity = G.dim[i] ? 1 - e : ""; }); for (const g of calm ? [signed, heart] : [signed]) g.style.translate = `${(G.near * e).toFixed(2)}px 0`; wish.style.translate = `${(G.star * e).toFixed(2)}px 0`; wish.style.setProperty("--label", (1 + (G.label - 1) * e).toFixed(4));
+      stage.style.setProperty("--ask", e.toFixed(3)); stage.style.setProperty("--lit", (1 - e).toFixed(3)); stage.style.setProperty("--veil", `${G.veil.toFixed(1)}px`); ask.style.setProperty("--here", part(p, 0.6, 1).toFixed(3)); ask.style.setProperty("--there", p > 0.6 ? "visible" : "hidden");
+      band.style.opacity = 1 - part(p, 0, 0.42); band.style.visibility = p > 0.42 ? "hidden" : ""; band.inert = p > 0.2; nav.style.opacity = on ? 1 - part(p, 0.8, 1) : ""; nav.style.visibility = p >= 1 ? "hidden" : "";
+    }
+    addEventListener("scroll", go, { passive: true }); addEventListener("resize", () => { if (past > 0) scrollTo({ top: ask.offsetTop + past, behavior: "instant" }); /* (who reads the questions stays with them) */ setTimeout(() => { G = undefined; p = -1; go(); }, 260); }); wall.join = { go() { G = undefined; p = -1; go(); }, get plan() { return G; } };
+    setTimeout(wall.join.go, 600);
+  }
+
+  /* ---------- 7 the questions: an answer opens and closes softly; only what is below it moves ---------- */
   for (const d of document.querySelectorAll(".asked details")) {
     const body = d.querySelector(".answer"); let run;
     d.firstElementChild.addEventListener("click", (e) => {

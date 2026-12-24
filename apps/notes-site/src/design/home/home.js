@@ -88,8 +88,8 @@
       their clouds. They are measured where the page stands as it is; is another scene on, then as soon as it is back. */
   let refits; function remake() {
     clearTimeout(refits); if (!tool || !host) return; if (scene !== "draw" || (wall.stage && wall.stage.x > 0.0006)) { refits = setTimeout(remake, 400); return; }
-    const done = tool.getDocument().notes?.flatMap((n) => PLAN.filter((p) => idOf(p.n) === n.id && p.say === n.comment)) ?? []; if (!done.length) return;
-    site.classList.add("still"); wall.stage?.fit(); void site.offsetWidth; put(...done.map(whole)); requestAnimationFrame(() => requestAnimationFrame(() => site.classList.remove("still"))); follow(200);
+    site.classList.add("still"); wall.stage?.fit(); requestAnimationFrame(() => requestAnimationFrame(() => site.classList.remove("still"))); const done = tool.getDocument().notes?.flatMap((n) => PLAN.filter((p) => idOf(p.n) === n.id && p.say === n.comment)) ?? []; if (!done.length) return;
+    void site.offsetWidth; put(...done.map(whole)); follow(200);
   }
   addEventListener("resize", () => { clearTimeout(refits); refits = setTimeout(remake, 220); });
 
@@ -113,12 +113,14 @@
     try { if (before === null) localStorage.removeItem(SETTINGS); else if (before !== undefined) localStorage.setItem(SETTINGS, before); } catch {}
   }
   function textForShow(on) { textWas ??= inside.text; textMine = true; text(on); }
+  /** Back at the first scene: the finished picture is what it was, with the texts on the clouds, unless the visitor has switched them or draws. */
+  let textOwn = false; function whole3() { if (scene !== "draw" || !only3 || show || !tool || visited || kept) return; if (wall.stage?.x > 0.0006) return void setTimeout(whole3, 150); remake(); if (!textOwn) textForShow(true); }
   /** As the visitor had it, unless they switched it themselves since. */
   function textBack() { if (textMine) text(textWas); textMine = false; textWas = undefined; }
 
   /* ---------- 4 the show, in steps. Each can start on its own: it is given its page and its notes first. ---------- */
   const strip = $("steps"), buttons = [...strip.querySelectorAll("[data-step]")], told = $("told");
-  const ABOUT = { draw: 5200, live: 5000, highlight: 6200, notes: 2900, text: 1500 };
+  const ABOUT = { draw: 4000, live: 3900, highlight: 4600, notes: 2200, text: 1100 }, TEMPO = 0.76; // (how much quicker than a real hand)
   function mark(name, past = []) { // the strip: what is on now
     const c = wall.steps.draw; if (name) c.run(SHOWS.indexOf(name), ABOUT[name]); else c.end(!past.length); // (no `past`: it was broken off)
   }
@@ -143,8 +145,8 @@
     // (Away from here by a link or the scrollbar: the show is over, too.)
     const scrolled = () => Math.abs(scrollY - top0) > 48 && stop(); addEventListener("scroll", scrolled, { passive: true });
     const awake = () => new Promise((ok) => { if (!document.hidden) return ok(); const f = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", f); ok(); } }; document.addEventListener("visibilitychange", f); });
-    const wait = async (ms) => { await new Promise((ok) => setTimeout(ok, ms)); await awake(); if (gone) throw new Error(OVER); };
-    const frames = (ms, step) => new Promise((ok, no) => { let t = 0, was; const f = (n) => { if (gone) return no(new Error(OVER)); t += Math.min(50, n - (was ?? n)); was = n; const k = Math.min(1, t / ms); step(k); k < 1 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); });
+    const wait = async (ms) => { await new Promise((ok) => setTimeout(ok, ms * TEMPO)); await awake(); if (gone) throw new Error(OVER); };
+    const frames = (ms, step) => new Promise((ok, no) => { let t = 0, was; const f = (n) => { if (gone) return no(new Error(OVER)); t += Math.min(50, n - (was ?? n)); was = n; const k = Math.min(1, t / (ms * TEMPO)); step(k); k < 1 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); });
     const soft = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2), quiet = (p) => p.catch(() => undefined);
 
     /** A hand: where it is in the window, and how it shows itself and writes. */
@@ -199,7 +201,7 @@
       await wait(steps[0] === "draw" ? 420 : 260); mine.show(); mouse.setAttribute("data-on", "");
       for (const [i, s] of steps.entries()) { mark(s, steps.slice(0, i)); await STEP[s](); }
       root.dataset.took = ((performance.now() - t0) / 1000).toFixed(1); root.dataset.played = steps.join(" ");
-      mark("", steps); over(); if (steps.length > 1) setTimeout(() => show || scene !== "draw" || host.notify("Your turn."), 260);
+      mark("", steps); over(); if (steps.length > 1) setTimeout(() => show || scene !== "draw" || wall.story?.auto || host.notify("Your turn."), 260);
     }
     function over() { if (gone) return false; gone = true; show = undefined; removeEventListener("scroll", scrolled); mark(""); mouse.removeAttribute("data-on"); setTimeout(away, 450); white(150); leaves(); return true; }
     /** The visitor is there: it all goes at once, and the page is clean. */
@@ -215,11 +217,11 @@
 
   /* ---------- 5 the tool ---------- */
   let localOne; const local = () => (localOne ??= import("./local.js").catch(() => undefined));
-  const load = (src, module) => new Promise((ok, no) => { const s = document.createElement("script"); if (module) s.type = "module"; else { s.dataset.theme = "light"; if (innerWidth >= 1100) s.dataset.position = "right"; } s.src = src; s.onload = ok; s.onerror = no; document.body.append(s); });
+  const load = (src, module) => new Promise((ok, no) => { const s = document.createElement("script"); if (module) s.type = "module"; else s.dataset.theme = "light"; s.src = src; s.onload = ok; s.onerror = no; document.body.append(s); });
   // The site's own Live add-on. It steps aside while the demo has a second person, and comes back after: so it is taken in once,
   // and put on and off from here. `open`: the visitor pressed Live while the demo had its own, and their press counts.
   let liveAddon, liveOff, stands = false; // `stands`: the demo's is in its place
-  function fetchLive() { return (real ??= (async () => { const use = tool.use; tool.use = (addon) => { if (addon.name !== "live" || liveAddon) return use.call(tool, addon); liveAddon = addon; return () => undefined; }; try { await load("./doodl-notes-live.js", true); } catch {} tool.use = use; })()); }
+  function fetchLive() { return (real ??= (async () => { const use = tool.use; tool.use = (addon) => { if (addon.name !== "live" || liveAddon) return use.call(tool, addon); liveAddon = addon; return () => undefined; }; try { await load("./tool/doodl-notes-live.js", true); } catch {} tool.use = use; })()); }
   async function realLive(open) {
     await fetchLive(); if (!liveAddon || liveOff || stands) return; let run;
     liveOff = tool.use(open ? { ...liveAddon, setup: (h) => liveAddon.setup(Object.create(h, { setButton: { value: (b) => { run = b?.run; h.setButton(b); } } })) } : liveAddon); if (open) run?.();
@@ -238,7 +240,7 @@
     tool.use({ name: "wall", setup(h) {
       host = h; const own = () => h.getNotes().some((n) => !MINE.test(n.id)); kept = linked || inSession || own(); only(0);
       h.onNotes((c) => { const n = c.put.findLast((x) => !MINE.test(x.id)); if (n) { visited = true; light(colorOf(n)); } hear.notes.forEach((f) => f()); });
-      const soon = (e) => { if (e.isTrusted) { if (e.type === "click" && e.composedPath().some((n) => n.classList?.contains("show-text"))) textMine = false; setTimeout(look, 0); setTimeout(look, 130); } }; for (const t of ["click", "pointerup", "keyup"]) addEventListener(t, soon, true);
+      const soon = (e) => { if (e.isTrusted) { if (e.type === "click" && e.composedPath().some((n) => n.classList?.contains("show-text"))) { textMine = false; textOwn = true; } setTimeout(look, 0); setTimeout(look, 130); } }; for (const t of ["click", "pointerup", "keyup"]) addEventListener(t, soon, true);
       // Whatever the visitor does ends the show, before it does what it does.
       const enough = (e) => { if (!e.isTrusted || !show || (e.type === "pointerdown" && e.target.closest?.("#ship"))) return; // (only taking the balloon somewhere ends it)
         const live = e.type === "pointerdown" && e.composedPath().some((n) => n.classList?.contains("addon")); show.stop(); told.textContent = ""; if (live) setTimeout(() => realLive(true), 80); };
@@ -246,9 +248,9 @@
       addEventListener("pointermove", (e) => busy && tool.adding && shine({ x: e.clientX, y: e.clientY }), { capture: true, passive: true });
       addEventListener("keydown", (e) => { const c = Object.values(INKS)[+e.key - 1]; if (c && tool.state === "drawing" && !e.metaKey && !e.ctrlKey && !e.altKey) light(c); }, true);
     } });
-    strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; start(SHOWS.slice(SHOWS.indexOf(b.dataset.step)), true); });
+    strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; wall.story?.play(); start(SHOWS.slice(SHOWS.indexOf(b.dataset.step)), true); });
     hear.ready.forEach((f) => f());
-    if (kept) { state(3, true); realLive(); if (linked) strangers(); return; }
+    if (kept) { wall.story?.take(); state(3, true); realLive(); if (linked) strangers(); return; }
     if (scene !== "draw") { state(3, true); fill(); realLive(); return; } // (the page was opened further down)
     realLive(); local(); if (calm) { state(3, true); only(3); setTimeout(() => textForShow(true), 80); } else start(SHOWS);
   }
@@ -257,12 +259,38 @@
   addEventListener("pagehide", () => { if (!tool) return; show?.stop(); stage([]); textBack(); tool.save(); });
   addEventListener("pageshow", (e) => { if (e.persisted && tool && !visited && !kept) state(3, true); });
 
+  // The dock stands at the right edge, level with the window's middle. The tool starts in corners only (an option for the sides is on its
+  // way), so it finds a place there as if a visitor had put it there, and nothing of it is left in the storage. Who has a place keeps it.
+  /** The demo's notes belong to this one tab. The tool keeps notes for a path and takes over what another tab of the page has kept: so a second tab, with its own
+      demo, would change or clear the finished picture here. What is kept is only what is the visitor's; to this tab's tool the demo's are given back with it. */
+  function apart() {
+    const KEEP = "doodl-notes:notes:", P = Storage.prototype, { getItem, setItem } = P; let last; const none = (o) => !Object.keys(o ?? {}).length, but = (o, own) => Object.fromEntries(Object.entries(o ?? {}).filter(([id]) => MINE.test(id) === own));
+    const theirs = (text) => { const d = JSON.parse(text), notes = (d.notes ?? []).filter((n) => !MINE.test(n.id)), deleted = but(d.deleted, false); return !notes.length && none(deleted) && !d.unsupported?.length ? null : JSON.stringify({ ...d, notes, deleted: none(deleted) ? undefined : deleted }); };
+    P.setItem = function (key, text) { if (this !== localStorage || !String(key).startsWith(KEEP)) return setItem.call(this, key, text); let kept = text; try { kept = theirs(text); } catch {} if (kept === null) this.removeItem(key); else setItem.call(this, key, kept); last = { key, text, kept }; };
+    P.getItem = function (key) {
+      const raw = getItem.call(this, key); if (this !== localStorage || !String(key).startsWith(KEEP)) return raw; if (last?.key === key && raw === last.kept) return last.text; if (raw === null) return raw;
+      try { if (last?.key !== key) return theirs(raw); const d = JSON.parse(raw), m = JSON.parse(last.text), deleted = { ...but(d.deleted, false), ...but(m.deleted, true) }; return JSON.stringify({ ...d, notes: [...(d.notes ?? []).filter((n) => !MINE.test(n.id)), ...m.notes.filter((n) => MINE.test(n.id))], deleted: none(deleted) ? undefined : deleted }); } catch { return raw; }
+    };
+  }
+  function besideTheWindow() {
+    if (!mouseLike || innerWidth < 1100) return () => undefined; let had, kept = {};
+    try { had = localStorage.getItem(SETTINGS); kept = JSON.parse(had ?? "{}") ?? {}; if (kept.dock) return () => undefined; const r = $("wall").getBoundingClientRect(), LONG = 386; /* (65 px wide while a note is added, 44 else) */ mine = Math.max(8, Math.round(innerHeight - (r.y + r.height / 2) - LONG / 2)); localStorage.setItem(SETTINGS, JSON.stringify({ ...kept, dock: { corner: "bottom-right", dx: Math.max(5, Math.round((root.clientWidth - r.right - 65) / 2) + 2), dy: Math.max(8, Math.round(innerHeight - (r.y + r.height / 2) - LONG / 2)), up: true } })); } catch { return () => undefined; }
+    return () => { try { if (had === null) localStorage.removeItem(SETTINGS); else localStorage.setItem(SETTINGS, had); } catch {} };
+  }
+  /** The tool keeps a dock's distance from the corner; ours is meant from the window's middle. So after a resize it is shifted there, until
+      somebody takes it by its grip: then the shift goes into its real place, and the place is theirs. */
+  let mine; const level = () => { const d = mine !== undefined && tool && inside.q(".dock"); if (!d) return; if (tool.adding) { level.t = setTimeout(level, 300); return; } const px = /(-?[\d.]+)px/.exec(d.style.bottom)?.[1]; if (Math.abs(px - mine) > 1 || innerWidth < 1100) { d.style.translate = ""; return; } d.style.transition = "translate 0.35s cubic-bezier(0.22, 1, 0.36, 1)"; const r = $("wall").getBoundingClientRect(); d.style.translate = `0 ${Math.round(mine - Math.max(8, innerHeight - (r.y + r.height / 2) - d.offsetHeight / 2))}px`; setTimeout(() => (d.style.transition = ""), 420); };
+  addEventListener("resize", () => { clearTimeout(level.t); level.t = setTimeout(level, 240); });
+  addEventListener("pointerdown", (e) => { const d = mine !== undefined && tool && e.composedPath().includes(inside.q(".dock")) && inside.q(".dock"); if (!d || !d.style.translate || e.composedPath().some((n) => n.localName === "button" && !/grip|move|handle/.test(n.className))) return; const y = parseFloat(d.style.translate.split(" ")[1]) || 0; d.style.transition = "none"; d.style.translate = ""; d.style.bottom = d.style.bottom.replace(/-?[\d.]+px/, `${mine - y}px`); const old = mine; mine = undefined;
+    addEventListener("pointerup", () => setTimeout(() => { d.style.transition = ""; let own; try { own = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}")?.dock; } catch {} if (own) return; d.style.bottom = d.style.bottom.replace(/-?[\d.]+px/, `${old}px`); d.style.translate = `0 ${y}px`; mine = old; }, 60), { once: true, capture: true }); // (only pressed, not moved)
+  }, true);
   let shown = 3; // (without the tool: how many notes stand)
-  if (wants) load("./doodl-notes.js").then(() => { tool = window.doodlNotes; if (tool) begin(); }).catch((e) => { if (e instanceof Error) console.error(e); root.classList.add("no-tool"); });
+  const putBack = wants ? besideTheWindow() : undefined;
+  if (wants) apart(), load("./tool/doodl-notes.js").then(() => { putBack(); tool = window.doodlNotes; if (tool) begin(); }).catch((e) => { putBack(); if (e instanceof Error) console.error(e); root.classList.add("no-tool"); });
   else { root.classList.add("no-tool"); state(3, true); still(3); let after; addEventListener("DOMContentLoaded", () => mark(""));
     // (No tool on a phone: the marks come one after the other, as they would be drawn.)
     const roll = (i) => { clearTimeout(after); if (i >= SHOWS.length || calm) { state(3, calm); still(3); return mark("", calm ? [] : SHOWS); } const n = Math.min(3, i + 1), ms = i < 3 ? 1900 : 1100; wall.steps.draw.run(i, ms); if (i < 3) { state(n); still(n); } after = setTimeout(() => (scene === "draw" ? roll(i + 1) : (state(3, true), still(3), mark(""))), ms + 100); };
-    wall.replay = () => { if (!calm) { state(0, true); still(0); } roll(0); }; strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) roll(SHOWS.indexOf(b.dataset.step)); }); addEventListener("resize", () => still(shown)); }
+    wall.replay = () => { if (!calm) { state(0, true); still(0); } roll(0); }; strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { wall.story?.play(); roll(SHOWS.indexOf(b.dataset.step)); } }); addEventListener("load", () => setTimeout(() => wall.story?.auto && wall.replay(), 700)); addEventListener("resize", () => still(shown)); }
   /** Without the tool (a phone): the marks and their words, drawn once, as the tool would show them. */
   wall.remark = () => !wants && wall.stage?.marks(shown);
   function still(n) { shown = n; setTimeout(() => wall.stage?.marks(n), calm || n === 3 ? 60 : 1950); }
@@ -273,10 +301,11 @@
   /** The page as the show leaves it, with its three notes: the scenes further down are about them. */
   function fill() { if (!tool || !host || only3 || !mayPut()) return; only3 = true; show?.stop(); textBack(); state(3, true); only(3); setTimeout(() => { wall.again?.(); hear.notes.forEach((f) => f()); }, 60); }
   /** Before the dock goes on its way: an open list or a note's box is closed. */
+  Object.defineProperty(wall, "menu", { get: () => !!(tool && host && inside.q(".menu, .list, .comment")) }); // (something of the tool is open)
   wall.say = (text) => { if (tool && host && !tool.adding) host.notify(text); };
   wall.hush = () => { const on = !!show; show?.stop(); return on; }; if (wants) wall.replay = () => tool && start(SHOWS, true);
   wall.settle = () => { if (!tool) return; inside.list(false); if (tool.state === "viewing") tool.stopDrawing(); inside.hush(true); };
-  function go(name) { if (scene === name) return; scene = name; if (name !== "draw") { show?.stop(); if (!tool) state(3, true); fill(); } board.dataset.sky = name === "live" ? "dusk" : name === "end" ? "night" : site.hasAttribute("data-dawn") ? "dawn" : "night"; }
+  function go(name) { if (scene === name) return; scene = name; if (name !== "draw") { show?.stop(); if (!tool) state(3, true); fill(); } else setTimeout(whole3, 60); board.dataset.sky = name === "live" ? "dusk" : name === "end" ? "night" : site.hasAttribute("data-dawn") ? "dawn" : "night"; }
   Object.defineProperties(wall, Object.getOwnPropertyDescriptors({ INKS, colorOf, calm, wants, clamp, go, mayPut, follow, local, plan: () => PLAN.map(whole), get tool() { return host && tool; }, get busy() { return busy; } }));
 
   // ── How one gets it: the script tag, or a package manager. Only the words change; every box keeps its place and size. ──

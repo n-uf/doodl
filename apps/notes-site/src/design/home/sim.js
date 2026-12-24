@@ -30,12 +30,12 @@
   const wall = window.wall, lend = (d) => { if (!ready) return false; fit(); const v = views[0].view.getBoundingClientRect(), s = v.width / ready.innerWidth, ok = d.make(ready, v, s); if (ok) paneDock(false); return ok; };
 
   /* ---------- the play ---------- */
-  const steps = wall.steps.live, mark = (i, ms) => (i < 0 ? steps.reset() : i >= steps.N ? steps.end() : steps.run(i, ms));
+  const TEMPO = 0.6, steps = wall.steps.live, mark = (i, ms) => (i < 0 ? steps.reset() : i >= steps.N ? steps.end() : steps.run(i, ms * TEMPO)); // (how much quicker than a real hand)
   async function play() {
     const turn = ++run, check = () => { if (turn !== run) throw new Error("over"); };
-    const awake = () => new Promise((ok) => { if (!document.hidden) return ok(); const f = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", f); ok(); } }; document.addEventListener("visibilitychange", f); });
-    const wait = async (ms) => { await new Promise((ok) => setTimeout(ok, calm ? Math.min(ms, 30) : ms)); await awake(); check(); };
-    const frames = (ms, step) => new Promise((ok, no) => { if (calm) { step(1); return ok(); } let t = 0, was; const f = (n) => { if (turn !== run) return no(new Error("over")); t += Math.min(50, n - (was ?? n)); was = n; const k = Math.min(1, t / ms); step(k); k < 1 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); });
+    const awake = async () => { while (document.hidden || wall.paused) await new Promise((ok) => setTimeout(ok, 120)); };
+    const wait = async (ms) => { await new Promise((ok) => setTimeout(ok, calm ? Math.min(ms, 30) : ms * TEMPO)); await awake(); check(); };
+    const frames = (ms, step) => new Promise((ok, no) => { if (calm) { step(1); return ok(); } let t = 0, was; const f = (n) => { if (turn !== run) return no(new Error("over")); if (!wall.paused) t += Math.min(50, n - (was ?? n)); was = n; const k = Math.min(1, t / (ms * TEMPO)); step(k); k < 1 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); });
     const open = (v, url) => new Promise((ok) => { waiting = (w) => { waiting = undefined; v.view.dataset.on = ""; ok(w.pane); }; v.frame.src = url; });
     const glide = (p, to, ms) => { const a = { ...p.at }, z = to(), d = Math.hypot(z.x - a.x, z.y - a.y); return frames(ms ?? Math.min(850, 320 + d * 0.9), (k) => { const e = soft(k), t = to(); p.move(a.x + (t.x - a.x) * e, a.y + (t.y - a.y) * e - Math.sin(e * Math.PI) * Math.min(30, d * 0.09)); }); };
     const press = async (p, el, ready) => { await glide(p, () => { const r = el().getBoundingClientRect(); return { x: r.x + r.width * 0.55, y: r.y + r.height * 0.6 }; }); await wait(130); p.down(true); await wait(110); ready?.(); el().click(); p.down(false); };
@@ -52,7 +52,7 @@
     // The link: the real one of this session, with the drawn browser's address before it.
     mark(1, 2500); const key = link.slice(link.indexOf("#")), base = box.getBoundingClientRect(), from = views[0].view.getBoundingClientRect(), s = from.width / mira.site.ownerDocument.defaultView.innerWidth, chip = (mira.q(".panel .primary") ?? mira.q(".dock")).getBoundingClientRect(), to = views[1].addr.getBoundingClientRect();
     parcel.textContent = `${HOME}/${key}`; const a = { x: from.x - base.x + chip.x * s - 60, y: from.y - base.y + chip.y * s - 8 }, z = { x: to.x - base.x + 6, y: to.y - base.y - 1 };
-    if (!calm) { parcel.animate([{ transform: `translate(${a.x}px,${a.y}px) scale(.7)`, opacity: 0 }, { transform: `translate(${a.x}px,${a.y - 12}px)`, opacity: 1, offset: 0.2, easing: "cubic-bezier(.5,0,.2,1)" }, { transform: `translate(${z.x}px,${z.y}px)`, opacity: 1, offset: 0.9 }, { transform: `translate(${z.x}px,${z.y}px)`, opacity: 0 }], { duration: 1700 }); await wait(1560); }
+    if (!calm) { parcel.animate([{ transform: `translate(${a.x}px,${a.y}px) scale(.7)`, opacity: 0 }, { transform: `translate(${a.x}px,${a.y - 12}px)`, opacity: 1, offset: 0.2, easing: "cubic-bezier(.5,0,.2,1)" }, { transform: `translate(${z.x}px,${z.y}px)`, opacity: 1, offset: 0.9 }, { transform: `translate(${z.x}px,${z.y}px)`, opacity: 0 }], { duration: 1700 * TEMPO }); await wait(1560); }
     wall.stage.open(0, `${HOME}/${key}`); await wait(260);
     const mesa = await open(views[1], `./pane.html?${turn}${key}`); check(); await wait(720); if (calm) $("frost").animate([{ opacity: 1 }, { opacity: 0 }], 200); await frames(720, (k) => wall.stage.open(soft(k))); wall.stage.open(1, HOME); await wait(420);
 
