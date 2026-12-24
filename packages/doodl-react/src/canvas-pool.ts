@@ -336,6 +336,8 @@ export class CanvasPool {
         break; // All canvases in use
       }
     }
+
+    if (this._pool.length === 0) this._stopPruning();
   }
 
   /**
