@@ -503,7 +503,8 @@ for (const dpr of [1, 2]) {
         await page.setViewportSize({ width: 1440, height: 1500 });
         await check();
 
-        // Nothing of the host page changed: markup, inline styles, cursors.
+        // Nothing of the host page changed: markup, inline styles, and, once the session (the marker's cursor) is over, cursors.
+        await page.evaluate(() => (window.overlay as unknown as { stopDrawing(): void }).stopDrawing());
         expect(await pageLook(page)).toEqual(before);
         expect(errors).toEqual([]);
       });

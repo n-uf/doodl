@@ -43,11 +43,11 @@
  * left like the other states (Esc, a press outside the note, Close for a shared one, another mode).
  * A highlight (the fourth tool) is `highlighting` -> `commenting` -> `highlighting`: while it is on, one `mouseup` listener
  * (capture) reads the selection the person made on the page, in the page's own way; the page is not covered, and
- * nothing of it (cursor, styles, the selection's look) is touched. A selection in a field or an editable region is
- * never read.
+ * nothing of it (its markup, its styles, the selection's look) is touched but one thing: its cursor is the marker, from a
+ * style sheet of the overlay's that goes with the tool. A selection in a field or an editable region is never read.
  */
 
-import { transformShape } from "@n-uf/doodl";
+import { getToolCursor, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import { createTarget, findAnchorElement, nearestElement } from "./anchor";
 import { changedBesideComment, openCommentField } from "./comment";
@@ -303,14 +303,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── The host and its shadow root ──
   const host = doc.createElement("doodl-notes");
   const root = host.attachShadow({ mode: "open" });
-  /** Returns what takes it away. */
-  function addSheet(css: string): () => void {
+  /** Returns what takes it away. A style sheet of the page (`to`) is a constructed one or none: no element, so no trace in its markup, and nothing its Content-Security-Policy is against. */
+  function addSheet(css: string, to: DocumentOrShadowRoot = root): () => void {
     try {
       const sheet = new win.CSSStyleSheet();
       sheet.replaceSync(css);
-      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-      return () => void (root.adoptedStyleSheets = root.adoptedStyleSheets.filter((each) => each !== sheet));
+      to.adoptedStyleSheets = [...to.adoptedStyleSheets, sheet];
+      return () => void (to.adoptedStyleSheets = to.adoptedStyleSheets.filter((each) => each !== sheet));
     } catch {
+      if (to !== root) return () => {};
       // No constructable stylesheets: fall back to a style element.
       const style = doc.createElement("style");
       style.textContent = css;
@@ -2415,9 +2416,27 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     busy: () => session?.gesturing() === true,
     canvas: () => session?.canvas,
   });
+  /**
+   * The marker's cursor over the page while text is marked on it (Highlight): on the page's root and body, so what inherits
+   * its cursor has it. Links, buttons and fields have a cursor of their own (the browser's style sheet, or the page's) and
+   * keep it, as a click there does what the page says; the few the browser gives none get theirs back here (`:where`: any rule
+   * of the page wins). Empty: no style sheet on the page.
+   */
+  let marker = "";
+  let unmark: (() => void) | undefined;
   /** The window listeners that are on now, by event type. */
   const listening = new Set<string>();
   syncKeys = (): void => {
+    // (Also while a highlight's box is open: a new selection is the next highlight.)
+    const marking = !unmounted && adding && tool === "highlight" && (state === "highlighting" || state === "commenting");
+    const css = marking
+      ? `html,body{cursor:${getToolCursor("text-highlight", colors.highlight)}!important}:where(summary,[role=button],[contenteditable]:not([contenteditable=false])){cursor:auto}`
+      : "";
+    if (css !== marker) {
+      marker = css;
+      unmark?.();
+      unmark = css ? addSheet(css, doc) : undefined;
+    }
     // (Also while the list is open: its keys are hidden from the page, those of the dock are not.)
     const field = fieldState() || listPanel !== undefined || addonPanel !== undefined || selCard !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
@@ -2425,8 +2444,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     hold.enable(keys && adding);
     const wanted: [string, (event: never) => void, boolean][] = [
       ["keydown", onKey, keys && (field || combo !== undefined || state !== "idle" || menu !== undefined || history.peekUndo() !== undefined || history.peekRedo() !== undefined)],
-      // (Also while a highlight's box is open: a new selection is the next highlight.)
-      ["mouseup", onSelect, !unmounted && (state === "highlighting" || (state === "commenting" && adding && tool === "highlight"))],
+      ["mouseup", onSelect, marking],
       ["mousedown", onOutside, !unmounted && (state === "viewing" || state === "commenting" || menu !== undefined)],
       ["keyup", onKeyOther, keys && field],
       ["keypress", onKeyOther, keys && field],

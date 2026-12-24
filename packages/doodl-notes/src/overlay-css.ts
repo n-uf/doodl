@@ -196,7 +196,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .toast .x:hover{background:rgba(128,128,128,.2)}
 @media (prefers-reduced-motion:no-preference){.toast{animation:toast-in .16s ease-out}}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}}
-.draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
+.draw{position:fixed;left:0;top:0;z-index:1;pointer-events:auto}
 .bar{top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;width:max-content;margin:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{padding:0 6px;color:var(--doodl-notes-danger)}
 .dock{right:16px;bottom:16px;width:max-content;display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:44px;padding:3px 4px;max-width:calc(100vw - 32px)}
