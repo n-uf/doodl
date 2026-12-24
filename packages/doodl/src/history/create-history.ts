@@ -57,11 +57,22 @@ function createController<TShape extends BaseShape>(
   /** Whether a step belongs to one of the pages. A step of several pages is in the undo of each, and goes back as a whole. */
   const isOn = (step: Step<TShape>, pageIds: ReadonlySet<PageId>): boolean => !isPerPage || step.pageIds.some((id) => pageIds.has(id));
 
-  /** The step that undo or redo would take. One whose pages are all gone has nothing left to change, and is passed over. */
+  /**
+   * The step that undo or redo would take. One whose pages are all gone has nothing left to change, and is passed over.
+   * So are those of other pages; but where the page's own step is on one of their pages too, it has to wait for them,
+   * and there is none: they were made on what it left, and taken out of their order they would bring back or lose shapes.
+   */
   const next = (stack: Stack, pageId: PageId | undefined): Step<TShape> | undefined => {
     const wanted = pageId === undefined ? null : new Set([pageId]);
     const there = new Set(doc.pageIds);
-    return [...stack].reverse().find((step) => (!wanted || isOn(step, wanted)) && step.pageIds.some((id) => there.has(id)));
+    const blocked = new Set<PageId>();
+    for (const step of [...stack].reverse()) {
+      const pageIds = step.pageIds.filter((id) => there.has(id));
+      if (!pageIds.length) continue;
+      if (!wanted || isOn(step, wanted)) return pageIds.some((id) => blocked.has(id)) ? undefined : step;
+      for (const id of pageIds) blocked.add(id);
+    }
+    return undefined;
   };
 
   /**

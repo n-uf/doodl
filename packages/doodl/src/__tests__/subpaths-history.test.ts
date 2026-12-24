@@ -399,6 +399,100 @@ describe("a stack for each page", () => {
     expect([idsOn(doc, "p1"), idsOn(doc, "p2")]).toEqual([[], ["b", "a"]]);
   });
 
+  /** Adds a shape to each of the pages, or moves the one that is there, in one step. */
+  const touchPages = (doc: BoxDocument, x: number, ...pageIds: readonly string[]) =>
+    doc.transact(`Step ${x}`, (tx) => {
+      for (const pageId of pageIds) {
+        if (tx.get(`on-${pageId}`)) tx.update(`on-${pageId}`, { x });
+        else tx.add(pageId, box(`on-${pageId}`, { x }));
+      }
+    });
+  const placesOn = (doc: BoxDocument): Record<string, number> =>
+    Object.fromEntries(doc.pageIds.flatMap((id) => doc.getPageSnapshot(id).map((shape) => [id, shape.x])));
+
+  it("a step of two pages waits in one's undo for what was done after it on the other", () => {
+    const doc = perPage();
+    touchPages(doc, 1, "p1", "p2");
+    touchPages(doc, 50, "p1");
+    expect(doc.historyState("p2")).toMatchObject({ canUndo: false, undoLabel: null, undoPageIds: [] });
+    expect([doc.canUndo("p2"), doc.undo("p2")]).toEqual([false, false]);
+    expect(placesOn(doc)).toEqual({ p1: 50, p2: 1 });
+    expect([doc.undo("p1"), doc.canUndo("p2"), doc.undo("p2")]).toEqual([true, true, true]);
+    expect(placesOn(doc)).toEqual({});
+    expect([doc.redo("p2"), doc.redo("p1")]).toEqual([true, true]);
+    expect(placesOn(doc)).toEqual({ p1: 50, p2: 1 });
+  });
+
+  it("and in one's redo for what it was made on", () => {
+    const doc = perPage();
+    touchPages(doc, 1, "p1");
+    touchPages(doc, 2, "p1", "p2");
+    expect([doc.undo("p2"), doc.undo("p1")]).toEqual([true, true]);
+    expect(doc.historyState("p2")).toMatchObject({ canRedo: false, redoLabel: null, redoPageIds: [] });
+    expect([doc.canRedo("p2"), doc.redo("p2")]).toEqual([false, false]);
+    expect(placesOn(doc)).toEqual({});
+    expect([doc.redo("p1"), doc.canRedo("p2"), doc.redo("p2")]).toEqual([true, true, true]);
+    expect(placesOn(doc)).toEqual({ p1: 2, p2: 2 });
+  });
+
+  it("steps that share no page do not wait, and those that hang together do, along the whole chain", () => {
+    const apart = perPage();
+    touchPages(apart, 1, "p1");
+    touchPages(apart, 2, "p2");
+    expect(apart.undo("p1")).toBe(true);
+    expect(placesOn(apart)).toEqual({ p2: 2 });
+
+    const chain = createBoxes({ pages: ["p1", "p2", "p3"].map((id) => ({ id })), history: createHistory({ mode: "per-page" }) });
+    touchPages(chain, 1, "p1", "p2");
+    touchPages(chain, 2, "p2", "p3");
+    touchPages(chain, 3, "p3");
+    expect([chain.undo("p1"), chain.undo("p2")]).toEqual([false, false]);
+    expect(placesOn(chain)).toEqual({ p1: 1, p2: 2, p3: 3 });
+    expect([chain.undo("p3"), chain.undo("p1"), chain.undo("p2"), chain.undo("p1")]).toEqual([true, false, true, true]);
+    expect(placesOn(chain)).toEqual({});
+  });
+
+  it("nothing waits for a page that is gone", () => {
+    const doc = perPage();
+    touchPages(doc, 1, "p1", "p2");
+    touchPages(doc, 2, "p2");
+    expect(doc.canUndo("p1")).toBe(false);
+    doc.removePage("p2");
+    expect(doc.undo("p1")).toBe(true);
+    expect(placesOn(doc)).toEqual({});
+  });
+
+  it("in whatever order pages are undone, what is left is what the steps that are left make", async () => {
+    const ids = ["p1", "p2", "p3"];
+    const anyPages = fc.subarray(ids, { minLength: 1 });
+    await fc.assert(
+      fc.property(fc.array(anyPages, { minLength: 1, maxLength: 8 }), fc.array(fc.record({ pageId: fc.constantFrom(...ids), isUndo: fc.boolean() }), { maxLength: 30 }), (steps, turns) => {
+        const doc = createBoxes({ pages: ids.map((id) => ({ id })), history: createHistory({ mode: "per-page" }) });
+        steps.forEach((pageIds, i) => touchPages(doc, i + 1, ...pageIds));
+        const isDone = steps.map(() => true);
+        for (const { pageId, isUndo } of turns) {
+          const can = isUndo ? doc.canUndo(pageId) : doc.canRedo(pageId);
+          const label = isUndo ? doc.historyState(pageId).undoLabel : doc.historyState(pageId).redoLabel;
+          expect(isUndo ? doc.undo(pageId) : doc.redo(pageId)).toBe(can);
+          if (can) isDone[Number(label!.slice(5)) - 1] = !isUndo;
+          const expected = Object.fromEntries(ids.flatMap((id) => {
+            const last = steps.reduce((found, pageIds, i) => (isDone[i] && pageIds.includes(id) ? i : found), -1);
+            return last < 0 ? [] : [[id, last + 1]];
+          }));
+          expect(placesOn(doc)).toEqual(expected);
+          // no step is done without the ones before it on its pages
+          steps.forEach((pageIds, i) => {
+            if (isDone[i]) steps.slice(0, i).forEach((earlier, k) => expect(isDone[k] || !earlier.some((id) => pageIds.includes(id))).toBe(true));
+          });
+        }
+        // and all of it can be undone
+        while (ids.some((id) => doc.undo(id)));
+        expect(placesOn(doc)).toEqual({});
+      }),
+      { numRuns: 300 }
+    );
+  });
+
   it("a new step takes away the redo of its own page, and what could only follow that", () => {
     const doc = perPage();
     add(doc, "a", "p1");
