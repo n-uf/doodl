@@ -85,7 +85,7 @@ import { OVERLAY_CSS } from "./overlay-css";
 import { COLORS, DEFAULT_COLOR, YELLOW, colorOf, defaultColor } from "./palette";
 import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
-import { asCorner, loadSettings, saveSettings } from "./settings";
+import { homeSpot, loadSettings, saveSettings } from "./settings";
 import type { Corner } from "./settings";
 import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, readAddonFragment, takeFragment } from "./share";
 import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, storageKey, storedText, withoutStatus } from "./storage";
@@ -126,10 +126,12 @@ export interface MountOptions {
   /** Show the dock (default true). `false` leaves only the bar that appears while notes are added. */
   launcher?: boolean;
   /**
-   * The corner the dock sits in until the person moves it: `"bottom-right"` (the default), `"bottom-left"`,
-   * `"top-right"` or `"top-left"`. Where the person drops it is remembered per site and wins over this.
+   * Where the dock is until the person moves it: a corner, where the bar lies (`"bottom-right"`, the default,
+   * `"bottom-left"`, `"top-right"` or `"top-left"`), or `"left"` or `"right"`, where it stands at that side edge, in the
+   * middle of the window's height (in a window with no room for that it lies in that side's bottom corner). Where the
+   * person drops it is remembered per site and wins over this.
    */
-  position?: Corner;
+  position?: Corner | "left" | "right";
   /** `"light"` or `"dark"` sets the overlay's colours; `"auto"` (the default) follows the page's colour scheme preference. The person's own "Dark mode" switch in the menu wins over it. */
   theme?: "light" | "dark" | "auto";
   /**
@@ -537,7 +539,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       announce: (text) => announce(text),
     },
     {
-      home: { corner: asCorner(options.position) ?? "bottom-right", dx: 16, dy: 16 },
+      home: homeSpot(options.position),
       ...(settings.dock ? { saved: settings.dock } : {}),
       stack,
       onPlace: (spot) => void saveSettings(win, { dock: spot }),
