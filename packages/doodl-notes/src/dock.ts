@@ -37,12 +37,15 @@
  *   the list, "Show note text" and `[▾]` alone; what still makes sense there is in its menu;
  * - adding: the tools Select, Highlight, Box, Oval and Pen (icon buttons, one pressed), the six colour dots (one
  *   pressed, the colour of the tool chosen), undo and redo, and `[Done]`; the hint above says what to do.
+ * - a side start (`position: "left"` or `"right"`, see `homeSpot`): the bar stands at that side edge from the first
+ *   frame, in the middle of the window's height and in the middle still after the window or the bar changes size, until
+ *   the person moves it; a window with no room for it to stand has it in that side's bottom corner;
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
  *   dividers), never by a button. On release it snaps to a corner: a bar within 48 px of that corner's default margin
  *   (16 px) on BOTH sides goes to the margin, and otherwise stays where it was dropped, remembered as the nearest corner
  *   plus an offset, so a window resize keeps it in the same relative spot. The place is the person's (`DockPlace.onPlace`
- *   stores it); the site's default is one of the four corners. Double-clicking the grip, or Home or Enter on it, puts it back
- *   (flat, in the default corner). The column of
+ *   stores it); the site's default is one of the four corners or a side. Double-clicking the grip, or Home or Enter on it,
+ *   puts it back (flat in the default corner, or standing at the default side). The column of
  *   panels (`stack`: the tip, hint, menu, list, import panel and toast) is anchored to the bar in whatever corner it is
  *   in and opens away from the screen's edge.
  * - turning: dragged to a side edge (the pointer within `TURN_IN` of it, after `TURN_TRAVEL` of travel) the bar stands up
@@ -369,7 +372,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const measure = (): void => {
     if (bar.offsetWidth) [size.width, size.height] = [bar.offsetWidth, bar.offsetHeight];
   };
-  const isHome = (s: DockSpot): boolean => s.up !== true && s.corner === home.corner && s.dx === home.dx && s.dy === home.dy;
+  // (A place the person chose has no `mid`: a bar put in the bottom corner of a side start is not the start place.)
+  const isHome = (s: DockSpot): boolean => s.up === home.up && s.mid === home.mid && s.corner === home.corner && s.dx === home.dx && s.dy === home.dy;
   /** The bar stands up now (the person's choice, and it fits the window as it is now: see `standsUp`). */
   let upright = false;
   /**
@@ -421,17 +425,19 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // (A strip is flush against the side edge of the corner the bar is in, at the bar's height there.)
     const placed = isHome(spot) ? spot : kept(spot);
     const shown = folded() ? { ...placed, dx: 0 } : placed;
+    const { width, height } = viewportSize(doc);
+    // A side start: the standing bar, and its strip, are in the middle of the height, as the window is now.
+    const dy = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH)) ? (height - size.height) / 2 : shown.dy;
     const { top, left } = sides(shown);
     const px = (n: number): string => `${n}px`;
     // (Clear of a phone's notch and home indicator, on a page that fills the screen: the insets are 0 elsewhere.)
-    const rise = `max(${px(shown.dy)}, env(safe-area-inset-${top ? "top" : "bottom"}, 0px) + 8px)`;
+    const rise = `max(${px(dy)}, env(safe-area-inset-${top ? "top" : "bottom"}, 0px) + 8px)`;
     /** This far from the two edges of the corner, and free of the other two. */
     const from = (dy: string, dx: number) => ({ top: top ? dy : "auto", bottom: top ? "auto" : dy, left: left ? px(dx) : "auto", right: left ? "auto" : px(dx) });
     Object.assign(bar.style, from(rise, shown.dx));
     Object.assign(stack.style, { flexDirection: top ? "column" : "column-reverse", alignItems: left ? "flex-start" : "flex-end" });
     // (The side a standing bar is on: its arrow points to the middle of the page, where the menu opens.)
     bar.dataset.side = left ? "left" : "right";
-    const { width, height } = viewportSize(doc);
     // The column of panels is no taller than the room the bar leaves (the menu, which scrolls, takes the rest: a window
     // a few hundred px high does not cut its top row off).
     const roomFor = (gap: number): string => `calc(${px(height - gap - SCREEN_MARGIN)} - ${rise} - env(safe-area-inset-${top ? "bottom" : "top"}, 0px))`;
@@ -612,7 +618,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       reclamp();
     },
     update(view) {
-      const before = { width: bar.offsetWidth, height: bar.offsetHeight, up: upright };
+      const before = { width: bar.offsetWidth, height: bar.offsetHeight, up: upright, bottom: bar.style.bottom };
       writing = view.busy;
       idle.hidden = addons.hidden = view.adding;
       adding.hidden = !view.adding;
@@ -672,7 +678,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         bar.style.overflow = "hidden";
         bar.style.flexWrap = "nowrap";
         growing = true;
-        const frames = [before, after].map(({ width, height }): Keyframe => ({ width: `${width}px`, ...(upright && { height: `${height}px` }) }));
+        // (A standing bar's lower end moves with it when it stays in the middle: from where it was to where it will be.)
+        const frames = [before, { ...after, bottom: bar.style.bottom }].map(
+          ({ width, height, bottom }): Keyframe => ({ width: `${width}px`, ...(upright && { height: `${height}px`, bottom }) }),
+        );
         const animation = bar.animate(frames, { duration: 200, easing: "ease-out" });
         // The bar's size is read once it has grown (while it grows, its width is the animation's), and only then a bar
         // that was put near an edge is brought back on screen.
