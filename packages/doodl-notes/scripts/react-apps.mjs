@@ -209,7 +209,7 @@ export async function startNext({ port }) {
         if (Date.now() > deadline || log.includes("⨯")) throw new Error(`next dev answered ${response.status}:\n${log.slice(-2000)}`);
       } catch (error) {
         if (String(error?.message).startsWith("next dev")) throw error;
-        if (Date.now() > deadline) throw new Error(`next dev did not start: ${error}\n${log.slice(-2000)}`);
+        if (Date.now() > deadline) throw new Error(`next dev did not start: ${error}\n${log.slice(-2000)}`, { cause: error });
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }

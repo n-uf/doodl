@@ -139,7 +139,6 @@ describe("the dock stands upright at a side edge", () => {
   }
 
   // ── Reading the bar ──
-  const dockHandle = (page: Page) => page.evaluateHandle(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock") as HTMLElement);
   const box = (page: Page, selector: string): Promise<Box> =>
     page.evaluate((s) => {
       const r = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(s)!.getBoundingClientRect();

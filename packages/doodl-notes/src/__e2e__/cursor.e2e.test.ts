@@ -73,7 +73,6 @@ describe("the cursor of every tool and state", () => {
     return { page, errors };
   }
 
-  const state = (page: Page) => page.evaluate(() => (window as W).overlay!.state);
   const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
   const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
   const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
