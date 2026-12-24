@@ -18,6 +18,8 @@
         "$TURBO_ROOT$/scripts/api-report.test.mjs",
         "$TURBO_ROOT$/scripts/sign-scripts.mjs",
         "$TURBO_ROOT$/scripts/sign-scripts.test.mjs",
+        "$TURBO_ROOT$/scripts/readme-check.mjs",
+        "$TURBO_ROOT$/scripts/readme-check.test.mjs",
         "$TURBO_ROOT$/packages/*/api.txt",
         "$TURBO_ROOT$/packages/*/CHANGELOG.md"
       ]

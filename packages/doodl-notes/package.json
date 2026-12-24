@@ -87,7 +87,7 @@
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
     "lint": "eslint . --max-warnings 0",
-    "test": "node ../../scripts/api-report.mjs && node --test ../../scripts/sign-scripts.test.mjs && vitest run",
+    "test": "node ../../scripts/api-report.mjs && node ../../scripts/readme-check.mjs && node --test ../../scripts/sign-scripts.test.mjs ../../scripts/readme-check.test.mjs && vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:perf": "vitest run --config vitest.perf.config.ts",

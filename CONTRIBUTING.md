@@ -99,8 +99,10 @@ PR merges, the owner bootstraps each new name:
    `prepublishOnly` would run and `workspace:*` would be published as is. npm 11
    requires `--tag` for a prerelease. Then check where `latest` points with
    `npm dist-tag ls @n-uf/<name>`; don't assume.
-2. `npm trust` the GitHub workflow for it (GitHub Actions, `n-uf/doodl`, `release.yml`,
-   environment `npm`).
+2. `npm trust` the GitHub workflow for it:
+   `npm trust github @n-uf/<name> --file release.yml --repo n-uf/doodl --env npm --allow-publish`
+   (npm 11.15 or later, two-factor authentication on the account; without
+   `--allow-publish` npm refuses). `npm trust list @n-uf/<name>` shows it.
 3. Run the release (merge the release PR, or re-run its jobs) **no more than 2 days
    after steps 1 and 2**: npm expires an unused trusted-publisher setup after 2 days.
 4. Unpublish the placeholder **only after** the run has published the real version.
