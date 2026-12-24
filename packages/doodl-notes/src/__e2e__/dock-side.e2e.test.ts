@@ -325,12 +325,13 @@ for (const side of ["left", "right"] as const) {
       const grip = await read(page, ".dock .grip");
       await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
       await page.mouse.down();
-      // Far from both edges it lies flat; then its box goes to the corner.
+      // Far from both edges it lies flat; then it is let go near the corner, which pulls it in. (Not all the way there: on
+      // the left the grip would come within 70 px of the edge, and the bar would stand up.)
       await page.mouse.move(550, 400, { steps: 20 });
       const flat = await read(page);
       expect(flat).toMatchObject({ up: false });
-      const x = side === "left" ? 16 : 1100 - 16 - flat.width;
-      await page.mouse.move(550 + (x - flat.x), 400 + (760 - 16 - flat.height - flat.y), { steps: 20 });
+      const x = side === "left" ? 62 : 1100 - 62 - flat.width;
+      await page.mouse.move(550 + (x - flat.x), 400 + (760 - 40 - flat.height - flat.y), { steps: 20 });
       await page.mouse.up();
       await settled(page);
       await inTheCorner(page, side);
@@ -339,6 +340,20 @@ for (const side of ["left", "right"] as const) {
       await page.waitForFunction(() => (window as W).overlay !== undefined);
       await settled(page);
       await inTheCorner(page, side);
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps a standing bar the person put at the bottom of its side there, though the start has the same offsets", async () => {
+      const { page, errors } = await open({ position: side });
+      await dragGrip(page, at(24, 740));
+      const put = await read(page);
+      expect(put).toMatchObject({ up: true });
+      near(760 - put.bottom, 16);
+      expect(await stored(page)).toEqual({ corner: `bottom-${side}`, dx: 16, dy: 16, up: true });
+      await page.reload();
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+      await settled(page);
+      near(760 - (await read(page)).bottom, 16);
       expect(errors).toEqual([]);
     });
 
