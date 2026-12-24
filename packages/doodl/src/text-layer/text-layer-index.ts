@@ -17,10 +17,6 @@ export const hasVisualTextGap = (prev: Bounds, next: Bounds): boolean => {
   return Math.abs(prev.y + prev.height / 2 - next.y - next.height / 2) > height * 0.5 || between > height * 0.1;
 };
 
-/** Whether there is a gap between two elements that hold one text each, as those of PDF.js do. The box of any other says nothing of its text. */
-const areApart = (prev: Element | null | undefined, next: Element | null): boolean =>
-  !!prev && !!next && prev !== next && prev.childNodes.length + next.childNodes.length < 3 && hasVisualTextGap(prev.getBoundingClientRect(), next.getBoundingClientRect());
-
 /**
  * Reads the text of a DOM text layer once, for searching, extracting and marking.
  *
@@ -37,6 +33,8 @@ export const createTextLayerIndex: (layer: HTMLElement, options?: TextLayerIndex
   let text = "";
   let block: Element | null | undefined;
   let last: Element | null | undefined;
+  /** The box of `last`, if it was measured: each is asked for once. */
+  let lastRect: Bounds | undefined;
   let lineEnded = false;
 
   // 5: elements and text (`NodeFilter` is not there on every page a layer comes from)
@@ -56,11 +54,17 @@ export const createTextLayerIndex: (layer: HTMLElement, options?: TextLayerIndex
     }
 
     const own = parent?.closest(BLOCK);
+    let rect: Bounds | undefined;
     // (a soft hyphen at the end of a line: the word goes on)
-    if (text && !/[\s\u00AD]/.test(text.slice(-1)) && !/^\s/.test(node.data) && (lineEnded || own !== block || (measureGaps && areApart(last, parent)))) text += " ";
+    if (text && !/[\s\u00AD]/.test(text.slice(-1)) && !/^\s/.test(node.data)) {
+      // Two elements that hold one text each, as those of PDF.js do, are measured. The box of any other says nothing of its text.
+      const isMeasured = measureGaps && last && parent && last.childNodes.length + parent.childNodes.length < 3;
+      if (lineEnded || own !== block || (isMeasured && hasVisualTextGap(lastRect ?? last!.getBoundingClientRect(), (rect = parent.getBoundingClientRect())))) text += " ";
+    }
     nodes.push({ node, start: text.length });
     text += node.data;
     last = parent;
+    lastRect = rect;
     block = own;
     lineEnded = false;
   }

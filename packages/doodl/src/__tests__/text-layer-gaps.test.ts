@@ -81,6 +81,18 @@ describe("the index", () => {
     expect(reads).toBe(0);
   });
 
+  it("measures each span once, however many follow each other", () => {
+    expect(textOf(mountLayer(span("a", 0), span("b", 40), span("c", 50), span("d", 90)))).toBe("a bc d");
+    expect(reads).toBe(4);
+    // and anew after one whose end is known: only "c" and "d", and not "b" by the box of "a"
+    reads = 0;
+    expect(textOf(mountLayer(span("a", 0), span("b ", 10), span("c", 200), span("d", 210), span("e", 250)))).toBe("ab cd e");
+    expect(reads).toBe(5);
+    reads = 0;
+    expect(textOf(mountLayer(span("a", 0), span("b", 10), element("br"), span("c", 0, LINE), span("d", 10, LINE)))).toBe("ab cd");
+    expect(reads).toBe(4);
+  });
+
   it("has none where nothing has a size: a layer that is not shown, or a page without a layout", () => {
     expect(textOf(mountLayer(element("span", "Amount"), element("span", "100")))).toBe("Amount100");
     const hidden = element("span", "100");
