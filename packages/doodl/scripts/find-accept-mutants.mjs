@@ -1,8 +1,8 @@
 /**
- * find's host test, `accept(text, start, end)`, and its red controls (i1323): each mutant breaks one part of the rule
- * (asked per candidate, before the overlap merge and before any box, on the searched string's own offsets), and a
- * named assertion of src/shapes/common/utils/__tests__/find-accept.test.ts has to fail on it. Run with the
- * repository's mutant runner (scripts/mutants.mjs):
+ * find's host test, `accept(text, start, end)`, and its red controls: each mutant breaks one part of the rule (asked
+ * once for each place, before the join and before any box, with the offsets of the index's own text), and a named
+ * assertion of src/__tests__/text-layer-search.test.ts has to fail on it. Run with the repository's mutant runner
+ * (scripts/mutants.mjs):
  *
  *   node scripts/find-accept-mutants.mjs            every mutant (in the package's folder)
  *   node scripts/find-accept-mutants.mjs a1 a4      these
@@ -11,54 +11,55 @@
 import { startVitest } from "vitest/node";
 import { runMutants } from "../../../scripts/mutants.mjs";
 
-const FINDER = "src/shapes/common/utils/text-bounds-finder.ts";
-const TEST = "src/shapes/common/utils/__tests__/find-accept.test.ts";
+const SEARCH = "src/text-layer/search.ts";
+const TEST = "src/__tests__/text-layer-search.test.ts";
 
-const THE_TEST = "    if (accept && !accept(fullText, origStart, origEnd)) {";
+const ASK = "    if (!accept || accept(text, start, end)) yield [start, end];";
+const TAKE_INDEX = "  { text }: TextLayerIndex,\n  query: string,";
 
 const MUTANTS = [
   {
     n: "a1",
-    what: "the box computed before the test: every candidate is measured, then asked",
+    what: "the box computed before the test: every place is measured, then asked",
     patches: [
-      [
-        FINDER,
-        "    // The host's test, on the searched string and its offsets: before the",
-        "    boundsForMatch(charPositions, origStart, origEnd, layerRect, scale, mergeRects);\n    // The host's test, on the searched string and its offsets: before the",
-      ],
+      [SEARCH, TAKE_INDEX, "  { text, getRects }: TextLayerIndex,\n  query: string,"],
+      [SEARCH, ASK, `    getRects(start, end);\n${ASK}`],
     ],
-    by: [TEST, /measured only accepted/, /\(c\)/],
+    by: [TEST, /only joined accepted places are measured/, /property 8/],
   },
   {
     n: "a2",
-    what: "accept applied after the merge: the host tests the union of overlapping candidates",
+    what: "accept applied after the join: the host tests the union of overlapping places",
     patches: [
-      [FINDER, THE_TEST, "    if (false) {"],
-      [
-        FINDER,
-        "  finalizeLast();\n  return { matches, truncated };",
-        "  finalizeLast();\n  return { matches: accept ? matches.filter((m) => accept(fullText, m.startIndex, m.endIndex)) : matches, truncated };",
-      ],
+      [SEARCH, ASK, "    yield [start, end];"],
+      [SEARCH, "    if (!rects.length) return true;", "    if (!rects.length || (options.accept && !options.accept(index.text, start, end))) return true;"],
     ],
-    by: [TEST, /host edge rule keeps the later candidate/, /ba a a/],
+    by: [TEST, /a dropped place does not swallow the next/, /ababab/],
   },
   {
     n: "a3",
-    what: "accept ignored: every candidate the mode keeps is a match",
-    patches: [[FINDER, THE_TEST, "    if (false && accept) {"]],
-    by: [TEST, /a rejected candidate drops out/, /a a a/],
+    what: "accept ignored: every place the mode keeps is a match",
+    patches: [[SEARCH, ASK, "    yield [start, end];"]],
+    // (which of the two depends on where the property's shrinking ends: a place to drop, or one that nobody asked about)
+    by: [TEST, /joined from accepted places only|no place is left out/, /property 8/],
   },
   {
     n: "a4",
     what: "offsets off by one: the start handed to accept is one unit late",
-    patches: [[FINDER, "accept(fullText, origStart, origEnd)", "accept(fullText, origStart + 1, origEnd)"]],
-    by: [TEST, /slice is the candidate/, /\(d\)/],
+    patches: [[SEARCH, "accept(text, start, end)) yield", "accept(text, start + 1, end)) yield"]],
+    by: [TEST, /the offsets are the place's own/, /has asks the host too/],
   },
   {
     n: "a5",
     what: "offsets off by one: the end handed to accept is one unit late",
-    patches: [[FINDER, "accept(fullText, origStart, origEnd)", "accept(fullText, origStart, origEnd + 1)"]],
-    by: [TEST, /slice is the candidate/, /\(d\)/],
+    patches: [[SEARCH, "accept(text, start, end)) yield", "accept(text, start, end + 1)) yield"]],
+    by: [TEST, /the offsets are the place's own/, /has asks the host too/],
+  },
+  {
+    n: "a6",
+    what: "the search goes on after a place instead of one unit further: an overlapping place is never asked",
+    patches: [[SEARCH, "layer.text.indexOf(wanted, at + 1)", "layer.text.indexOf(wanted, at + wanted.length)"]],
+    by: [TEST, /places that overlap are one match/, /ababab/],
   },
 ];
 

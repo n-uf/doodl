@@ -1,0 +1,61 @@
+/**
+ * What a bundle gets that takes only the extraction, as doodl-notes does: two files of this package, and a small
+ * size. (In Node: esbuild does not run in jsdom.)
+ */
+import { createRequire } from "node:module";
+import path from "node:path";
+import { gzipSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const requireFromTsup = createRequire(createRequire(path.join(root, "package.json")).resolve("tsup"));
+
+async function bundle(names: string): Promise<{ files: string[]; code: string; gzip: number }> {
+  const { build } = requireFromTsup("esbuild") as {
+    build(options: object): Promise<{
+      outputFiles: { text: string; contents: Uint8Array }[];
+      metafile: { outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> };
+    }>;
+  };
+  const { outputFiles, metafile } = await build({
+    stdin: { contents: `export { ${names} } from "./src/entries/text-layer";`, resolveDir: root, sourcefile: "entry.ts", loader: "ts" },
+    absWorkingDir: root,
+    bundle: true,
+    minify: true,
+    format: "esm",
+    target: "es2022",
+    write: false,
+    metafile: true,
+  });
+  const [output] = Object.values(metafile.outputs);
+  const files = Object.entries(output!.inputs).flatMap(([file, { bytesInOutput }]) => (bytesInOutput ? [file] : []));
+  return { files, code: outputFiles[0]!.text, gzip: gzipSync(outputFiles[0]!.contents, { level: 9 }).length };
+}
+
+describe("a bundle that only extracts text", () => {
+  it("has the index and the extraction, and nothing of search, binding or markup", async () => {
+    const { files, gzip } = await bundle("createTextLayerIndex, extractTextInBounds, extractTextInShape");
+    expect(files.sort()).toEqual(["src/text-layer/extract.ts", "src/text-layer/text-layer-index.ts"]);
+    expect(gzip).toBeLessThan(2_600);
+  });
+
+  it("the tools are only themselves", async () => {
+    const { files } = await bundle("textMarkupTool, textEraseTool");
+    expect(files.sort()).toEqual(["src/kernel/styles.ts", "src/text-layer/text-tools.ts"]);
+  });
+
+  it("nothing is left of the entry when nothing of it is used", async () => {
+    const { build } = requireFromTsup("esbuild") as { build(options: object): Promise<{ outputFiles: { text: string }[] }> };
+    const { outputFiles } = await build({
+      stdin: { contents: `import "./src/entries/text-layer";`, resolveDir: root, loader: "ts" },
+      absWorkingDir: root,
+      bundle: true,
+      minify: true,
+      format: "esm",
+      write: false,
+      // As if package.json did not say that there are no side effects: then only the code itself can show it.
+      ignoreAnnotations: true,
+    });
+    expect(outputFiles[0]!.text.trim()).toBe("");
+  });
+});
