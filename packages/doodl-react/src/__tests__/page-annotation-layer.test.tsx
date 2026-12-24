@@ -1,5 +1,5 @@
 /** The layer: whose document it shows, what it tells the host, and what stays while pages come and go. */
-import { createDocument, type DoodlDocument, type PageView } from "@n-uf/doodl";
+import { createDocument, extendBehavior, type DoodlDocument, type PageView } from "@n-uf/doodl";
 import { createHistory } from "@n-uf/doodl/history";
 import { createRect, createText, createTextMarkup, organicMarker, type TextShape } from "@n-uf/doodl/shapes";
 import React, { createRef, StrictMode, useState } from "react";
@@ -202,6 +202,28 @@ describe("layers of one document", () => {
     expect(annotationCanvasPool.getStats().inUse).toBe(inUse + 1);
     unmount();
     expect(annotationCanvasPool.getStats().inUse).toBe(inUse);
+  });
+
+  it("each tells of the clicks on its own page, also when nothing can be changed there", () => {
+    const badge = (id: string): AnnotationShape => ({ ...rect(id), behavior: extendBehavior("backdrop", { clickable: true }) });
+    const doc = createAnnotationDocument({ pages: [{ id: "1", shapes: [badge("a")] }, { id: "2", shapes: [badge("b"), rect("c", 200, 200)] }] });
+    const clicked: string[] = [];
+    const pages = (readOnly: boolean) => (
+      <DoodlDocumentProvider doc={doc}>
+        {["1", "2"].map((pageId) => (
+          <Layer key={pageId} pageId={pageId} readOnly={readOnly} onShapeClick={({ id, pageId: of, shape }) => clicked.push(`${pageId}: ${id} on ${of}, ${shape.type}`)} />
+        ))}
+      </DoodlDocumentProvider>
+    );
+    for (const readOnly of [false, true]) {
+      render(pages(readOnly));
+      click(canvas(0), 30, 30);
+      click(canvas(1), 30, 30);
+      click(canvas(1), 220, 220);
+      expect(clicked.splice(0)).toEqual(["1: a on 1, rect", "2: b on 2, rect"]);
+    }
+    send(canvas(1), "pointermove", 30, 30, { buttons: 0 });
+    expect(canvas(1).style.cursor).toBe("pointer");
   });
 
   it("leaves the keys to the host, who has one document and several layers", () => {

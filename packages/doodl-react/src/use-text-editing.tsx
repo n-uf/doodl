@@ -105,7 +105,7 @@ export function useTextEditing<TShape extends BaseShape>(options: UseTextEditing
         const shape = found as TextShape;
         const wasSelected = selection.ids.includes(shape.id);
         // (its frame and handles would be around the editor, and stay behind as the text grows)
-        doc.clearSelection();
+        doc.clearSelection({ origin: "user" });
         doc.ephemeral.set({ actorId: ACTOR, pageId, kind: "custom", hidesIds: [shape.id] });
         // At once, in the user's own event: a phone raises its keyboard only for a focus that is made there.
         flushSync(() => show({ key, point: shape, shape, wasSelected, style, textStyle }));
@@ -149,14 +149,14 @@ export function useTextEditing<TShape extends BaseShape>(options: UseTextEditing
           },
           { origin: "user" }
         );
-      } else if (now && ended.wasSelected) doc.select([now.id]);
+      } else if (now && ended.wasSelected) doc.select([now.id], "replace", { origin: "user" });
     },
     [close]
   );
 
   const onCancel = useCallback(() => {
     const ended = close();
-    if (ended?.shape && ended.wasSelected) latest.current.doc.select([ended.shape.id]);
+    if (ended?.shape && ended.wasSelected) latest.current.doc.select([ended.shape.id], "replace", { origin: "user" });
   }, [close]);
 
   let editor: React.ReactElement | null = null;

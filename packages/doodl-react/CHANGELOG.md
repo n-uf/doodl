@@ -28,6 +28,10 @@ For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to
 - New options `selectionMode`, `interceptErase`, `onPendingSelection` and `textControllerRef` of the layers: text that is selected can wait for the host.
 - Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). It is on the canvas, and on the text layer for the text marker and its eraser. `cursors={false}` sets no tool cursor.
 - New: `<DoodlCanvas>`, `PageAnnotationLayer` and `ImageAnnotation` take `cursors`, the core's option: your own CSS cursors by tool (`cursors={{ rect: "crosshair" }}`), or `false`.
+- New option `onShapeClick` of `<DoodlCanvas>`, `PageAnnotationLayer` and `useDocumentEvents`: the user clicked a shape whose behavior is `clickable`. A `PageAnnotationLayer` tells of its own page only.
+- Change: `onSelectionChange` gets the event as its second argument, with `byPage` and `origin`: `"user"`, `"host"`, or the origin of the transaction.
+- Change: a key that is aimed at nothing (`<body>`) is for a document only if the last press was in its root, also when what was pressed is gone by then. Before, a press beside the drawing left the keys with it.
+- New options `outside` and `gapArea` of `useDocumentKeyboard` and of `keyboard` (types `DocumentKeyboardOptions` and `OutsideMatcher`): what is in the root and no part of the drawing, a side panel for instance, and the empty space around the pages, where a click clears the selection.
 - Fix: importing the package starts no timer. The shared canvas pool started its clean-up timer on import, so a Node script or test that imported `@n-uf/doodl-react` never ended by itself. The timer now runs only while the pool holds a canvas.
 
 ## 26.12.1 — 2026-12-23

@@ -79,7 +79,10 @@ function Count({ page }: { page: string }) {
   `useProvidedDocument()` is the provider's document or `null`, for a component of yours that does the same. With `shapes` and `onShapesChange` you keep the
   shapes: what you pass in is not reported back, and undo does not take it away.
 - `tool`, `style`, `textStyle` and the `on…Change` of a layer are the document's. With several layers use
-  `useDocumentSettings` and `useDocumentEvents` once instead, and `useDocumentKeyboard` for the keys.
+  `useDocumentSettings` and `useDocumentEvents` once instead, and `useDocumentKeyboard` for the keys. Its options
+  `outside` (`".side-panel"`) and `gapArea` name what in the root is no part of the drawing, and the empty space where a
+  click clears the selection. `keyboard` of a component takes them too.
+- `onShapeClick` hears of a click on a shape whose behavior is `clickable` (see `@n-uf/doodl`).
 - `usePageView` mounts a view on a `<canvas>` of your own.
 
 Highlights are painted as crisp boxes. For the wavy marker make `const MARKER = { markupRenderer: organicMarker() }`

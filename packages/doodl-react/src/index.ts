@@ -31,6 +31,7 @@ export { useDocumentEvents, useDocumentSettings } from "./use-document-props";
 export type { DocumentEventHandlers, DocumentSettings } from "./use-document-props";
 
 export { useDocumentKeyboard } from "./use-document-keyboard";
+export type { DocumentKeyboardOptions, OutsideMatcher } from "./use-document-keyboard";
 
 export { usePageView } from "./use-page-view";
 export type { UsePageViewOptions } from "./use-page-view";

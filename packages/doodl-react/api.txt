@@ -49,6 +49,7 @@ type BoxesLayout
 type CanvasPoolOptions
 type CocoBox
 type DocumentEventHandlers
+type DocumentKeyboardOptions
 type DocumentSettings
 type DoodlCanvasProps
 type DoodlCanvasRef
@@ -60,6 +61,7 @@ type ImageDocument
 type ImageDocumentLayout
 type ImageSize
 type ImageSpace
+type OutsideMatcher
 type PageAnnotationLayerProps
 type PercentBox
 type SkippedShape

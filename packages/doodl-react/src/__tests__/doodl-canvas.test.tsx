@@ -1,5 +1,5 @@
 /** `<DoodlCanvas>`: its ref, its size and its keys. */
-import { DEFAULT_STYLE, type PageView } from "@n-uf/doodl";
+import { DEFAULT_STYLE, extendBehavior, type PageView } from "@n-uf/doodl";
 import { createLine, createRect } from "@n-uf/doodl/shapes";
 import React, { createRef } from "react";
 import { act } from "react";
@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createAnnotationDocument, type AnnotationShape } from "../annotation-document";
 import { DoodlDocumentProvider, useDoodlDocument, usePageShapes } from "../document-context";
 import { DoodlCanvas, type DoodlCanvasProps, type DoodlCanvasRef } from "../doodl-canvas";
-import { canvasIn, click, drag, press, setUpPage } from "./harness";
+import { canvasIn, click, drag, press, send, setUpPage } from "./harness";
 
 const { host, render } = setUpPage();
 const rect = (id: string): AnnotationShape => createRect({ id, x: 10, y: 10, width: 40, height: 40 });
@@ -42,6 +42,39 @@ describe("<DoodlCanvas>", () => {
     expect(calls.onShapesChange).toHaveBeenCalledTimes(1);
     expect(calls.onSelectionChange.mock.calls[0]![0]).toHaveLength(1);
     expect(calls.onHistoryChange).toHaveBeenCalledWith(expect.objectContaining({ canUndo: true }));
+  });
+
+  it("says who changed the selection, and what it is by page", () => {
+    const ref = createRef<DoodlCanvasRef>();
+    const told: unknown[] = [];
+    render(
+      <DoodlCanvas ref={ref} width={300} height={200} initialShapes={[rect("a")]} onSelectionChange={(ids, { origin, byPage }) => told.push([ids, origin, [...byPage]])} />
+    );
+    act(() => void ref.current!.doc.select(["a"]));
+    press("Escape");
+    click(canvasIn(host()), 30, 30);
+    expect(told).toEqual([
+      [["a"], "host", [["main", ["a"]]]],
+      [[], "user", []],
+      [["a"], "user", [["main", ["a"]]]],
+    ]);
+  });
+
+  it("tells of a click on a shape that can be clicked", () => {
+    const onShapeClick = vi.fn();
+    const mark = { ...rect("a"), behavior: extendBehavior("interactive", { clickable: true }) };
+    render(<DoodlCanvas width={300} height={200} initialShapes={[mark]} onShapeClick={onShapeClick} />);
+    click(canvasIn(host()), 30, 30);
+    expect(onShapeClick.mock.calls).toMatchObject([[{ id: "a", pageId: "main", point: { x: 30, y: 30 } }]]);
+  });
+
+  it("clears the selection by a click on the empty space it is told of", () => {
+    const ref = createRef<DoodlCanvasRef>();
+    render(<DoodlCanvas ref={ref} width={300} height={200} initialShapes={[rect("a")]} keyboard={{ gapArea: "[data-doodl-layer]" }} />);
+    act(() => void ref.current!.doc.select(["a"]));
+    const layer = host().querySelector("[data-doodl-layer]")!;
+    for (const type of ["pointerdown", "pointerup"]) send(layer, type, 5, 5);
+    expect(ref.current!.doc.getSelection().ids).toEqual([]);
   });
 
   it("shows a document of the host's", () => {

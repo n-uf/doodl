@@ -21,13 +21,12 @@ import {
   type PageViewOptions,
   type Point,
 } from "@n-uf/doodl";
-import type { KeyboardOptions } from "@n-uf/doodl/keyboard";
 import { bindTextLayer, type PendingTextSelection, type TextLayerController, type TextLayerOptions } from "@n-uf/doodl/text-layer";
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createAnnotationDocument, setPageShapes, type AnnotationShape, type AnnotationToolsOptions } from "./annotation-document";
 import { annotationCanvasPool } from "./canvas-pool";
 import { useOwnDocument, useProvidedDocument } from "./document-context";
-import { useDocumentKeyboard } from "./use-document-keyboard";
+import { useDocumentKeyboard, type DocumentKeyboardOptions } from "./use-document-keyboard";
 import { useDocumentEvents, useDocumentSettings, type DocumentEventHandlers, type DocumentSettings } from "./use-document-props";
 import { useAttachedView, type AttachedCanvas } from "./use-page-view";
 import { useTextEditing } from "./use-text-editing";
@@ -35,11 +34,11 @@ import { useTextEditing } from "./use-text-editing";
 /**
  * The settings and the events that are the document's (`DocumentSettings`, `DocumentEventHandlers`) are for a
  * layer that is alone with its document. Where several show one, each would say them: use the document itself,
- * or `useDocumentSettings` and `useDocumentEvents` once.
+ * or `useDocumentSettings` and `useDocumentEvents` once. (`onShapeClick` is of the layer's own page alone.)
  */
 export interface PageAnnotationLayerProps<TShape extends BaseShape = AnnotationShape>
   extends DocumentSettings,
-    Omit<DocumentEventHandlers, "onHistoryChange"> {
+    Omit<DocumentEventHandlers<TShape>, "onHistoryChange"> {
   /**
    * The document the page is of. Left out: that of the `<DoodlDocumentProvider>` above, and without one the
    * layer makes its own (`createAnnotationDocument`), which it keeps while it is mounted.
@@ -101,7 +100,7 @@ export interface PageAnnotationLayerProps<TShape extends BaseShape = AnnotationS
    * The keys of the document: undo, redo, delete, escape and nudge (default: on for a layer with a document
    * of its own, off otherwise, as a document has several layers; `useDocumentKeyboard` binds them once).
    */
-  keyboard?: boolean | KeyboardOptions;
+  keyboard?: boolean | DocumentKeyboardOptions;
   /**
    * Take the canvas from the shared pool (default true), which is for the many pages of a scrolling document.
    * Without it every mount makes a canvas, and its memory goes with the layer; for a single very large one.
@@ -215,6 +214,7 @@ export function PageAnnotationLayer<TShape extends BaseShape = AnnotationShape>(
     cursors,
     onBeforePress,
     onSelectionChange,
+    onShapeClick,
     onToolChange,
     onStyleChange,
     onTextStyleChange,
@@ -249,7 +249,13 @@ export function PageAnnotationLayer<TShape extends BaseShape = AnnotationShape>(
   useDocumentSettings(doc, { tool, style, textStyle, renderConfig });
 
   usePageEvents(doc, pageId, props);
-  useDocumentEvents(doc, { onSelectionChange, onToolChange, onStyleChange, onTextStyleChange });
+  useDocumentEvents(doc, {
+    onSelectionChange,
+    onShapeClick: (event) => event.pageId === pageId && onShapeClick?.(event),
+    onToolChange,
+    onStyleChange,
+    onTextStyleChange,
+  });
 
   // --- The view -------------------------------------------------------------
 

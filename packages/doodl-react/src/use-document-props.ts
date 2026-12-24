@@ -5,7 +5,17 @@
  * document, which wants each of them said once; a layer uses them for its own props.
  */
 
-import type { BaseShape, DocumentSnapshot, DoodlDocument, RenderConfig, ShapeId, ShapeStyle, TextStyle } from "@n-uf/doodl";
+import type {
+  BaseShape,
+  DocumentSnapshot,
+  DoodlDocument,
+  RenderConfig,
+  SelectionChangeEvent,
+  ShapeClickEvent,
+  ShapeId,
+  ShapeStyle,
+  TextStyle,
+} from "@n-uf/doodl";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface DocumentSettings {
@@ -45,9 +55,11 @@ export function useDocumentSettings<TShape extends BaseShape>(doc: DoodlDocument
   }, [doc, renderConfig]);
 }
 
-export interface DocumentEventHandlers {
-  /** The ids that are selected in the document changed */
-  readonly onSelectionChange?: (ids: readonly ShapeId[]) => void;
+export interface DocumentEventHandlers<TShape extends BaseShape = BaseShape> {
+  /** The ids that are selected in the document changed. `event` has them by page, and who changed them (`origin`). */
+  readonly onSelectionChange?: (ids: readonly ShapeId[], event: SelectionChangeEvent) => void;
+  /** The user clicked a shape whose behavior is `clickable`, also in a read-only view */
+  readonly onShapeClick?: (event: ShapeClickEvent<TShape>) => void;
   readonly onToolChange?: (tool: string | null) => void;
   readonly onStyleChange?: (style: ShapeStyle) => void;
   /** The style for new text changed */
@@ -57,14 +69,15 @@ export interface DocumentEventHandlers {
 }
 
 /** Tells of a document's changes. The handlers can be new functions with every render. */
-export function useDocumentEvents<TShape extends BaseShape>(doc: DoodlDocument<TShape>, handlers: DocumentEventHandlers): void {
+export function useDocumentEvents<TShape extends BaseShape>(doc: DoodlDocument<TShape>, handlers: DocumentEventHandlers<TShape>): void {
   const latest = useRef(handlers);
   useLayoutEffect(() => {
     latest.current = handlers;
   });
   useEffect(() => {
     const off = [
-      doc.on("selectionChange", ({ ids }) => latest.current.onSelectionChange?.(ids)),
+      doc.on("selectionChange", (event) => latest.current.onSelectionChange?.(event.ids, event)),
+      doc.on("shapeClick", (event) => latest.current.onShapeClick?.(event)),
       doc.on("toolChange", (tool) => latest.current.onToolChange?.(tool)),
       doc.on("styleChange", (style) => latest.current.onStyleChange?.(style)),
       doc.on("textStyleChange", (style) => latest.current.onTextStyleChange?.(style)),
