@@ -205,8 +205,8 @@ Redo, share and the add-ons' buttons (one that is on, such as a live session, st
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there). Notes the page cannot find are in that list too. **The list stays open until you close it**: with
    its × button ("Close notes list"), the notes button again, or Esc while the focus is in it. A pick, a click on the
-   page, an open note, adding notes and scrolling leave it open, and it follows the notes live (added, deleted,
-   recoloured, a status changed). Picking a note scrolls to it **smoothly** (at once with reduced motion, and not at
+   page, an open note, adding notes and scrolling leave it open, and it follows the notes as they change (added, deleted,
+   recoloured, a new status). Picking a note scrolls to it **smoothly** (at once with reduced motion, and not at
    all when it is already fully on screen, also on a page with `scroll-behavior: smooth` of its own); its box opens
    beside the pin only when the scroll has ended (`scrollend`, or a pause in `scroll` events where a browser has none),
    so no box waits at a stale place on the way, and its mark pulses once (about 400 ms, not with reduced motion). The

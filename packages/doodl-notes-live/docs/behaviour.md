@@ -61,7 +61,7 @@ browser is the same person, with what they shared.
 - **Pointers say where, not what.** A place goes as numbers that count elements from the top of the page, with no text and
   no id from it. They still show how the page is built, and a click on an on-screen keypad shows which key. On a page that
   is not the same for everyone (a banner only one of them has), a pointer can be off. Notes find their place another way.
-- **Notes carry some of the page.** A note holds the words it is on and some text near it, which can be private on a page
+- **Notes carry some of the page.** A note holds the words it is on and some text near it, also on a page
   behind a sign-in. Everyone in the session gets that.
 - **The people in a session see each other's IP addresses.** That is how a direct connection works.
 - **No server holds the notes, but public servers are asked to connect you.** Twelve public Nostr relays introduce the
@@ -104,13 +104,13 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (13.4 kB gzip as `doodl-notes-live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (13.5 kB gzip as `doodl-notes-live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
 | `src/pointers.ts` | where each one points, and the others' arrows | with it |
 | `src/people.ts` | names, colours, letters: pure data | with it |
 | `src/memory.ts` | the link, and what a browser keeps of a session | with it |
 | `src/sync.ts` | which version of a note wins: pure data | with it |
-| `src/room.ts` | the connection; the only file that knows Trystero | when a session is started or joined (57 kB gzip) |
+| `src/room.ts` | the connection; the only file that knows Trystero | when a session is started or joined (58.6 kB gzip) |
 
 ```bash
 pnpm --filter @n-uf/doodl-notes-live test                                  # the rules, and sessions over a made-up network
