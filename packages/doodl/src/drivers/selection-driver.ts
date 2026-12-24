@@ -119,6 +119,10 @@ export class SelectionDriver {
   private _callout = "";
   /** The container's own inline `-webkit-user-select`, put back on disable */
   private _webkitUserSelect = "";
+  /** The cursor while enabled, the same as the container reads it back, and the container's own */
+  private _cursor = "text";
+  private _shownCursor = "";
+  private _hostCursor = "";
   /** When the last press ended (event time), for a menu that follows the lift */
   private _lifted = -Infinity;
 
@@ -193,7 +197,8 @@ export class SelectionDriver {
     this._textContainer.style.userSelect = "text";
     // (Safari that reads only the prefixed property (before 27.3): a page that sets it to `none` would keep the text unselectable)
     this._textContainer.style.setProperty("-webkit-user-select", "text");
-    this._textContainer.style.cursor = "text";
+    this._hostCursor = this._textContainer.style.cursor;
+    this._showCursor();
 
     // Attach listeners
     this._textContainer.addEventListener(
@@ -238,7 +243,8 @@ export class SelectionDriver {
     this._textContainer.style.userSelect = "";
     if (this._webkitUserSelect) this._textContainer.style.setProperty("-webkit-user-select", this._webkitUserSelect);
     else this._textContainer.style.removeProperty("-webkit-user-select");
-    this._textContainer.style.cursor = "default";
+    // (one the host set meanwhile stays)
+    if (this._cursorShown()) this._textContainer.style.cursor = this._hostCursor;
 
     // Detach listeners
     this._textContainer.removeEventListener(
@@ -611,6 +617,26 @@ export class SelectionDriver {
   /** Check if currently selecting */
   isSelecting(): boolean {
     return this._isSelecting;
+  }
+
+  /**
+   * The cursor over the text container while enabled, a CSS value (the browser's text cursor until
+   * it is set). `disable` puts back the container's own; one the host set meanwhile stays.
+   */
+  setCursor(cursor: string): void {
+    const shown = this._isEnabled && this._cursorShown();
+    this._cursor = cursor;
+    if (shown) this._showCursor();
+  }
+
+  private _showCursor(): void {
+    const { style } = this._textContainer;
+    style.cursor = this._cursor;
+    this._shownCursor = style.cursor;
+  }
+
+  private _cursorShown(): boolean {
+    return this._textContainer.style.cursor === this._shownCursor;
   }
 
   /** Set scale factor */
