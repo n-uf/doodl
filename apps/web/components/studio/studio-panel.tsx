@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-import type { MarkerSettings } from "@n-uf/doodl";
 import { Icon } from "./icons";
-import { PDF_SHORTCUTS, SHORTCUTS, type PanelTab, type StudioApi } from "./types";
+import { PDF_SHORTCUTS, SHORTCUTS, type MarkerFx, type PanelTab, type StudioApi } from "./types";
 
 const TABS: { id: PanelTab; label: string }[] = [
   { id: "data", label: "Data" },
@@ -12,7 +11,7 @@ const TABS: { id: PanelTab; label: string }[] = [
 ];
 
 /** [key, label, min, max, step] */
-const FX_ROWS: [keyof MarkerSettings, string, number, number, number][] = [
+const FX_ROWS: [keyof MarkerFx, string, number, number, number][] = [
   ["waveAmplitude", "Wave", 0, 5, 0.5],
   ["edgeSegments", "Edge", 2, 20, 1],
   ["endTaper", "Taper", 0, 1, 0.1],

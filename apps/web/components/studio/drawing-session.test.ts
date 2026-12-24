@@ -1,4 +1,4 @@
-import type { DrawShape } from "@n-uf/doodl";
+import type { AnnotationShape as DrawShape } from "@n-uf/doodl-react";
 import { describe, expect, it } from "vitest";
 import type { DrawingDocument, PlacedShape } from "@/lib/drawings";
 import { createDrawingSession } from "./drawing-session";

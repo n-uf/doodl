@@ -1,4 +1,4 @@
-import type { DrawShape } from "@n-uf/doodl";
+import type { AnnotationShape as DrawShape } from "@n-uf/doodl-react";
 import { describe, expect, it } from "vitest";
 import {
   createDrawing,
@@ -61,6 +61,20 @@ describe("a drawing keeps its document and pages", () => {
     const written = updateDrawing(b.get, "a", { document: WEB, shapes: [{ shape: rect("n") }] }, 5, 20);
     expect(written).toEqual({ ok: true, drawing: readDrawing(b.get, "a") });
     expect(b.records()[0]).toMatchObject({ createdAt: 1, updatedAt: 20, kept: 1 });
+  });
+
+  it("reads the shapes of doodl 26.x as they are now, and writes the present version", () => {
+    const turned = { ...rect("r"), rotation: 90 };
+    const marked = { id: "h", type: "text-highlight", rects: [{ x: 1, y: 2, width: 30, height: 10 }], text: "words", style: {} };
+    const b = browser([{ ...record("a"), shapes: [{ shape: turned }, { shape: marked }] }]);
+    const read = readDrawing(b.get, "a")!;
+    expect(read.shapes.map((m) => m.shape)).toEqual([
+      { ...turned, rotation: Math.PI / 2 },
+      { ...marked, type: "text-markup", kind: "highlight" },
+    ]);
+    updateDrawing(b.get, "a", { document: WEB, shapes: read.shapes }, 5, 20);
+    expect(b.records()[0].shapeVersion).toBe(2);
+    expect(readDrawing(b.get, "a")!.shapes).toEqual(read.shapes); // not converted a second time
   });
 
   it("tells one PDF from another, and knows a renamed file again", () => {

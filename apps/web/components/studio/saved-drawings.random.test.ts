@@ -4,7 +4,7 @@
  * real hook and store on a page that only holds marks. After each step what is said of the marks must be true, and none
  * may be lost. The sequences are seeded: a failure names its seed and its steps.
  */
-import type { DrawShape } from "@n-uf/doodl";
+import type { AnnotationShape as DrawShape } from "@n-uf/doodl-react";
 import { act, createElement as h, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";

@@ -6,11 +6,12 @@
  * all places agree on the mark, the text and the copy state.
  */
 
-import { extractShapeText, getShapeBounds } from "@n-uf/doodl";
+import { annotationSchema } from "@n-uf/doodl-react";
 import { getAnnotationTextLayer, getAnnotationTextLayersByPage } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { afterDelete, readingOrder } from "./mark-nav";
 import { cleanText, countWords, keepOpen, nextRecent, shownMark } from "./mark-text";
+import { shapeTextReader } from "./shape-text";
 import { useEscape } from "./use-escape";
 import { useMediaQuery } from "./use-media-query";
 import type { ShapeEntry, StudioApi } from "./types";
@@ -55,14 +56,10 @@ export interface MarkText {
 export function markReader({ doc, textLayerSelector, textScale }: Pick<StudioApi, "doc" | "textLayerSelector" | "textScale">) {
   const pages = doc === "pdf" ? getAnnotationTextLayersByPage(textLayerSelector) : null;
   const memo = pages ? null : getAnnotationTextLayer(textLayerSelector);
+  const textOf = shapeTextReader(textScale);
   return ({ shape, page }: ShapeEntry): { content: string; loaded: boolean } => {
     const textLayer = pages ? (page !== undefined ? (pages.get(page) ?? null) : null) : memo;
-    let content = "";
-    try {
-      content = cleanText(extractShapeText(shape, { textLayer, scale: textScale })?.content);
-    } catch {
-      /* a shape the extractor cannot read has no text */
-    }
+    const content = cleanText(textOf(shape, textLayer).content);
     return { content, loaded: !pages || textLayer !== null || content !== "" };
   };
 }
@@ -89,7 +86,7 @@ export function useMarkText(api: StudioApi): MarkText {
     }
     const before = seen.current;
     seen.current = ids;
-    const drawing = toolRef.current !== "select" && toolRef.current !== "text-unhighlight";
+    const drawing = toolRef.current !== "select" && toolRef.current !== "text-erase";
     setRecent((r) => nextRecent(r, before, entries, drawing));
   }, [entries, docKey]);
   const selectedId = selected?.shape.id ?? null;
@@ -101,7 +98,7 @@ export function useMarkText(api: StudioApi): MarkText {
     () =>
       readingOrder(
         entries.map(({ shape, page }) => {
-          const { x, y, height } = getShapeBounds(shape);
+          const { x, y, height } = annotationSchema.bounds(shape);
           return { id: shape.id, page, x, y, height };
         }),
       ),
