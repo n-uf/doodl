@@ -5,7 +5,7 @@
 
   /* ---------- 1 the brief: the real one for the notes on this page, set as a page ---------- */
   const sheet = $("sheet"), brief = $("brief");
-  const FALLBACK = () => `# Review notes: Montgolf\n\n- Page: ${location.href.split("#")[0]}\n- Notes: 3 (3 exact)\n\nThese notes were drawn on the live page by a person reviewing it. Each one is a change to make. Find the element by its selector first, then by the selected text or nearby text.\n\n` + wall.plan().map((n, i) => `## Note ${i + 1} of 3\n\n> ${n.comment}\n\n- Status: exact\n- Element: \`<${n.target.element.tag}>\`\n- Selector: \`${n.target.selectors[0].value}\`\n${n.words ? `- Selected text: "${n.words}"\n` : ""}- Marked: ${n.words ? "highlighted" : n.shapes[0].type === "rect" ? "boxed" : "freehand line"}\n`).join("\n");
+  const FALLBACK = () => `# Review notes: Montgolf\n\n- Page: ${location.href.split("#")[0]}\n- Notes: 3 (3 exact)\n\nThese notes were drawn on the page in the browser by a person reviewing it. Each one is a change to make. Find the element by its selector first, then by the selected text or nearby text.\n\n` + wall.plan().map((n, i) => `## Note ${i + 1} of 3\n\n> ${n.comment}\n\n- Status: exact\n- Element: \`<${n.target.element.tag}>\`\n- Selector: \`${n.target.selectors[0].value}\`\n${n.words ? `- Selected text: "${n.words}"\n` : ""}- Marked: ${n.words ? "highlighted" : n.shapes[0].type === "rect" ? "boxed" : "freehand line"}\n`).join("\n");
   function write() {
     const tool = wall.tool, list = tool && wall.mayPut() ? tool.getDocument().notes ?? [] : wall.plan(), text = list.length ? (tool && wall.mayPut() ? tool.getBrief() : FALLBACK()) : "", top = {}, notes = []; let guide = "", code = false;
     for (const s of text.split("\n")) { if (s.startsWith("```")) { code = !code; continue; } if (code) continue; const f = /^- ([^:]+): (.*)$/.exec(s), h = /^## Note (\d+) of/.exec(s); if (h) notes.push({ i: +h[1] - 1, say: "", facts: {} }); else if (s.startsWith("## ")) break; else if (s.startsWith("> ")) { const n = notes.at(-1); if (n) n.say += (n.say ? " " : "") + s.slice(2); } else if (f) (notes.length ? notes.at(-1).facts : top)[f[1]] = f[2].replaceAll("`", ""); else if (s && !s.startsWith("#") && !guide) guide = s; }
@@ -54,7 +54,7 @@
   const TELLS = { 0: ["arrow", "box", "marker", "number", "cloud"], 1: "sheets", 2: "spark", 3: "pin", 4: ["plane", "plane", "arrow"], 5: ["mira", "plane", "mesa", "hands"], 6: "star" };
   cloth.insertAdjacentHTML("beforeend", '<defs><linearGradient id="tl" x1="0" y1="0" x2="1" y2="1"><stop offset=".1" stop-color="#fff" stop-opacity=".42"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#2a0a3a" stop-opacity=".16"/></linearGradient></defs><path class="warm" d="M80 6C144 6 198 92 99 168L61 168C-38 92 16 6 80 6Z" fill="#ffe08a" opacity="0"/><g class="flame" opacity="0"><path d="M80 116C88 134 104 146 104 166A24 24 0 0 1 56 166C56 146 72 134 80 116Z" fill="#ffb224"/><path d="M80 142C85 152 92 158 92 168A12 12 0 0 1 68 168C68 158 75 152 80 142Z" fill="#fff6d5"/></g>');
   const [warm, flame] = [".warm", ".flame"].map((s) => sail.querySelector(s)), sky = document.createElement("span"); sky.className = "tr-air"; sky.setAttribute("aria-hidden", "true"); ship.before(sky);
-  wall.paper = (name) => `<svg viewBox="0 0 28 28">${PAPER[name]}</svg>`; wall.papers = Object.keys(PAPER);
+  wall.paper = (name) => `<svg viewBox="0 0 28 28">${PAPER[name]}</svg>`;
 
   let air = [], side = 1;
   /** A dot answers with a short ring; `wide`: around the balloon that has just reached it. */

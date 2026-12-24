@@ -215,11 +215,11 @@
 
   /* ---------- 5 the tool ---------- */
   let localOne; const local = () => (localOne ??= import("./local.js").catch(() => undefined));
-  const load = (src, module) => new Promise((ok, no) => { const s = document.createElement("script"); if (module) s.type = "module"; else s.dataset.theme = "light"; s.src = src; s.onload = ok; s.onerror = no; document.body.append(s); });
+  const load = (src, module) => new Promise((ok, no) => { const s = document.createElement("script"); if (module) s.type = "module"; else { s.dataset.theme = "light"; if (innerWidth >= 1100) s.dataset.position = "right"; } s.src = src; s.onload = ok; s.onerror = no; document.body.append(s); });
   // The site's own Live add-on. It steps aside while the demo has a second person, and comes back after: so it is taken in once,
   // and put on and off from here. `open`: the visitor pressed Live while the demo had its own, and their press counts.
   let liveAddon, liveOff, stands = false; // `stands`: the demo's is in its place
-  function fetchLive() { return (real ??= (async () => { const use = tool.use; tool.use = (addon) => { if (addon.name !== "live" || liveAddon) return use.call(tool, addon); liveAddon = addon; return () => undefined; }; try { await load("./tool/doodl-notes-live.js", true); } catch {} tool.use = use; })()); }
+  function fetchLive() { return (real ??= (async () => { const use = tool.use; tool.use = (addon) => { if (addon.name !== "live" || liveAddon) return use.call(tool, addon); liveAddon = addon; return () => undefined; }; try { await load("./doodl-notes-live.js", true); } catch {} tool.use = use; })()); }
   async function realLive(open) {
     await fetchLive(); if (!liveAddon || liveOff || stands) return; let run;
     liveOff = tool.use(open ? { ...liveAddon, setup: (h) => liveAddon.setup(Object.create(h, { setButton: { value: (b) => { run = b?.run; h.setButton(b); } } })) } : liveAddon); if (open) run?.();
@@ -257,23 +257,8 @@
   addEventListener("pagehide", () => { if (!tool) return; show?.stop(); stage([]); textBack(); tool.save(); });
   addEventListener("pageshow", (e) => { if (e.persisted && tool && !visited && !kept) state(3, true); });
 
-  // The dock stands at the right edge, level with the window's middle. The tool starts in corners only (an option for the sides is on its
-  // way), so it finds a place there as if a visitor had put it there, and nothing of it is left in the storage. Who has a place keeps it.
-  function besideTheWindow() {
-    if (!mouseLike || innerWidth < 1100) return () => undefined; let had, kept = {};
-    try { had = localStorage.getItem(SETTINGS); kept = JSON.parse(had ?? "{}") ?? {}; if (kept.dock) return () => undefined; const r = $("wall").getBoundingClientRect(), LONG = 386; /* (65 px wide while a note is added, 44 else) */ mine = Math.max(8, Math.round(innerHeight - (r.y + r.height / 2) - LONG / 2)); localStorage.setItem(SETTINGS, JSON.stringify({ ...kept, dock: { corner: "bottom-right", dx: Math.max(5, Math.round((root.clientWidth - r.right - 65) / 2) + 2), dy: Math.max(8, Math.round(innerHeight - (r.y + r.height / 2) - LONG / 2)), up: true } })); } catch { return () => undefined; }
-    return () => { try { if (had === null) localStorage.removeItem(SETTINGS); else localStorage.setItem(SETTINGS, had); } catch {} };
-  }
-  /** The tool keeps a dock's distance from the corner; ours is meant from the window's middle. So after a resize it is shifted there, until
-      somebody takes it by its grip: then the shift goes into its real place, and the place is theirs. */
-  let mine; const level = () => { const d = mine !== undefined && tool && inside.q(".dock"); if (!d) return; if (tool.adding) { level.t = setTimeout(level, 300); return; } const px = /(-?[\d.]+)px/.exec(d.style.bottom)?.[1]; if (Math.abs(px - mine) > 1 || innerWidth < 1100) { d.style.translate = ""; return; } d.style.transition = "translate 0.35s cubic-bezier(0.22, 1, 0.36, 1)"; const r = $("wall").getBoundingClientRect(); d.style.translate = `0 ${Math.round(mine - Math.max(8, innerHeight - (r.y + r.height / 2) - d.offsetHeight / 2))}px`; setTimeout(() => (d.style.transition = ""), 420); };
-  addEventListener("resize", () => { clearTimeout(level.t); level.t = setTimeout(level, 240); });
-  addEventListener("pointerdown", (e) => { const d = mine !== undefined && tool && e.composedPath().includes(inside.q(".dock")) && inside.q(".dock"); if (!d || !d.style.translate || e.composedPath().some((n) => n.localName === "button" && !/grip|move|handle/.test(n.className))) return; const y = parseFloat(d.style.translate.split(" ")[1]) || 0; d.style.transition = "none"; d.style.translate = ""; d.style.bottom = d.style.bottom.replace(/-?[\d.]+px/, `${mine - y}px`); const old = mine; mine = undefined;
-    addEventListener("pointerup", () => setTimeout(() => { d.style.transition = ""; let own; try { own = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}")?.dock; } catch {} if (own) return; d.style.bottom = d.style.bottom.replace(/-?[\d.]+px/, `${old}px`); d.style.translate = `0 ${y}px`; mine = old; }, 60), { once: true, capture: true }); // (only pressed, not moved)
-  }, true);
   let shown = 3; // (without the tool: how many notes stand)
-  const putBack = wants ? besideTheWindow() : undefined;
-  if (wants) load("./tool/doodl-notes.js").then(() => { putBack(); tool = window.doodlNotes; if (tool) begin(); }).catch((e) => { putBack(); if (e instanceof Error) console.error(e); root.classList.add("no-tool"); });
+  if (wants) load("./doodl-notes.js").then(() => { tool = window.doodlNotes; if (tool) begin(); }).catch((e) => { if (e instanceof Error) console.error(e); root.classList.add("no-tool"); });
   else { root.classList.add("no-tool"); state(3, true); still(3); let after; addEventListener("DOMContentLoaded", () => mark(""));
     // (No tool on a phone: the marks come one after the other, as they would be drawn.)
     const roll = (i) => { clearTimeout(after); if (i >= SHOWS.length || calm) { state(3, calm); still(3); return mark("", calm ? [] : SHOWS); } const n = Math.min(3, i + 1), ms = i < 3 ? 1900 : 1100; wall.steps.draw.run(i, ms); if (i < 3) { state(n); still(n); } after = setTimeout(() => (scene === "draw" ? roll(i + 1) : (state(3, true), still(3), mark(""))), ms + 100); };

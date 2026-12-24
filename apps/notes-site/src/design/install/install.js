@@ -82,14 +82,14 @@
   /* ---------- the real dock ---------- */
   // It is put on the page the way the reader's tag would do it. A place or a look the visitor chose for this site would win over the tag, so
   // it is out of the way for the moment in which the tool reads its settings, and back at once.
-  const SETTINGS = "doodl-notes:settings", FILE = new URL("tool/doodl-notes.js", document.baseURI).href, link = /[#&]doodl=[^&]*/.exec(location.hash)?.[0], source = {}, addon = {};
+  const SETTINGS = "doodl-notes:settings", FILE = new URL("/doodl-notes.js", document.baseURI).href, link = /[#&]doodl=[^&]*/.exec(location.hash)?.[0], source = {}, addon = {};
   const text = (src) => (source[src] ??= fetch(src).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${src}: ${r.status}`)))));
   const now = (code, data = {}) => { const s = document.createElement("script"); Object.assign(s.dataset, data); s.textContent = code; document.body.append(s); s.remove(); };
   /** An add-on, taken from its own file: what it would give to the tool is kept, and given to each new one. */
   async function fetchAddon(name) {
     if (addon[name]) return; const catcher = { use: (a) => ((addon[name] = a), () => undefined) }; let hold = true;
-    const code = name === "anywhere" ? await text("tool/doodl-notes-anywhere.js") : undefined, was = window.doodlNotes; window.doodlNotes = catcher;
-    try { if (code) now(code, { script: FILE }); else await new Promise((ok, no) => { const s = document.createElement("script"); s.type = "module"; s.src = "tool/doodl-notes-live.js"; s.onload = ok; s.onerror = () => no(new Error("doodl-notes-live.js")); document.body.append(s); hold = false; }); } finally { if (window.doodlNotes === catcher) window.doodlNotes = was; }
+    const code = name === "anywhere" ? await text("/doodl-notes-anywhere.js") : undefined, was = window.doodlNotes; window.doodlNotes = catcher;
+    try { if (code) now(code, { script: FILE }); else await new Promise((ok, no) => { const s = document.createElement("script"); s.type = "module"; s.src = "/doodl-notes-live.js"; s.onload = ok; s.onerror = () => no(new Error("doodl-notes-live.js")); document.body.append(s); hold = false; }); } finally { if (window.doodlNotes === catcher) window.doodlNotes = was; }
     if (name === "live") addon.live = quiet(addon.live);
   }
   /** Live with its own button and card, but no way to begin: a choice here takes the dock off and would end the session. */
