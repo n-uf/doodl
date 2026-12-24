@@ -122,6 +122,42 @@ describe("a colour that is none, from a prop or a saved file", () => {
   });
 });
 
+describe("a value the browser refuses", () => {
+  /** jsdom takes any value; a browser ignores the one it cannot read, and keeps the last. */
+  const picky = (element: HTMLElement): void => {
+    let css = element.style.cursor;
+    Object.defineProperty(element.style, "cursor", {
+      get: () => css,
+      set: (value: string) => {
+        if (value !== "no such cursor") css = value;
+      },
+    });
+  };
+
+  it("leaves no cursor of the view's standing on the canvas", () => {
+    const { canvas, doodl } = make({ cursors: { rect: "no such cursor" } }, picky);
+    doodl.setTool("ellipse");
+    doodl.setTool("rect");
+    expect(canvas.style.cursor).toBe("");
+    doodl.setShapes([rect("a", 40, 30, 60, 40)]);
+    doodl.select(["a"]);
+    hover(canvas, 100, 70);
+    expect(canvas.style.cursor).toBe("nwse-resize");
+    hover(canvas, 10, 10);
+    expect(canvas.style.cursor).toBe("");
+  });
+
+  it("nor on the text layer", () => {
+    const textLayer = document.createElement("div");
+    document.body.append(textLayer);
+    picky(textLayer);
+    const { doodl } = make({ textLayer, cursors: { "text-unhighlight": "no such cursor" } });
+    doodl.setTool("text-highlight");
+    doodl.setTool("text-unhighlight");
+    expect(textLayer.style.cursor).toBe("");
+  });
+});
+
 describe("a host's own cursors (the `cursors` option)", () => {
   it("replace doodl's for the tools they name", () => {
     const { canvas, doodl } = make({ initialTool: "rect", cursors: { rect: "cell", select: "default" } });
