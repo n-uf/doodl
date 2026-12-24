@@ -264,8 +264,7 @@ describe("a note's mark in hand under the tool that drew it", () => {
       expect(await cursorAt(page, c.x2, c.y2)).toBe("nwse-resize");
       expect(await cursorAt(page, line.x, line.y)).toBe("move");
       const empty = await cursorAt(page, 700, 60);
-      if (tool === "freehand") expect(empty).toMatch(/^url\("data:image\/svg\+xml,.*"\) 8 8, crosshair$/);
-      else expect(empty).toBe("crosshair");
+      expect(empty).toMatch(tool === "freehand" ? /^url\(.*\) 8 24, crosshair$/ : /^url\(.*\) 10 10, crosshair$/);
       expect(errors).toEqual([]);
     });
   }

@@ -425,6 +425,10 @@ describe("drawing the next mark while a comment box is open", () => {
   });
 
   // ── Picking a tool while a box is open ──
+  /** The tools' own cursors, told by their hot spot and the browser's cursor after the comma. */
+  const CROSS = /^url\(.*\) 10 10, crosshair$/;
+  const MARKER = /^url\(.*\) 6 21, text$/;
+  const ARROW = /^url\(.*\) 3 3, default$/;
   /** What the pointer shows over this point (the overlay's element, or the page's), after moving it there. */
   const cursorAt = async (page: Page, x: number, y: number) => {
     await page.mouse.move(x, y);
@@ -454,8 +458,8 @@ describe("drawing the next mark while a comment box is open", () => {
     expect(await field(page).inputValue()).toBe("box note");
     await page.keyboard.type("!");
     expect(await field(page).inputValue()).toBe("box note!");
-    // The pointer over empty page is the Oval's (the crosshair), and the open mark is still the box's to move.
-    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "crosshair", overlay: true });
+    // The pointer over empty page is the Oval's, and the open mark is still the box's to move.
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: expect.stringMatching(CROSS), overlay: true });
     // The next mark is an oval, and the box note has what was typed by the press that started it.
     await drawMark(page, "ellipse", await around(team(page)));
     await waitState(page, "commenting");
@@ -543,8 +547,8 @@ describe("drawing the next mark while a comment box is open", () => {
     expect(await pressed(page, "highlight")).toBe("true");
     expect(await state(page)).toBe("commenting");
     expect((await notes(page)).length).toBe(1);
-    // The page is the pointer's now, outside the mark: its own cursor (the text cursor over text), no canvas over it.
-    expect((await cursorAt(page, 400, 200)).overlay).toBe(false);
+    // The page is the pointer's now, outside the mark: the marker's cursor on it, no canvas over it.
+    expect(await cursorAt(page, 400, 200)).toEqual({ cursor: expect.stringMatching(MARKER), overlay: false });
     // The mark and its handles are still the canvas's.
     expect((await cursorAt(page, corners.x1, (corners.y1 + corners.y2) / 2)).overlay).toBe(true);
     // Select some text, away from the box: the "Pricing" heading, above the plans.
@@ -647,16 +651,16 @@ describe("drawing the next mark while a comment box is open", () => {
     await highlightHeading(page);
     await page.keyboard.type("the quote");
     await page.locator('.dock [data-tool="rect"]').click();
-    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "crosshair", overlay: true });
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: expect.stringMatching(CROSS), overlay: true });
     await page.locator('.dock [data-tool="select"]').click();
     expect(await pressed(page, "select")).toBe("true");
-    // The arrow over empty page, not the crosshair, and a drag there makes no mark: it closes the box, with its text.
-    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "default", overlay: true });
+    // The arrow over empty page, not the Box's cross, and a drag there makes no mark: it closes the box, with its text.
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: expect.stringMatching(ARROW), overlay: true });
     expect(await state(page)).toBe("commenting");
     expect(await field(page).inputValue()).toBe("the quote");
     await drawMark(page, "rect", await around(team(page)));
     await page.waitForTimeout(150);
-    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "default", overlay: true });
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: expect.stringMatching(ARROW), overlay: true });
     expect(await state(page)).toBe("drawing");
     // The highlight is the only note, and the session goes on in Select.
     expect((await notes(page)).map((note) => [note.kind, note.comment])).toEqual([["highlight", "the quote"]]);
