@@ -98,6 +98,11 @@ export interface PdfAnnotationPageProps {
    * draws. See `PageAnnotationLayer`.
    */
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  /**
+   * Your own cursors for the tools (the core's `cursors`): CSS `cursor` values
+   * by tool, or `false` for the browser's own. See `PageAnnotationLayer`.
+   */
+  cursors?: DoodlOptions["cursors"];
   /** Callback when shapes change */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Callback when history state changes */
@@ -153,6 +158,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
   defaultActivationAnimation = "ping",
   mergeHighlights = true,
   selectionAdjustingTools,
+  cursors,
   onShapesChange,
   onTextStyleChange,
   onHistoryChange,
@@ -250,6 +256,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
           defaultActivationAnimation={defaultActivationAnimation}
           mergeHighlights={mergeHighlights}
           selectionAdjustingTools={selectionAdjustingTools}
+          cursors={cursors}
           onShapesChange={onShapesChange}
           onTextStyleChange={onTextStyleChange}
           onHistoryChange={onHistoryChange}

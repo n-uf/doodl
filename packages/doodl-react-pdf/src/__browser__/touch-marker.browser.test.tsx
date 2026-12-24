@@ -240,6 +240,26 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
     expect(host!.scrollTop).toBe(0);
   });
 
+  it("the pointer over the words is the tool's own, not the text cursor of react-pdf's CSS", async () => {
+    // (as the browser reads it back, at the middle of a letter and on a spot without text)
+    const over = (): string[] => {
+      const c = layerCanvas(1)!.getBoundingClientRect();
+      const [x, y] = FROM();
+      return [y, y - 40].map((at) => getComputedStyle(document.elementFromPoint(c.left + x, c.top + at)!).cursor);
+    };
+    await mount("text-highlight");
+    const marker = over();
+    expect(marker[0]).toMatch(/^url\("data:image\/svg\+xml,.*"\) 6 21, text$/);
+    expect(marker[1]).toBe(marker[0]);
+    await setTool("text-unhighlight");
+    const eraser = over();
+    expect(eraser[0]).toMatch(/^url\(.*\) 6 21, text$/);
+    expect(eraser[0]).not.toBe(marker[0]);
+    expect(eraser[1]).toBe(eraser[0]);
+    await setTool("rect");
+    expect(over()[0]).toMatch(/^url\(.*\) 10 10, crosshair$/); // the canvas is over the words again
+  });
+
   it("page 2 stays inert: a drag on page 1 makes no change on page 2", async () => {
     await mount("text-highlight", 700);
     await swipe(FROM(), TO());

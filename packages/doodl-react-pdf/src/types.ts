@@ -122,6 +122,11 @@ export interface PdfAnnotationBaseProps {
    * draws. See `PageAnnotationLayer`.
    */
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  /**
+   * Your own cursors for the tools (the core's `cursors`): CSS `cursor` values
+   * by tool, or `false` for the browser's own. See `PageAnnotationLayer`.
+   */
+  cursors?: DoodlOptions["cursors"];
 }
 
 /**

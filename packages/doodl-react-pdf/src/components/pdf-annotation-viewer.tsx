@@ -93,6 +93,12 @@ export interface PdfAnnotationViewerProps {
    * draws. Every page takes it; see `PageAnnotationLayer`.
    */
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  /**
+   * Your own cursors for the tools (the core's `cursors`): CSS `cursor` values
+   * by tool, or `false` for the browser's own. Every page takes it; see
+   * `PageAnnotationLayer`.
+   */
+  cursors?: DoodlOptions["cursors"];
   /** Callback when PDF loads */
   onPdfLoad?: (numPages: number) => void;
   /** Callback when PDF load fails */
@@ -148,6 +154,7 @@ interface ScrollModePageProps {
   defaultActivationAnimation: ActivationAnimationType;
   mergeHighlights: boolean;
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  cursors?: DoodlOptions["cursors"];
   onShapesChange: (shapes: DrawShape[]) => void;
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
   onDimensionsChange?: (dims: PageDimensions) => void;
@@ -168,6 +175,7 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
   defaultActivationAnimation,
   mergeHighlights,
   selectionAdjustingTools,
+  cursors,
   onShapesChange,
   onHistoryChange,
   onDimensionsChange,
@@ -189,6 +197,7 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
         defaultActivationAnimation={defaultActivationAnimation}
         mergeHighlights={mergeHighlights}
         selectionAdjustingTools={selectionAdjustingTools}
+        cursors={cursors}
         onShapesChange={onShapesChange}
         onHistoryChange={onHistoryChange}
         onDimensionsChange={onDimensionsChange}
@@ -242,6 +251,7 @@ export const PdfAnnotationViewer = React.forwardRef<
       defaultActivationAnimation = "ping",
       mergeHighlights = true,
       selectionAdjustingTools,
+      cursors,
       onPdfLoad,
       onPdfError,
       onDimensionsChange,
@@ -467,6 +477,7 @@ export const PdfAnnotationViewer = React.forwardRef<
                   defaultActivationAnimation={defaultActivationAnimation}
                   mergeHighlights={mergeHighlights}
                   selectionAdjustingTools={selectionAdjustingTools}
+                  cursors={cursors}
                   onShapesChange={(shapes) =>
                     handleShapesChangeForPage(pageNum, shapes)
                   }
@@ -500,6 +511,7 @@ export const PdfAnnotationViewer = React.forwardRef<
               defaultActivationAnimation={defaultActivationAnimation}
               mergeHighlights={mergeHighlights}
               selectionAdjustingTools={selectionAdjustingTools}
+              cursors={cursors}
               onShapesChange={handleShapesChange}
               onHistoryChange={onHistoryChange}
               onDimensionsChange={(dims) => {

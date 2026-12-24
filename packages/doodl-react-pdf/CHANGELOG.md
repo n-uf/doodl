@@ -1,5 +1,10 @@
 # @n-uf/doodl-react-pdf
 
+## Unreleased
+
+- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). Over the words of a page the text marker and its eraser show theirs: `styles/text-layer.css` now has the words take the cursor of their text layer.
+- New: `PdfAnnotationPage` and `PdfAnnotationViewer` take `cursors`, the core's option: your own CSS cursors by tool, or `false` for the browser's own.
+
 ## 26.12.1 — 2026-12-23
 
 - Fix: in `PdfAnnotationViewer` and `PdfAnnotationPage` the text marker and its eraser work on large type: a title, or ordinary text on a page zoomed in. In Chrome and Safari a drag across the first title line of a page often marked nothing and left the browser's own selection on it. The fix is in `@n-uf/doodl` 26.12.1 (see its changelog); nothing to change in your code.
