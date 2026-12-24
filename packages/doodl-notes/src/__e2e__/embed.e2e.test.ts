@@ -433,7 +433,7 @@ for (const dpr of [1, 2]) {
       const { page, errors } = await open("?nomount");
       await page.evaluate(() => {
         const script = document.createElement("script");
-        script.src = "/embed.js";
+        script.src = "/doodl-notes.js";
         script.dataset.key = "Ctrl+.";
         script.dataset.theme = "dark";
         document.body.append(script);
@@ -456,7 +456,7 @@ for (const dpr of [1, 2]) {
       const off = await open("?nomount");
       await off.page.evaluate(() => {
         const script = document.createElement("script");
-        script.src = "/embed.js";
+        script.src = "/doodl-notes.js";
         script.dataset.key = "off";
         document.body.append(script);
       });
@@ -502,12 +502,12 @@ for (const dpr of [1, 2]) {
     it("mounts one overlay however many times the script, or the script and the library, are included", async () => {
       const { page, errors } = await open("?nomount");
       const before = await page.evaluate(() => window.__keyListeners!());
-      await page.addScriptTag({ url: "/embed.js" });
+      await page.addScriptTag({ url: "/doodl-notes.js" });
       await page.evaluate(() => {
         (window as any).__first = (window as any).doodlNotes;
       });
-      await page.addScriptTag({ url: "/embed.js" });
-      await page.addScriptTag({ url: "/embed.js" });
+      await page.addScriptTag({ url: "/doodl-notes.js" });
+      await page.addScriptTag({ url: "/doodl-notes.js" });
       // The library from another bundle (its own copy of the module) does not mount a second one either.
       await page.addScriptTag({ url: "/overlay.js" });
       const result = await page.evaluate(() => {

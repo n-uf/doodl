@@ -139,10 +139,10 @@ describe("the demo page", () => {
     // "Use on another site" is in the dock (its name is its tooltip and accessible name).
     expect(await page.getByRole("button", { name: /Use on another site/ }).count()).toBe(1);
     // The overlay's script, the add-ons and the page's own files, all from the demo's folder; the code that connects
-    // to the relays (a chunk of live.js) is not even fetched until someone starts a session.
+    // to the relays (a chunk of doodl-notes-live.js) is not even fetched until someone starts a session.
     const base = new URL(demo.url);
     expect(urls.every((url) => url.startsWith(base.origin + "/demo/"))).toBe(true);
-    expect(urls.some((url) => /\/room-/.test(url))).toBe(false);
+    expect(urls.some((url) => /\/doodl-notes-room-/.test(url))).toBe(false);
     expect(foreign).toEqual([]);
     expect(errors).toEqual([]);
   });

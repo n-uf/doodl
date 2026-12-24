@@ -1,15 +1,15 @@
 /**
- * The entry of `anywhere.js`, an add-on for a script tag next to the one of `embed.js`:
+ * The entry of `doodl-notes-anywhere.js`, an add-on for a script tag next to the one of `doodl-notes.js`:
  *
- *   <script src="/embed.js"></script>
- *   <script src="/anywhere.js"></script>
+ *   <script src="/doodl-notes.js"></script>
+ *   <script src="/doodl-notes-anywhere.js"></script>
  *
  * It puts a button in the dock, "Use on another site", which says how to run the notes on a page that does not have
  * them: the person copies the script and runs it from the browser's developer tools, as a snippet. That needs no
  * extension and nothing on the other site, and it works on pages whose policy blocks scripts from outside (what is run
  * from the developer tools is not under it).
  *
- * The script is the `embed.js` this page runs, read from its own address: on another origin it has to allow that
+ * The script is the `doodl-notes.js` this page runs, read from its own address: on another origin it has to allow that
  * (CORS). `data-script` on this tag names another address.
  */
 
@@ -84,7 +84,7 @@ function setup(host: AddonHost, script: string | undefined): void {
     if (text !== undefined) return;
     void (async () => {
       try {
-        if (!script) throw new Error("embed.js was not found on this page");
+        if (!script) throw new Error("doodl-notes.js was not found on this page");
         const answer = await fetch(script);
         if (!answer.ok) throw new Error(`${answer.status}`);
         // (A sign-in page comes with 200 too.)
@@ -106,7 +106,7 @@ function setup(host: AddonHost, script: string | undefined): void {
 const anywhere = (script: string | undefined): NotesAddon => ({ name: "anywhere", setup: (host) => setup(host, script) });
 
 const own = document.currentScript as HTMLScriptElement | null;
-const embed = [...document.scripts].find(({ src }) => /\/embed(\.min)?\.js(\?|$)/.test(src));
+const notes = [...document.scripts].find(({ src }) => /\/doodl-notes(\.min)?\.js(\?|$)/.test(src));
 const overlay = window.doodlNotes;
-if (overlay) overlay.use(anywhere(own?.dataset.script ? new URL(own.dataset.script, document.baseURI).href : embed?.src));
-else console.warn("doodl-notes: embed.js has to be on the page, before anywhere.js.");
+if (overlay) overlay.use(anywhere(own?.dataset.script ? new URL(own.dataset.script, document.baseURI).href : notes?.src));
+else console.warn("doodl-notes: doodl-notes.js has to be on the page, before doodl-notes-anywhere.js.");

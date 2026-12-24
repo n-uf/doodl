@@ -6,7 +6,7 @@
   buttons are the circling targets, and a global "/" shortcut that the comment
   field must never trigger. Reflows at 640 px (3 columns to 1).
   Served by `pnpm --filter @n-uf/doodl-notes try`. The overlay is added by one
-  script tag at the end of the page: /embed.js, the same IIFE the package ships.
+  script tag at the end of the page: /doodl-notes.js, the same IIFE the package ships.
   Add ?nomount to load the page without that tag (the server leaves it out).
 -->
 <style>
@@ -74,7 +74,7 @@
    document.addEventListener(type, function (e) { if (e.key === "/") window.__slashCapture++; }, true);
  });
 </script>
-<script src="/embed.js" data-key="Alt+Shift+D"></script>
+<script src="/doodl-notes.js" data-key="Alt+Shift+D"></script>
 <script>
  // The tests read the handle as window.overlay.
  if (window.doodlNotes) window.overlay = window.doodlNotes;

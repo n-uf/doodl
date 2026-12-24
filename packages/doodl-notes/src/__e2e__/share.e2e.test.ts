@@ -603,7 +603,7 @@ describe("share links", () => {
   });
 
   describe("a hash-routed app", () => {
-    it("still routes right when embed.js comes first: the router sees #/pricing, and the notes show", async () => {
+    it("still routes right when doodl-notes.js comes first: the router sees #/pricing, and the notes show", async () => {
       const { link } = await makeLink();
       const payload = link.slice(link.indexOf("#doodl=") + 7);
       const { page, errors } = await open(`hash.html#/pricing#doodl=${payload}`);
