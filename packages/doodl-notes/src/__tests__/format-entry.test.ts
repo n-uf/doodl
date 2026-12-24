@@ -1,5 +1,5 @@
 /**
- * `@n-uf/doodl-notes/format`: parse, serialize, migrate, the agent brief and the
+ * `@n-uf/doodl-notes/format`: parse, serialize, the agent brief and the
  * types, with no DOM and no core runtime. This runs in plain Node (the default
  * `test` environment has no `document` or `window`), and also bundles the entry
  * and runs it in a separate Node process.
@@ -24,13 +24,11 @@ describe("the /format entry in plain Node", () => {
     expect(typeof HTMLElement).toBe("undefined");
   });
 
-  it("parses, migrates, serializes and builds the brief", () => {
+  it("parses, serializes and builds the brief", () => {
     const doc = format.parseNotes(notesText);
     expect(doc.format).toBe(format.NOTES_FORMAT);
-    expect(format.migrate({ a: 1 })).toEqual({ a: 1 });
     expect(format.parseNotes(format.serializeNotes(doc)).notes).toHaveLength(doc.notes.length);
     expect(format.buildAgentBrief(doc)).toBe(golden);
-    expect(format.cleanPageUrl("https://example.com/p?token=1#x")).toBe("https://example.com/p");
     expect(format.createNotesDocument({ url: "https://example.com/a?b=1" }).page.url).toBe("https://example.com/a");
   });
 
@@ -41,11 +39,9 @@ describe("the /format entry in plain Node", () => {
         "NOTES_VERSION",
         "NotesFormatError",
         "buildAgentBrief",
-        "cleanPageUrl",
         "createNotesDocument",
         "isKnownSelector",
         "knownSelectors",
-        "migrate",
         "parseNotes",
         "serializeNotes",
       ].sort(),

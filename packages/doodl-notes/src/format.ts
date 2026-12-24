@@ -1,6 +1,6 @@
 /**
- * `@n-uf/doodl-notes/format`: read, write and migrate the notes JSON, and
- * build the agent brief. No DOM, no storage and no overlay, and nothing of
+ * `@n-uf/doodl-notes/format`: read and write the notes JSON, and build the
+ * agent brief. No DOM, no storage and no overlay, and nothing of
  * the core at runtime (only its shape types), so a Node tool, a test helper or
  * a coding agent's own script can read notes without a browser.
  *
@@ -12,11 +12,9 @@ export {
   NOTES_FORMAT,
   NOTES_VERSION,
   NotesFormatError,
-  cleanPageUrl,
   createNotesDocument,
   isKnownSelector,
   knownSelectors,
-  migrate,
   parseNotes,
   serializeNotes,
 } from "./notes";

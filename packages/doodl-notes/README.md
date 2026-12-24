@@ -312,7 +312,7 @@ document.querySelector("#feedback")?.addEventListener("click", () => notes.toggl
 | `copyForAgent()`, `copyLink()` | Copy the text, or the share link. They resolve to `true` when it was copied. |
 | `getLink()` | Resolves to the share link, or to `undefined` with no notes or over the limit |
 | `downloadBrief()`, `downloadNotes()` | Download the text, or the notes file |
-| `importNotes(text)` | Adds the notes of a notes file. Returns `{ ok, added, message }`. |
+| `importNotes(text)` | Adds the notes of a notes file. Returns `{ ok, added, message }` (the type `ImportResult`). |
 | `save()` | Saves now. It happens by itself half a second after a change. |
 | `use(addon)` | Puts an add-on on. Returns a function that takes it off. |
 | `unmount()` | Takes everything off the page. The saved notes stay. |
@@ -403,8 +403,10 @@ page. A note inside a web component is tied to the component as a whole. The con
 to screen readers. The bar and the boxes can be moved with the arrow keys. Drawing a mark needs a pointer. With reduced
 motion set in the system, nothing slides or pulses.
 
-**Browsers.** Current desktop versions of Chrome, Edge, Firefox and Safari. Share links need Chrome 103, Firefox 113 or
-Safari 16.4, or later. The automated tests run in Chromium.
+**Browsers.** Every change is tested in Chromium, the engine of Chrome and Edge. In Firefox 146, and in WebKit 26.0, the
+engine of Safari, we checked these by script on a Mac, in December 2026: drawing with all four tools, writing a comment, the
+list, notes after a reload, and copying and opening a share link. Not checked there: downloads, moving and resizing, and
+Safari itself.
 
 **Size.** `doodl-notes.js` is about 100 kB (gzip), with the drawing engine in it. While no notes are being added it costs the
 page next to nothing: no work per frame, and one look at the address every half second.

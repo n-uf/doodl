@@ -57,12 +57,6 @@ export const COLLISION_ALLOWLIST = [
       "Two different types (core history driver, doodl-react document annotations). The design renames doodl-react's to DocumentAnnotationHistoryState; remove this entry then.",
   },
   {
-    name: "Point",
-    packages: ["@n-uf/doodl", "@n-uf/doodl-notes", "@n-uf/doodl-react"],
-    reason:
-      "The same two fields, x and y: doodl-notes keeps its own, so that its placement math needs nothing of the core. Remove this entry when doodl-notes stops exporting it.",
-  },
-  {
     name: "PageAnnotations",
     packages: ["@n-uf/doodl-go", "@n-uf/doodl-react", "@n-uf/doodl-react-pdf"],
     reason:
