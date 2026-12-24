@@ -55,7 +55,7 @@ export interface PeerOptions {
  * How many of the library's 30 public relays a session uses (everyone in it the same ones). They are other people's and
  * free, and come and go: of the five it takes by itself for this add-on, three were down on 2026-12-11, and a group of
  * eight took more than a minute to find each other over the two that were left. Each of them sees the person's IP address
- * and the site's origin, so no more than that does it (the README says so).
+ * and the site's origin, so no more than that does it (the README and docs/behaviour.md say so).
  */
 const PUBLIC_RELAYS = 12;
 
