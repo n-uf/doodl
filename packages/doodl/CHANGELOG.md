@@ -1,6 +1,6 @@
 # @n-uf/doodl
 
-## 27.1.0 (unreleased)
+## 27.1.0 — 2026-12-24
 
 Version 2: a new engine and a new API. Code written for 26.x has to be changed; saved drawings open.
 

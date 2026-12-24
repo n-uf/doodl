@@ -1,6 +1,6 @@
 # @n-uf/doodl-react
 
-## 27.1.0 (unreleased)
+## 27.1.0 — 2026-12-24
 
 For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to be changed; saved drawings open.
 

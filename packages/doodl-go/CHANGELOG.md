@@ -1,6 +1,6 @@
 # @n-uf/doodl-go
 
-## 27.1.0 (unreleased)
+## 27.1.0 — 2026-12-24
 
 For version 2 of `@n-uf/doodl` (see its changelog, and those of `@n-uf/doodl-react` and `@n-uf/doodl-react-pdf`).
 
