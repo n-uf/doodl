@@ -17,7 +17,7 @@
 #   - `e2e-1`, `e2e-2`: the two shards of the `e2e` job, which can run side by side (one half each of the doodl-notes
 #     suite; the first, the quicker one, also runs the doodl-notes-demo test).
 #   - `notes-site`: the built doodl-notes site in Chromium (apps/notes-site/e2e): the home and /install/ on a desktop, a
-#     narrow window and a phone. Not part of CI.
+#     narrow window and a phone. `notes-site-firefox`: the same in Firefox. Not part of CI.
 #   - `mutants`: find's host-test mutants (packages/doodl/scripts/find-accept-mutants.mjs). Not part of CI.
 #   - `notes-packed`: the tarballs of doodl-notes and doodl-notes-live, installed in empty projects and used from Node, Vite,
 #     React 18 and 19, Next and script tags (packages/doodl-notes-live/scripts/try-packed.mjs). It installs those projects from
@@ -76,6 +76,14 @@ checks:
     - install
     - site-build
     - { name: notes-site-browser, run: [pnpm, --filter, doodl-notes-site, "test:browser"], timeout: 12m, proving: true }
+
+  # The same checks in Firefox, a set of its own: unlike the others it downloads a browser, and needs the system
+  # libraries for it to be on the runner's image.
+  notes-site-firefox:
+    - install
+    - site-build
+    - { name: get-firefox, run: [pnpm, --filter, doodl-notes-site, exec, playwright, install, firefox], timeout: 3m, proving: false }
+    - { name: notes-site-firefox, run: [pnpm, --filter, doodl-notes-site, "test:browser:firefox"], timeout: 12m, proving: true }
 
   mutants:
     - install

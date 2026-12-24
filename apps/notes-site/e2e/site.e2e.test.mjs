@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
-import { chromium } from "playwright";
+import { chromium, firefox } from "playwright";
 import { serveDist } from "../scripts/serve-dist.mjs";
 
 const HAS_APART = (await readFile(new URL("../src/design/home/home.js", import.meta.url), "utf8")).includes("function apart(");
@@ -13,25 +13,41 @@ const NARROW = { viewport: { width: 768, height: 900 } };
 const TABLET = { viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const SHOW_TAKES = 90_000;
+// NOTES_BROWSER=firefox runs the same set in Firefox (the nuf set `notes-site-firefox`).
+const FIREFOX = process.env.NOTES_BROWSER === "firefox";
+// (Playwright's Firefox gives a page a touch screen but not its media queries, so the page takes it for a mouse.)
+const NO_TOUCH = FIREFOX && "needs a touch screen's media queries";
 
 let site, browser;
 before(async () => {
   site = await serveDist();
-  // DOODL_CHROMIUM: a Chromium of one's own, as the packages' browser checks take it.
-  browser = await chromium.launch({ executablePath: process.env.DOODL_CHROMIUM || undefined });
+  browser = FIREFOX
+    ? // (Firefox gives a test the clipboard by a preference, not by a permission.)
+      await firefox.launch({ firefoxUserPrefs: { "dom.events.testing.asyncClipboard": true } })
+    : // DOODL_CHROMIUM: a Chromium of one's own, as the packages' browser checks take it.
+      await chromium.launch({ executablePath: process.env.DOODL_CHROMIUM || undefined });
 });
 after(async () => {
   await browser?.close();
   await site?.close();
 });
 
-/** A page that keeps what went wrong on it, what it asked for, and how much it moved by itself while it loaded. */
+/** A page that keeps what went wrong on it, what it asked for, and what moved by itself. */
 async function open(path, how, extra = {}) {
-  const context = await browser.newContext({ ...how, ...extra, permissions: ["clipboard-read", "clipboard-write"], acceptDownloads: true });
+  const options = { ...how, ...extra, acceptDownloads: true };
+  if (FIREFOX) delete options.isMobile;
+  else options.permissions = ["clipboard-read", "clipboard-write"];
+  const context = await browser.newContext(options);
+  // Each layout shift nobody asked for, with what moved (Chromium tells; a part in a shadow tree has no name).
   await context.addInitScript(() => {
-    window.__shift = 0;
+    window.__shifts = [];
+    const name = (node) => (!node ? "(in a shadow tree)" : node.nodeType === 3 ? `text "${node.textContent.slice(0, 30)}"` : `${node.localName}${node.id ? `#${node.id}` : ""}.${node.getAttribute("class") ?? ""}`);
+    const box = (r) => [r.x, r.y, r.width, r.height].map(Math.round).join(" ");
+    if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift")) return;
     new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__shift += entry.value;
+      for (const entry of list.getEntries()) {
+        if (!entry.hadRecentInput) window.__shifts.push({ at: Math.round(entry.startTime), value: entry.value, moved: entry.sources.map((s) => `${name(s.node)} [${box(s.previousRect)}] to [${box(s.currentRect)}]`) });
+      }
     }).observe({ type: "layout-shift", buffered: true });
   });
   const page = await context.newPage();
@@ -57,6 +73,38 @@ const bar = (page) =>
     const box = dock.getBoundingClientRect();
     return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, window: document.documentElement.clientWidth };
   });
+/** The page has not moved by itself; if it has, what moved, the largest first. */
+async function still(page) {
+  const shifts = await page.evaluate(() => window.__shifts);
+  const total = shifts.reduce((sum, shift) => sum + shift.value, 0);
+  const worst = shifts.sort((a, b) => b.value - a.value).slice(0, 12);
+  assert.ok(total < 0.05, `the page moved by itself (${total.toFixed(4)}):\n${worst.map((s) => `  ${s.at} ms, ${s.value.toFixed(4)}: ${s.moved.join(" | ")}`).join("\n")}`);
+}
+
+/** A real mouse at the middle of a control: it has to be the control that is there, not something lying over it. */
+async function press(page, selector) {
+  const control = page.locator(selector);
+  const box = await control.boundingBox();
+  assert.ok(box, `${selector} is not on the screen`);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const over = await control.evaluate(
+    (element, at) => {
+      const hit = document.elementFromPoint(at.x, at.y);
+      return element.contains(hit) ? "" : `${hit?.localName}.${hit?.getAttribute("class")} ${hit?.textContent.trim().slice(0, 40)}`;
+    },
+    { x, y },
+  );
+  assert.equal(over, "", `${selector}: at its middle lies ${over}`);
+  await page.mouse.click(x, y);
+}
+
+/** To a scene by its dot, and until its words and its control stand. */
+async function scene(page, n, part) {
+  await press(page, `#tracker button >> nth=${n}`);
+  await page.waitForFunction((name) => document.querySelector(`[data-text="${name}"]`)?.hasAttribute("data-on"), part);
+  await page.waitForTimeout(1200);
+}
+
 const hintShows = (page) => page.evaluate(() => !!window.doodlNotes.host.shadowRoot.querySelector(".hint")?.getClientRects().length);
 
 /** Against the right edge: upright there, or lying in that corner. */
@@ -100,7 +148,7 @@ describe("the home", () => {
       assert.equal(box.height > box.width, how.viewport.width >= 1100, JSON.stringify(box));
       await page.waitForFunction(() => document.documentElement.dataset.played, undefined, { timeout: SHOW_TAKES });
       assert.equal(await page.evaluate(() => window.doodlNotes.getDocument().notes.length), 3);
-      assert.ok((await page.evaluate(() => window.__shift)) < 0.05, "the page moved by itself");
+      await still(page);
       assert.equal(await page.locator("[data-way]").evaluateAll((all) => all.filter((e) => e.matches("button")).length), 0);
       await copies(page, page.locator(".get-copy"), '<script src="/doodl-notes.js"></script>');
       await downloads(page, page.locator(".get-down"), "doodl-notes.js");
@@ -111,7 +159,7 @@ describe("the home", () => {
   }
 
   for (const [name, how] of [["768", TABLET], ["390", PHONE]]) {
-    test(`${name}, touch: no bar, the marks are drawn to the end, Copy and Download`, { timeout: SHOW_TAKES }, async () => {
+    test(`${name}, touch: no bar, the marks are drawn to the end, Copy and Download`, { timeout: SHOW_TAKES, skip: NO_TOUCH }, async () => {
       const { page, context, check } = await open("/", how);
       assert.equal(await page.locator("h1").count(), 1);
       await page.waitForFunction(() => document.querySelectorAll("#steps button[data-done]").length === 5, undefined, { timeout: 40_000 });
@@ -162,6 +210,93 @@ describe("the home", () => {
     const { page, context, check } = await open("/", DESK, { reducedMotion: "reduce" });
     await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
     await tracks(page);
+    await check();
+    await context.close();
+  });
+
+  // (In the design now copied in, a scene's words lie over its button: its next copy mends that, and `todo` goes.)
+  for (const [name, how] of [["1440", DESK], ["768", NARROW]]) {
+    test(`${name}: every control of every scene answers a real mouse at its middle`, { todo: "waits for the design whose words leave the buttons free", timeout: 90_000 }, async () => {
+      const { page, context, check } = await open("/", how, { reducedMotion: "reduce" });
+      await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
+      const attribute = (selector, key) => page.locator(selector).getAttribute(key);
+      const waitFor = (selector) => page.locator(selector).waitFor({ state: "attached", timeout: 5000 });
+      // Draw: the card and the steps.
+      await press(page, ".get-copy");
+      await waitFor(".get-copy[data-done]");
+      for (const step of ["draw", "live", "highlight", "notes", "text"]) {
+        await page.evaluate(() => (document.getElementById("told").textContent = ""));
+        await press(page, `#steps button[data-step="${step}"]`);
+        await page.waitForFunction(() => /^Playing/.test(document.getElementById("told").textContent), undefined, { timeout: 5000 });
+      }
+      // Layers: the three, and the handle that turns them.
+      await scene(page, 1, "apart");
+      for (const layer of ["page", "marks", "words"]) {
+        await press(page, `#layers button[data-layer="${layer}"]`);
+        await waitFor(`#layers button[data-layer="${layer}"][aria-pressed="true"]`);
+      }
+      const turned = await attribute("#pull", "aria-valuenow");
+      await press(page, "#pull");
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction((was) => document.getElementById("pull").getAttribute("aria-valuenow") !== was, turned);
+      // Copy for agent.
+      await scene(page, 2, "brief");
+      await press(page, "#take");
+      await waitFor("#take[data-done]");
+      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^# Review notes/);
+      // Find their place.
+      await scene(page, 3, "again");
+      const arranged = await attribute("#arrange", "aria-pressed");
+      await press(page, "#arrange");
+      await page.waitForFunction((was) => document.getElementById("arrange").getAttribute("aria-pressed") !== was, arranged);
+      // Share by a link.
+      await scene(page, 4, "link");
+      await press(page, "#share");
+      await waitFor("#share[data-done]");
+      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /#doodl=/);
+      // Live sharing.
+      await scene(page, 5, "live");
+      await press(page, "#who");
+      await waitFor("#who-text[data-open]");
+      await page.waitForTimeout(600);
+      await press(page, "#who-close");
+      await page.waitForFunction(() => document.getElementById("who").getAttribute("aria-expanded") === "false");
+      // Your turn: the card again.
+      await scene(page, 6, "end");
+      await page.waitForFunction(() => !document.querySelector(".get-copy[data-done]"), undefined, { timeout: 5000 });
+      await press(page, ".get-copy");
+      await waitFor(".get-copy[data-done]");
+      await scene(page, 0, "draw");
+      await check();
+      await context.close();
+    });
+  }
+
+  // The summary is a flex row: a question cut into pieces shows as gaps wider or narrower than a word space.
+  test("each question reads as one line of text, with normal gaps between its words", async () => {
+    const { page, context, check } = await open("/", DESK, { reducedMotion: "reduce" });
+    const gaps = await page.locator(".asked summary").evaluateAll((all) =>
+      all.map((summary) => {
+        const words = [];
+        const texts = document.createTreeWalker(summary, NodeFilter.SHOW_TEXT);
+        for (let node; (node = texts.nextNode()); ) {
+          for (const match of node.data.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + match[0].length);
+            const rects = range.getClientRects();
+            words.push({ word: match[0], left: rects[0].left, right: rects[rects.length - 1].right, top: rects[0].top });
+          }
+        }
+        const size = parseFloat(getComputedStyle(summary).fontSize);
+        return words.slice(1).flatMap((word, i) => {
+          const gap = (word.left - words[i].right) / size;
+          return Math.abs(word.top - words[i].top) < size / 2 && (gap < 0.1 || gap > 0.5) ? [`${words[i].word} ${word.word}: ${gap.toFixed(2)} em`] : [];
+        });
+      }),
+    );
+    assert.equal(gaps.length, 6);
+    assert.deepEqual(gaps.flat(), []);
     await check();
     await context.close();
   });
