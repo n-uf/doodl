@@ -259,7 +259,7 @@ function openDrawing(doodl: DoodlBase, { state, dropped }: ReadStateResult): voi
       `[Doodl] ${dropped} invalid shape${dropped === 1 ? "" : "s"} dropped while loading the state`
     );
   }
-  doodl["_load"](state.shapes);
+  doodl["loadShapes"](state.shapes);
 }
 
 function hasOwnPageId(shape: object): boolean {
@@ -467,9 +467,10 @@ export class DoodlBase {
    * Load a saved state's shapes: they replace the persisted shapes only, and the
    * temporary ones stay (a loaded shape wins over a temporary one with its id). One
    * host sync: no step, no bounds policy, the `pageId` a shape carries kept as given.
-   * Only `openDrawing` calls it: a host opens a drawing with `importJSONInto`.
+   * Only `openDrawing` calls it: a host opens a drawing with `importJSONInto`. It is called by a
+   * string, so its name has no underscore: a build that shortens the `_names` leaves strings alone.
    */
-  private _load(loaded: DrawShape[]): void {
+  private loadShapes(loaded: DrawShape[]): void {
     this._view.remeasureText();
     const ids = new Set(loaded.map((s) => s.id));
     const kept = this._page().filter((s) => !isPersisted(s.behavior) && !ids.has(s.id));
