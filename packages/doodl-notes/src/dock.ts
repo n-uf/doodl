@@ -38,8 +38,10 @@
  * - adding: the tools Select, Highlight, Box, Oval and Pen (icon buttons, one pressed), the six colour dots (one
  *   pressed, the colour of the tool chosen), undo and redo, and `[Done]`; the hint above says what to do.
  * - a side start (`position: "left"` or `"right"`, see `homeSpot`): the bar stands at that side edge from the first
- *   frame, in the middle of the window's height and in the middle still after the window or the bar changes size, until
- *   the person moves it; a window with no room for it to stand has it in that side's bottom corner;
+ *   frame, in the middle of the window's height for the length it has then, until the person moves it. From then on its
+ *   top stays where it is and it grows and shrinks at its lower end (moving up only while a longer bar does not fit
+ *   below), so no control above a change moves; it is centred again when the window's size changes and when it is sent
+ *   back. A window with no room for it to stand has it in that side's bottom corner;
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
  *   dividers), never by a button. On release it snaps to a corner: a bar within 48 px of that corner's default margin
  *   (16 px) on BOTH sides goes to the margin, and otherwise stays where it was dropped, remembered as the nearest corner
@@ -361,8 +363,16 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   let lastAdding = false;
   let lastTool: AddTool | undefined;
   let lastColor: string | undefined;
-  /** The bar is growing or shrinking into the other variant (its width is the animation's until it ends). */
-  let growing = false;
+  /** The bar is growing or shrinking (its size is the animation's until it ends). */
+  let running: Animation | undefined;
+  /** The first frame has been laid out (the bar's observer says so). */
+  let framed = false;
+  /**
+   * Where a side start's standing bar has its top (px). Until the first frame it is the middle for the length the bar
+   * has then, add-ons' buttons and all; from then on it stays, so that a bar that grows or shrinks does so at its lower
+   * end. It is forgotten, and the bar centred again, when the window's size changes or the person sends the bar back.
+   */
+  let hung: number | undefined;
 
   // ── Where the bar is ──
   const { stack, home } = place;
@@ -388,7 +398,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     const { width, height } = viewportSize(doc);
     if (width < UP_MIN_WIDTH) return false;
     // (A bar that is growing has the animation's height, and one that is hidden has none: both keep the last answer.)
-    if (growing || !bar.offsetWidth) return upright;
+    if (running || !bar.offsetWidth) return upright;
     const lying = !bar.classList.contains("up");
     if (lying) bar.classList.add("up");
     const need = bar.offsetHeight;
@@ -426,15 +436,24 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     const placed = isHome(spot) ? spot : kept(spot);
     const shown = folded() ? { ...placed, dx: 0 } : placed;
     const { width, height } = viewportSize(doc);
-    // A side start: the standing bar, and its strip, are in the middle of the height, as the window is now.
-    const dy = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH)) ? (height - size.height) / 2 : shown.dy;
+    // A side start: the strip is in the middle of the height; the standing bar is placed by its top (`hung`), and moves
+    // up by what is missing while a longer bar does not fit below it.
+    const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH));
+    let y = (height - size.height) >> 1;
+    // (Only a side start's bar reads it: one the person placed keeps its own offsets, below.)
+    if (upright) {
+      if (framed && !running) hung ??= y;
+      y = Math.min(hung ?? y, height - SCREEN_MARGIN - size.height);
+    }
+    const dy = mid ? height - y - size.height : shown.dy;
     const { top, left } = sides(shown);
     const px = (n: number): string => `${n}px`;
     // (Clear of a phone's notch and home indicator, on a page that fills the screen: the insets are 0 elsewhere.)
     const rise = `max(${px(dy)}, env(safe-area-inset-${top ? "top" : "bottom"}, 0px) + 8px)`;
     /** This far from the two edges of the corner, and free of the other two. */
     const from = (dy: string, dx: number) => ({ top: top ? dy : "auto", bottom: top ? "auto" : dy, left: left ? px(dx) : "auto", right: left ? "auto" : px(dx) });
-    Object.assign(bar.style, from(rise, shown.dx));
+    // (A side start's bar by its top, so that not a fraction of a pixel moves at that end; its panels as for the corner.)
+    Object.assign(bar.style, from(rise, shown.dx), mid && { top: px(y), bottom: "auto" });
     Object.assign(stack.style, { flexDirection: top ? "column" : "column-reverse", alignItems: left ? "flex-start" : "flex-end" });
     // (The side a standing bar is on: its arrow points to the middle of the page, where the menu opens.)
     bar.dataset.side = left ? "left" : "right";
@@ -482,14 +501,21 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   for (const part of [idle, addons]) part.addEventListener("focusin", ({ target }) => (focused = target as HTMLElement));
   bar.addEventListener("focusout", () => focused?.offsetWidth && (focused = undefined));
   // A resize can leave the screen (a bar that was put near an edge), wrap the bar into two rows (a narrow window: it gets
-  // taller, and the panels beside it must follow) and take or give the room a standing bar needs.
-  win.addEventListener("resize", reclamp, { passive: true });
+  // taller, and the panels beside it must follow) and take or give the room a standing bar needs. A side start's bar is
+  // centred again.
+  const recentre = (): void => {
+    hung = undefined;
+    reclamp();
+  };
+  win.addEventListener("resize", recentre, { passive: true });
   // The bar's own size (it has none until it is on the page: a standing bar is measured then; fonts and a wrapped row
-  // change it too): what sits by it is put again. (Not while it grows: its size is then the animation's.)
+  // change it too): what sits by it is put again. (Not while it grows: its size is then the animation's.) The first call
+  // comes with the first frame.
   const Observer = (win as Window & typeof globalThis).ResizeObserver;
   const sized = Observer
     ? new Observer(() => {
-        if (!growing) reclamp();
+        framed = true;
+        if (!running) reclamp();
       })
     : undefined;
   sized?.observe(bar);
@@ -502,7 +528,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   };
   const settle = (from: DOMRect, next: DockSpot | undefined): void => {
     spot = next ?? home;
-    reclamp();
+    recentre();
     place.onPlace(next && !isHome(next) ? next : undefined);
     glide(from);
   };
@@ -595,6 +621,38 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   grip.addEventListener("dblclick", reset);
   reclamp();
 
+  /** The bar as it is on screen now, as a keyframe: what a change of its length grows or shrinks it from. (`up` is no CSS property.) */
+  const shape = () => ({ width: `${bar.offsetWidth}px`, height: `${bar.offsetHeight}px`, top: `${bar.offsetTop}px`, up: +upright });
+  // The bar's size is read once it has grown (while it grows, it is the animation's), and only then a bar that was put
+  // near an edge is brought back on screen.
+  const grown = (): void => {
+    running = undefined;
+    bar.style.overflow = bar.style.flexWrap = "";
+    reclamp();
+  };
+  /**
+   * The bar's content changed: with `animate` it grows or shrinks from what it was `before` (to the left when the dock
+   * sits at the right edge; down or up when it stands), unless the person asks for less motion. A change that comes while
+   * it grows goes on from where it is. (A bar that changes form grows nowhere, it is simply drawn in its new form.)
+   */
+  const morph = (before: ReturnType<typeof shape>, animate: boolean): void => {
+    animate ||= !!running;
+    running?.cancel();
+    // (The panels beside the bar are put by the size it will have, not by the one it passes through.)
+    grown();
+    const after = shape();
+    const changed = before.width !== after.width || (upright && before.height !== after.height);
+    // (A hidden bar measures nothing before and after alike, so it is not animated.)
+    // (Every browser this is built for has `animate`.)
+    if (animate && changed && before.up === after.up && !reduced()) {
+      // (And the add-ons' buttons go to a second row, if they do, only at that size.)
+      bar.style.overflow = "hidden";
+      bar.style.flexWrap = "nowrap";
+      running = bar.animate([before, after], { duration: 200, easing: "ease-out" });
+      running.onfinish = grown;
+    }
+  };
+
   return {
     bar,
     grip,
@@ -618,7 +676,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       reclamp();
     },
     update(view) {
-      const before = { width: bar.offsetWidth, height: bar.offsetHeight, up: upright, bottom: bar.style.bottom };
+      const before = shape();
       writing = view.busy;
       idle.hidden = addons.hidden = view.adding;
       adding.hidden = !view.adding;
@@ -665,40 +723,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       paintHistory();
       tipKind = view.adding && !view.busy ? (view.tool === "highlight" ? "highlight" : view.tool === "select" ? "select" : "draw") : undefined;
       showTip();
-      // The bar grows in place (to the left when the dock sits at the right edge; down or up when it stands), unless the
-      // person asks for less motion. (The other variant may fit the window differently: a bar that changes form grows
-      // nowhere, it is simply drawn in its new form.)
-      orient();
-      const after = { width: bar.offsetWidth, height: bar.offsetHeight };
-      const changed = before.width !== after.width || (upright && before.height !== after.height);
-      if (turned && changed && before.width && after.width && before.up === upright && !reduced() && bar.animate) {
-        // The panels beside the bar are put by the size it will have, not by the one it passes through.
-        reclamp();
-        // (And the add-ons' buttons go to a second row, if they do, only at that size.)
-        bar.style.overflow = "hidden";
-        bar.style.flexWrap = "nowrap";
-        growing = true;
-        // (A standing bar's lower end moves with it when it stays in the middle: from where it was to where it will be.)
-        const frames = [before, { ...after, bottom: bar.style.bottom }].map(
-          ({ width, height, bottom }): Keyframe => ({ width: `${width}px`, ...(upright && { height: `${height}px`, bottom }) }),
-        );
-        const animation = bar.animate(frames, { duration: 200, easing: "ease-out" });
-        // The bar's size is read once it has grown (while it grows, its width is the animation's), and only then a bar
-        // that was put near an edge is brought back on screen.
-        const grown = (): void => {
-          bar.style.overflow = "";
-          bar.style.flexWrap = "";
-          growing = false;
-          reclamp();
-        };
-        animation.onfinish = grown;
-        animation.oncancel = grown;
-      }
+      morph(before, turned);
       lastAdding = view.adding;
-      // The bar changed size, so a bar that was put near an edge may stick out now.
-      if (!growing) reclamp();
     },
     setButtons(shown) {
+      const before = shape();
       // (A button already there stays, so a press or the focus on it is not lost when what it says changes.)
       const made = [...addons.children].filter((child) => child !== copy) as HTMLButtonElement[];
       const next = shown.map(({ name, label, run, icon: drawn, text, discs = [], on = false }) => {
@@ -740,7 +769,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         if (each.nextSibling !== following) following.before(each);
         following = each;
       }
-      if (!growing) reclamp();
+      // (A standing bar grows into a button that comes late; one that is there by the first frame is simply there.)
+      morph(before, framed && upright);
     },
     setKeys(on, toggle) {
       // The keys are named in the tooltips, and only there (nothing is written under the icons, so the bar is one
@@ -786,7 +816,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       win.clearTimeout(copiedTimer);
       win.clearTimeout(messageTimer);
       drag.destroy();
-      win.removeEventListener("resize", reclamp);
+      win.removeEventListener("resize", recentre);
       sized?.disconnect();
       bar.remove();
       tip.remove();
