@@ -52,7 +52,8 @@ export function Contract() {
 - `PdfAnnotationPage` is one page, for a list or a viewer of your own. Give every page the same `doc`.
 - The text tools are `text-highlight`, `text-underline`, `text-strikeout`, `text-squiggly` and `text-erase`. With
   `selectionMode="host"` a selection waits for `onPendingSelection` to commit or cancel it, and with
-  `interceptErase` erasing does too.
+  `interceptErase` erasing does too. With `textTouch` a finger marks and erases text, and two fingers scroll and zoom;
+  without it a finger scrolls.
 - Highlights are crisp boxes. A `renderConfig` of `{ markupRenderer: organicMarker() }`, made once outside the
   component, paints them with a wavy marker.
 
@@ -61,7 +62,7 @@ export function Contract() {
 `usePdfFind({ doc, pages, getTextLayer, getScale })` searches the text layers of the pages you name and shows the
 matches on the pages of `doc`, on top of the annotations and never among them. `accept(text, start, end)` drops a
 candidate before anything of it is measured. `<FindBar find={find} />` is a bar for it. Scroll to `find.activeMatch`
-when `find.locateToken` changes.
+when `find.locateToken` changes; the match flashes by itself.
 
 ## Adjusting a mark you just drew
 

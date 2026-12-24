@@ -92,6 +92,19 @@ describe("PdfAnnotationViewer", () => {
     expect(docRef.current!.getPageSnapshot("1")).toHaveLength(0);
   });
 
+  it("gives a finger the text of every page only with textTouch", async () => {
+    // (a page's text layer is taken a frame after the page is there)
+    const frame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const actions = () => [...document.querySelectorAll<HTMLElement>(".react-pdf__Page__textContent")].map(({ style }) => style.getPropertyValue("touch-action"));
+    show({ viewMode: "scroll", tool: "text-highlight" });
+    await frame();
+    expect(actions()).toEqual(["", "", ""]);
+    show({ viewMode: "scroll", tool: "text-highlight", textTouch: true });
+    expect(actions()).toEqual(["pinch-zoom", "pinch-zoom", "pinch-zoom"]);
+    show({ viewMode: "scroll", tool: "rect", textTouch: true });
+    expect(actions()).toEqual(["", "", ""]);
+  });
+
   it("shows the annotations of a host that keeps them", () => {
     const docRef = createRef<Doc>();
     show({ docRef, viewMode: "scroll", annotations: new Map([[3, [rect("a")]]]) });

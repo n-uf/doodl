@@ -11,6 +11,8 @@ For version 2 of `@n-uf/doodl` and `@n-uf/doodl-react` (see their changelogs). C
 - Change: `PageAnnotations` is `PdfPageShapes`, a readonly map of `PageSnapshot`s. `SerializedPageAnnotations` is `SerializedDocument` of `@n-uf/doodl/state`.
 - Change: `docRef` and `viewRef` replace `controllerRef`. `enablePing` and `defaultActivationAnimation` are gone: `doc.locate(id, { ping: true })`.
 - Change: `usePdfFind` with a `doc` shows its matches by itself, on top of the shapes and apart from them, so they are in no `onShapesChange` and no file. `getShapesForPage` stays for a host without one. `accept` is `FindTextOptions["accept"]` of `@n-uf/doodl/text-layer`.
+- Change: `usePdfFind` with a `doc` flashes the match that becomes active. You need no `ping` of your own; scroll to the match as before.
+- Change: with a text tool a finger scrolls the page. With `textTouch` on the page or the viewer it marks and erases text, and two fingers scroll and zoom. A mouse and a pen always mark.
 - Change: in `PdfAnnotationViewer` the arrow keys move the selected shape, and turn the page when none is selected.
 - Change: `ANNOTATION_TYPE_LABELS`, its icons and its order are by `getAnnotationType(shape)`, which tells the four kinds of text markup and an arrow apart.
 - Change: highlights are painted as crisp boxes. For the wavy marker pass a `renderConfig` of `{ markupRenderer: organicMarker() }`, made once outside the component.

@@ -50,7 +50,7 @@ export interface FindMatchRef {
    * match (`matchIndexOnPage` can shift when matches appear before it).
    */
   startIndex: number;
-  /** Shape id of the match's primary (first-bound) highlight rect — ping target */
+  /** Shape id of the match's primary (first-bound) highlight rect in `getShapesForPage` */
   shapeId: string;
   /** Matched text */
   text: string;
@@ -75,8 +75,10 @@ export interface UsePdfFindOptions {
   getScale: (page: number) => number;
   /**
    * The document of the pages. The matches are shown on its pages, on top of
-   * the shapes, in every view of them, for as long as they are found. Without
-   * it nothing is shown: merge `getShapesForPage` into the shapes of a page.
+   * the shapes, in every view of them, for as long as they are found, and the
+   * one that becomes active flashes (if the document has `effectsPlugin`).
+   * Without it nothing is shown: merge `getShapesForPage` into the shapes of a
+   * page.
    */
   doc?: DoodlDocument<AnnotationShape>;
   /** Case-sensitive search (default: false) */
@@ -132,7 +134,8 @@ export interface UsePdfFindReturn {
    * Bumped whenever the active match changes (new search landing, next, prev,
    * or a re-search that had to move the active match). A re-search that keeps
    * the same active match (pages changed, a layer rendered) does not bump it.
-   * Watch this (plus `activeMatch`) to scroll-into-view + ping.
+   * Watch this (plus `activeMatch`) to scroll the match into view. With a
+   * `doc` it flashes by itself.
    */
   locateToken: number;
   /** Move to the next match (wraps around) */
@@ -801,6 +804,17 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, pageMatches, activeMatch, shownKey]);
   useEffect(() => () => doc?.ephemeral.clear(FIND_ACTOR), [doc]);
+
+  // A flash on the match that was gone to. The document keeps it with its start time, so a page that a virtualized
+  // viewer mounts only now joins it. (Once for each jump, not for a re-search that keeps the match.)
+  const flashedRef = useRef(0);
+  useEffect(() => {
+    if (locateToken === flashedRef.current) return;
+    flashedRef.current = locateToken;
+    const bounds =
+      activeMatch && pageMatches.find(({ page }) => page === activeMatch.page)?.matches[activeMatch.matchIndexOnPage]?.bounds[0];
+    if (bounds) doc?.effects?.pingBounds(bounds, pdfPageId(activeMatch.page), { type: "locateFlash" });
+  }, [doc, locateToken, activeMatch, pageMatches]);
 
   return {
     query,

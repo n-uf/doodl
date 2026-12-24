@@ -618,6 +618,41 @@ describe("usePdfFind", () => {
     expect(doc.getEphemeralSnapshot()).toEqual([]);
   });
 
+  it("flashes the match that is gone to, once for each jump, in the document and in no entry", async () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1" }, { id: "2" }] });
+    const pingBounds = vi.spyOn(doc.effects!, "pingBounds");
+    const layers: Layers = { 1: makeTextLayer("foo"), 2: makeTextLayer("bar", "a foo") };
+    const { hook, options } = setup(layers, { doc });
+    act(() => hook.current.setQuery("foo"));
+    expect(pingBounds).not.toHaveBeenCalled();
+    await elapse(DEBOUNCE);
+    const flash = { type: "locateFlash" };
+    expect(pingBounds.mock.calls).toEqual([[{ x: 0, y: 0, width: 30, height: 20 }, "1", flash]]);
+
+    act(() => hook.current.next());
+    expect(pingBounds.mock.calls.slice(1)).toEqual([[{ x: 20, y: 20, width: 30, height: 20 }, "2", flash]]);
+    // (the document has it until it is over, for a view of the page that comes only now)
+    expect(doc.effects!.getActive("2")).toMatchObject([{ kind: "bounds", bounds: { x: 20, y: 20 } }]);
+
+    // a search again that keeps the match is no jump
+    hook.rerender(options([2]));
+    act(() => hook.current.refresh());
+    await elapse(DEBOUNCE);
+    expect(hook.current.activeMatch?.page).toBe(2);
+    expect(pingBounds).toHaveBeenCalledTimes(2);
+
+    act(() => hook.current.clear());
+    expect(pingBounds).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds in a document without effects", async () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1" }], effects: false });
+    const { hook } = setup({ 1: makeTextLayer("foo") }, { doc });
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches).toHaveLength(1);
+  });
+
   it("clear() drops results and cancels a pending search", async () => {
     const layers: Layers = { 1: makeTextLayer("foo") };
     const { hook } = setup(layers);

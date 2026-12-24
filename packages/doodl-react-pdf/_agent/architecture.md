@@ -34,6 +34,7 @@ flowchart TD
 - **An undo for each page.** `usePdfAnnotations` and the viewer's own document use `history: { mode: "per-page" }`, and in
   single mode the page that is shown is the active one.
 - **Search hits are not annotations.** With a `doc` they are ephemeral entries of the actor `pdf-find`: in no
-  transaction, no undo and no file. `getShapesForPage` is for a host that shows them itself.
+  transaction, no undo and no file. `getShapesForPage` is for a host that shows them itself. The active one flashes by
+  `doc.effects.pingBounds`, which the document keeps with its start time, so a page that is mounted by the jump shows it.
 - **`accept` is asked first.** `usePdfFind` hands it to the core, which asks it before it joins or measures a match.
 - **The text-layer stylesheet** is scoped to `[data-doodl-page]`, the wrapper `PdfAnnotationPage` renders.
