@@ -1,7 +1,7 @@
-# @n-uf/doodl-notes-live
+# How doodl-notes-live behaves, in detail
 
-An add-on for `@n-uf/doodl-notes`: several people work on the notes of one page at the same time, browser to browser.
-Not published yet.
+For people who work on `@n-uf/doodl-notes-live`, or who need to know exactly what it does in a corner case. The
+[README](../README.md) is the guide for using it. (This file is not in the npm package.)
 
 ```html
 <script src="/doodl-notes.js"></script>

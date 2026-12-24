@@ -14,7 +14,7 @@
  *   `top-left`, or `left` or `right`, where it stands at that side edge. The person can drag it; where they drop it is
  *   remembered per site and wins.
  *
- * Put the tag before the page's router script (see the README).
+ * Put the tag before the page's router script (see "Known limits" in docs/behaviour.md).
  */
 
 import { mount } from "./overlay";
