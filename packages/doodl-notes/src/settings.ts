@@ -35,7 +35,7 @@ export const asCorner = (value: unknown): Corner | undefined => CORNERS.find((co
 export function homeSpot(position: unknown): DockSpot {
   const side = position === "left" || position === "right";
   const corner = asCorner(side ? `bottom-${position}` : position) ?? "bottom-right";
-  return { corner, dx: 16, dy: 16, ...(side ? { up: true as const, mid: true as const } : {}) };
+  return { corner, dx: 16, dy: 16, ...(side && { up: true as const, mid: true as const }) };
 }
 
 export interface Settings {

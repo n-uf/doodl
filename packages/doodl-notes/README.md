@@ -323,12 +323,17 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   standing: the window less the margins): in a low window (320 px and up) the menu scrolls, its first row stays
   reachable, and a row focused with the arrow keys, Home or End scrolls into view.
 - **A side start.** With `data-position` (or `position`) `left` or `right` the dock stands at that edge from the first
-  frame, 16 px from it, in the middle of the window's height, and every rule of a standing bar above applies. It stays in
-  the middle when the window's height changes, when the adding bar takes the idle one's place and when an add-on puts a
-  button in it, and so does its minimized strip. In a window with no room for it to stand (under 460 px wide, or lower
-  than the bar) it lies flat in the bottom corner of that side, and it stands again when there is room. Nothing of this
-  is stored. Once the person moves the dock, their place wins; double-clicking the grip, or Home or Enter on it, brings it
-  back to the middle of the side.
+  frame, 16 px from it, in the middle of the window's height, and every rule of a standing bar above applies, with one
+  difference: **its top stays where it is.** It is centred by the length it has at its first frame, and from then on it
+  grows and shrinks at its lower end only (the adding bar, Done, an add-on's button that comes later, a live session's
+  initials), so the grip and the buttons above a change do not move. When the longer bar does not fit below, it moves up
+  by what is missing, and comes back afterwards. It is centred again only when the window's size changes and when it is
+  sent back to its start. Its minimized strip is in the middle of the height. In a window with no room for it to stand
+  (under 460 px wide, or lower than the bar) it lies flat in the bottom corner of that side, and it stands again when
+  there is room. Nothing of this is stored. Once the person moves the dock, their place wins; double-clicking the grip,
+  or Home or Enter on it, brings it back to the middle of the side.
+  In any standing bar Done and an add-on's button are as wide as an icon, so nothing moves sideways; an add-on's text
+  that is longer is cut off there (its tooltip has the whole name).
 - **The comment box, an open note's card, the list and the import panel** move by their header (the card and the
   comment box by their frame too). Nothing of it is stored: a box that opens beside its mark or pin keeps the move
   for as long as it is open, and the list and the import panel are placed again from the dock when they open.

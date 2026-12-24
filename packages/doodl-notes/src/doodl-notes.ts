@@ -34,10 +34,9 @@ function start(): void {
   const data = script instanceof HTMLElement ? script.dataset : {};
   const key = data.key?.trim();
   const theme = data.theme?.trim().toLowerCase();
-  // (`mount` takes a value it does not know as the default.)
-  const position = data.position?.trim().toLowerCase() as MountOptions["position"];
   window.doodlNotes = mount({
-    ...(position ? { position } : {}),
+    // (`mount` takes a value it does not know, and none, as the default.)
+    position: data.position?.trim().toLowerCase() as NonNullable<MountOptions["position"]>,
     ...(key ? { toggleKey: /^(none|off|false)$/i.test(key) ? (false as const) : key } : {}),
     ...(/^(none|off|false)$/i.test(data.keys?.trim() ?? "") ? { keys: false } : {}),
     ...(theme === "light" || theme === "dark" || theme === "auto" ? { theme } : {}),
