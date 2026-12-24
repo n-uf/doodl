@@ -614,7 +614,7 @@ describe("share links", () => {
       expect(errors).toEqual([]);
     });
 
-    it("mis-routes when the router script comes first: the limit the README names", async () => {
+    it("mis-routes when the router script comes first: the limit docs/behaviour.md names", async () => {
       const { link } = await makeLink();
       const payload = link.slice(link.indexOf("#doodl=") + 7);
       const { page } = await open(`hash.html?routerfirst#/pricing#doodl=${payload}`);

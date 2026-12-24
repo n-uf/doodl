@@ -1,125 +1,248 @@
-# @n-uf/doodl-notes-live
+# doodl-notes-live
 
-An add-on for `@n-uf/doodl-notes`: several people work on the notes of one page at the same time, browser to browser.
-Not published yet.
+Several people work on the notes of one web page at the same time.
+
+An add-on for [@n-uf/doodl-notes](https://www.npmjs.com/package/@n-uf/doodl-notes), the website annotation tool you embed
+with one script tag. Real-time collaboration. No backend.
+
+![The same page in two browser windows, Mira's and Mesa's, during a Live session: both show the same two notes, a red ring around a balloon and a green line under a word, and each shows the other person's named pointer.](https://doodl-notes.n-uf.com/img/readme-live.png)
+
+You press Live and send a link. Whoever opens it and joins sees your notes and your pointer, and you see theirs. The
+browsers connect to each other directly. There is no server for you to run and no account to make.
+
+[Website](https://doodl-notes.n-uf.com/#live-sharing) · [Try the demo](https://doodl-notes.n-uf.com/) ·
+[Changelog](https://github.com/n-uf/doodl/blob/main/packages/doodl-notes-live/CHANGELOG.md)
+
+> [!CAUTION]
+> ## Not yet stable
+>
+> **@n-uf/doodl-notes-live is young and still changing. Its API is not final.**
+>
+> Version numbers are dates (YY.M.R), not semantic versions, so any release may break things. Pin an exact version, the
+> same one for this package and `@n-uf/doodl-notes`, and read the
+> [CHANGELOG](https://github.com/n-uf/doodl/blob/main/packages/doodl-notes-live/CHANGELOG.md) before you upgrade.
+
+## Quick start
+
+The page has to be on `https://`, or on `localhost`. Browsers allow what Live needs only there.
+
+### With script tags
+
+Put these in the `<head>` of your page, in this order:
+
+```html
+<script src="https://unpkg.com/@n-uf/doodl-notes/dist/doodl-notes.js"></script>
+<script type="module" src="https://unpkg.com/@n-uf/doodl-notes-live/dist/doodl-notes-live.js"></script>
+```
+
+Reload the page. The notes bar has a **Live** button now.
+
+Use the whole address of the file, as here, also with another CDN. Live loads a second file from beside it. On jsDelivr the
+short address, `https://cdn.jsdelivr.net/npm/@n-uf/doodl-notes-live`, does not lead to this script, and no button appears.
+
+These addresses always give the newest release. To stay on one, put the same version after both names, as in
+`@n-uf/doodl-notes@YY.M.R/dist/doodl-notes.js`.
+
+You can also serve the files yourself. Live is two files that have to stay side by side: `doodl-notes-live.js`, and
+`doodl-notes-room-….js`, which is loaded when a session starts.
+
+```sh
+npm install @n-uf/doodl-notes @n-uf/doodl-notes-live
+cp node_modules/@n-uf/doodl-notes/dist/doodl-notes.js public/
+cp node_modules/@n-uf/doodl-notes-live/dist/doodl-notes-*.js public/
+```
 
 ```html
 <script src="/doodl-notes.js"></script>
 <script type="module" src="/doodl-notes-live.js"></script>
 ```
 
-```ts
-import { live } from "@n-uf/doodl-notes-live";
-overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[live()]} />
+### With a bundler
+
+```sh
+npm install @n-uf/doodl-notes @n-uf/doodl-notes-live
 ```
 
-1. **Live** in the dock (in its ▾ menu when the window is up to 500 px wide), with notes on the page or none yet, asks for a name ("Host" is suggested). **Start and copy link** shares the notes of the page.
-2. Whoever opens the link sees who invites them and what happens, gives a name, and presses **Join** or **Not now**.
-   Nothing connects before Join.
-3. What one person adds, types, moves or deletes shows on the others' pages, and so do their pointer, their clicks and
-   whether they have the page in front of them. Someone who gives no name is "Guest 1", "Guest 2" and so on.
-4. The dock shows who is there: everyone who gets the notes, also a browser that does not say whose it is ("Someone"). A click on it opens the list: change your name, go to where someone points, copy the link
-   again, or **Leave**. The notes stay on the page.
+```ts
+import { mount } from "@n-uf/doodl-notes";
+import { live } from "@n-uf/doodl-notes-live";
 
-**Removing someone.** Whoever started the session sees **Remove** next to each of the others. The rest move to a new
-session with a new link, which takes a second or two, and the one who was removed is not told that link. Send the new one
-to people who had not come yet, or who were just reloading the page: whoever opens the old link is told that there is a
-new one. They are told by the host's page, so after the host reloads or closes it the old link leads to an empty session
-instead, where people who still use it can meet each other: someone who comes back there by the old link, with notes they
-changed meanwhile, gives those to whoever is there, also to the one who was removed. What that one has already seen stays
-with them, and their notes stay in the session.
+mount({ addons: [live()] });
+```
 
-It is a connection that is removed, whatever name it gives, and nobody who joins after the press comes along. Remove two
-people one after the other and the second says "Removing" until everyone has arrived from the first move, at most half a
-minute. Nobody else can do it in the host's name: the host's browser signs it, and the
-others check that against the link.
+### With React
 
-A host who presses **Leave** gives this up for good: opening the link again makes them one of the others. Closing the tab
-does not.
+```tsx
+import { DoodlNotes } from "@n-uf/doodl-notes/react";
+import { live } from "@n-uf/doodl-notes-live";
 
-**What stays in the browser.** The tab remembers the session with the link's key, so that a reload goes back in. The site's
-storage remembers who the person was and which notes they shared, without the link's key, so nobody gets in with it; the
-link brings the key back. The host's own key is there too. **Leave** deletes both keys. A week after the last change all of
-it is deleted, the next time the add-on looks for a session.
+const addons = process.env.NODE_ENV === "production" ? [] : [live()];
 
-**When someone goes.** A reload goes back in by itself, and the others see "Reconnecting" meanwhile, for up to 8 seconds.
-A press on a download or a mail link shows the same for about a second: the browser says that the page may go, so the
-connection closes, and it is made again when the page stays. What someone types in the last third of a second before they
-close the page stays with them, and reaches the others when they are back. After 8 seconds the others are told that the
-connection to them is lost (only Leave says "left"), and that they are back if they come again.
-The session does not need its host. Everyone has all the notes, so when the host closes the tab the rest
-go on, and the link still lets people in for as long as anyone is there. Someone who opens the link again on the same
-browser is the same person, with what they shared.
+export function Notes() {
+  return <DoodlNotes addons={addons} />;
+}
+```
 
-## What to know before using it
+`<DoodlNotes />` is for development: a production build leaves the notes out. The condition leaves Live out of it too.
 
-- **The link is the key.** Anyone who has it can see and change the notes, and delete all of them; the others have no undo
-  for that. There are no accounts and no read-only guests, and a name is only what someone typed. "Host" next to a name is
-  more than that: the host's browser proves it. The link carries the name of who copied it.
-- **An add-on is trusted code,** like any script on your site: it can read the page and the notes. Only what the other
-  people's browsers send is not trusted, and is checked.
-- **Pointers say where, not what.** A place goes as numbers that count elements from the top of the page, with no text and
-  no id from it. They still show how the page is built, and a click on an on-screen keypad shows which key. On a page that
-  is not the same for everyone (a banner only one of them has), a pointer can be off. Notes find their place another way.
-- **Notes carry some of the page.** A note holds the words it is on and some text near it, which can be private on a page
-  behind a sign-in. Everyone in the session gets that.
-- **The people in a session see each other's IP addresses.** That is how a direct connection works.
-- **No server holds the notes, but public servers are asked to connect you.** Twelve public Nostr relays introduce the
-  browsers to each other; the introduction is encrypted with the key in the link. Each relay sees the IP address of
-  everyone who joins and the origin of the site (`https://intranet.example`, not the page), which matters for an internal
-  site. Name your own with `relays`. Public STUN servers (Google's and Cloudflare's, by default) tell a browser its own
-  address, and so see it; `relays` does not change those. Every browser connects to every other one directly: notes do not
-  pass through a third person's browser.
-- **Somebody has to be there.** Two people who are never on the page at the same time never get each other's changes.
-- **Some networks block direct connections** (strict firewalls, some VPNs; the library's documentation says 10 to 15 %).
-  Two people whose browsers cannot connect don't see each other, and changes made while both are there don't reach each
-  other, also when someone else in the session is connected to both: nothing passes on through a third browser. (What was
-  there before one of them came does: everyone gives it to whoever joins.) Each is told who it is, and the list shows the
-  other as "Not connected" (when someone else there names them; the host's word goes before a guest's, but a guest can
-  name or hide that row when the host is not connected to them). `live({ turn: [...] })` adds a TURN server, which cures it.
-- **About ten people.** Tried with eight on one machine (2026-12-11): all connected within 5 seconds.
-- **The public relays are other people's.** A session uses twelve of them, because some are always down. Someone who comes
-  in and finds nobody asks for the others again after 10 seconds, and four more times in the first minute and a half. For
-  a product of your own, name relays you can count on (`relays`).
-- **The page's own rules hold.** A Content-Security-Policy whose `connect-src` leaves out the relays stops a session. Name
-  the relays with `relays` (or `data-relays` on the script tag) and allow those.
-- **The whole note is last-write-wins.** When two people change the same note at the same moment, one of the two versions
-  stays, the same one for everyone. What you are typing is not lost to that: it stays in the box and is saved over the
-  other version, and a note you type in is not deleted under you.
-- Someone who joins shares only what they add or change from then on; notes they already had stay theirs. A note of the
-  session that they changed after they left it goes in when nobody else has it, and they are told. If others have it, theirs
-  is kept as a copy, theirs alone until they change it. For the host, notes added meanwhile go in too. A session is for one
-  path.
+## A session, step by step
+
+1. Press **Live** in the notes bar. In a narrow window it is in the ▾ menu.
+2. Give your name and press **Start and copy link**. The notes of the page are shared, and the link is on your clipboard.
+   You are the host.
+3. Send the link.
+4. Whoever opens it reads who invites them and what happens. They give a name and press **Join**, or **Not now**. Nothing
+   connects before Join.
+5. Work together. What one person adds, types, moves or deletes shows for everyone. So do pointers and clicks, and who has
+   the page in front of them. A mark shows as it is drawn, moved or resized, and a comment as it is typed.
+6. The bar shows who is there. Click it to see everyone, change your name, or copy the link again.
+7. Click someone in that list to follow them: your page scrolls to where they are, and opens the sections and tabs they open.
+   Scroll, click or press a key to stop. "Different view" next to a name says that their window is much wider or narrower than
+   yours, or has other sections open.
+8. Press **Leave** when you are done. The notes stay on your page.
+
+A reload brings you back into the session by itself. The session does not need its host: everyone has all the notes, so the
+others go on, and the link works for as long as someone is there.
+
+If you had notes on the page before you joined, they stay yours. Only what you add or change from then on is shared.
+
+## Who can see and change what
+
+- **The link is the key.** Whoever has it can join, and can then see, change and delete all shared notes. The others cannot
+  undo that. There are no accounts, no passwords and no guests who can only read. Send the link as you would send the notes.
+- **A name is what someone typed.** Only "Host" is more than that: the host's browser proves it to the others.
+- **The host can remove someone.** The others move to a new session with a new link, within a second or two. The one who was
+  removed is not told the new link, and keeps what they have seen. Send the new link to people who have not come yet.
+- **Notes carry some of the page**: the words they are on, and some text around them. On a page behind a sign-in, everyone in
+  the session gets that text.
+- **Pointers say where, not what.** They carry a place on the page, and no text from it. They do show which button is clicked,
+  also on a keypad on the screen.
+- **What you draw and type shows before it is saved**, also what you then take back. With a mark or a comment go the first words
+  of the place it is on, 80 characters at most.
+- **The others know which part of the page you look at**: the size of your window, how far you scrolled, and which sections and
+  tabs are open. These are named by their CSS selectors, which can have an id of the page in them.
+- **People in a session can see each other's IP addresses.** A direct connection works that way.
+
+## What the public servers see
+
+No server gets the notes. But browsers cannot find each other without help, so two kinds of public servers take part:
+
+| Server | What it does | What it sees |
+|---|---|---|
+| Nostr relays, twelve public ones | Introduce the browsers to each other | The IP address of everyone who joins, and the address of your site (`https://intranet.example`, not which page). The introduction itself is encrypted with the key in the link. |
+| STUN servers, Google's and Cloudflare's | Tell a browser its own address on the internet | The browser's IP address |
+
+When the browsers are connected, notes and pointers go directly from one to the other. They are encrypted on the way, as all
+WebRTC connections are. If you set a TURN server, they pass through it, still encrypted.
+
+These servers belong to other people. As a rule a few relays are down, which is why Live asks twelve. For a product of your own,
+name relays you can count on.
 
 ## Options
 
-| Option | Script tag | What it does |
-| --- | --- | --- |
-| `relays` | `data-relays="wss://a,wss://b"` | Nostr relays to use instead of the public ones |
-| `turn` | | TURN servers, for networks that block direct connections |
-| `connect` | | another way to connect the browsers, such as a relay server of your own (see `src/room.ts`). It has to make sure that no browser can send as another: who the host is and who was removed hangs on that |
-| `privacy` | | what the cards tell people, before anything connects, of who sees the notes and their IP address. With `connect` they say by default that the site may see both |
+| Option | Script tag | What it sets |
+|---|---|---|
+| `relays` | `data-relays` | The Nostr relays to use in place of the public ones. On the tag, with commas between them. |
+| `turn` | | TURN servers, for networks that block direct connections. A list of `{ urls, username, credential }`. |
+| `privacy` | | The sentence in the start and join boxes about who sees the notes and the IP address |
+| `connect` | | Another way to connect the browsers, in place of WebRTC and Nostr. For experts: see the type `Connect`. |
 
-## How it is made
+Everyone in a session has to have the same relays. That is so when they all open the same site.
 
-| File | What it is | Loads |
-| --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (13.4 kB gzip as `doodl-notes-live.js`, all but the connection) |
-| `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
-| `src/pointers.ts` | where each one points, and the others' arrows | with it |
-| `src/people.ts` | names, colours, letters: pure data | with it |
-| `src/memory.ts` | the link, and what a browser keeps of a session | with it |
-| `src/sync.ts` | which version of a note wins: pure data | with it |
-| `src/room.ts` | the connection; the only file that knows Trystero | when a session is started or joined (57 kB gzip) |
+### Your own relays
 
-```bash
-pnpm --filter @n-uf/doodl-notes-live test                                  # the rules, and sessions over a made-up network
-pnpm --filter @n-uf/doodl-notes-live test:browser                          # the pointers, and the real connection over local relays
-pnpm --filter @n-uf/doodl-notes-live build
-pnpm --filter @n-uf/doodl-notes-live try                                   # try it by hand
-pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs  # three real browsers, over the public relays
-pnpm --filter @n-uf/doodl-notes-live exec node scripts/quick-removals.mjs  # the same, two people removed quickly, ten times
-pnpm --filter @n-uf/doodl-notes-live exec node scripts/blocked-pair.mjs    # four, two of whom cannot connect (local relays)
-pnpm --filter @n-uf/doodl-notes-live exec node scripts/two-tabs.mjs        # two tabs of one page, one in a session (local relays)
+Any Nostr relay will do that takes events from everyone, without a sign-in or a fee. Live only sends short-lived events, which
+a relay passes on and does not have to store.
+
+```html
+<script src="/doodl-notes.js"></script>
+<script type="module" src="/doodl-notes-live.js" data-relays="wss://relay-1.example.com,wss://relay-2.example.com"></script>
 ```
-`LIVE_RELAYS=local` runs the first two over relays on this machine instead of the public ones.
+
+```ts
+import { mount } from "@n-uf/doodl-notes";
+import { live } from "@n-uf/doodl-notes-live";
+
+mount({ addons: [live({ relays: ["wss://relay-1.example.com", "wss://relay-2.example.com"] })] });
+```
+
+The STUN servers stay as they are.
+
+### Strict networks
+
+Some firewalls and VPNs block direct connections. Two people whose browsers can't connect don't see each other's changes, even
+if a third person is connected to both. Each of them is told, and the list shows the other as "Not connected".
+
+A TURN server solves that: it passes the connection on. Rent one, or run your own, and name it in code:
+
+```ts
+import { mount } from "@n-uf/doodl-notes";
+import { live } from "@n-uf/doodl-notes-live";
+
+mount({
+  addons: [
+    live({
+      turn: [
+        {
+          urls: ["turn:turn.example.com:3478", "turns:turn.example.com:5349"],
+          username: "notes",
+          credential: "the password for this user",
+        },
+      ],
+    }),
+  ],
+});
+```
+
+`urls` is one address or a list. `username` and `credential` are what your TURN server asks for. Everyone who can open your
+page can read them in your code, so use credentials that expire, if your server can make them.
+
+### Content-Security-Policy
+
+`script-src` has to allow the scripts. `connect-src` has to allow the relays. Which public ones are used can change with
+a release, so name your own and allow those:
+
+```txt
+Content-Security-Policy: script-src 'self'; connect-src 'self' wss://relay-1.example.com wss://relay-2.example.com
+```
+
+## Limits
+
+- **About ten people.** Every browser connects to every other one, so each person more is a connection more for everyone.
+- **One page.** A session is for the path it was started on. On another path of your site it waits.
+- **At the same time.** Two people who are never there together don't get each other's changes. For that, send a share link or
+  a file.
+- **The last change wins.** When two people change the same note at the same moment, one version stays, the same one for
+  everyone. What you are typing is not lost to that.
+- **Tested in Chromium only**, the engine of Chrome and Edge. We have not tried a session in Firefox or Safari yet.
+- **Drawing needs a mouse or a trackpad**, as in doodl-notes.
+- **It works on pages that have doodl-notes and Live.** The link opens your page, nothing else.
+
+## How it works, in short
+
+The link has a room name and a key after the `#`. That part of an address is not sent to your web server. Each browser
+that joins announces itself on the relays, under a name made from the room, in a message that only someone with the key can
+read. Two browsers that find each other open a WebRTC connection and swap what they have. From then on every change goes to
+everyone, with a count that tells which version of a note is the newer one, so all browsers come to the same result.
+
+The part of Live that loads with the page is about 20 kB (gzip). The part that connects is about 59 kB, and is loaded when
+a session is started or joined. It uses [Trystero](https://github.com/dmotz/trystero).
+
+**What stays in the browser.** The tab remembers the session and its key, for a reload. The site's `localStorage` remembers
+who you were in it and what you shared, without the key. The host's own key is there too. Leave deletes both keys. The rest
+goes a week after the last change, the next time a page with Live is opened. Your name is kept, to suggest it again.
+
+Every corner case is in
+[how doodl-notes-live behaves, in detail](https://github.com/n-uf/doodl/blob/main/packages/doodl-notes-live/docs/behaviour.md).
+
+## Licence
+
+Source-available, under the [PolyForm Perimeter License 1.0.1](https://github.com/n-uf/doodl/blob/main/LICENSE). In plain
+words: you can use it, change it and pass it on, for free, also at work and on commercial sites. You can't use it to offer a
+product that competes with it. If you pass it on, pass on the licence and its copyright notice too. The licence text is what
+counts.
+
+`doodl-notes-room-….js` contains Trystero and noble-secp256k1, which are under the MIT licence. Their licences are at the top
+of that file.
+
+Questions and bugs: [GitHub issues](https://github.com/n-uf/doodl/issues).

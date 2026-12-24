@@ -5,19 +5,19 @@
  * Shapes are grouped by type, each row can open the text the shape covers or holds.
  */
 
-import { extractShapeText, type ExtractedText } from "@n-uf/doodl";
 import {
   compareAnnotationTypes,
   getAnnotationDisplayInfo,
   getAnnotationTextLayer,
   getAnnotationTextLayersByPage,
+  getAnnotationType,
 } from "@n-uf/doodl-react-pdf";
 import { useCallback, useMemo, useState } from "react";
 import { EmptyArt, Icon, type IconName } from "./icons";
+import { shapeTextReader, type ShapeText } from "./shape-text";
 import type { ShapeEntry, StudioApi } from "./types";
 
-const NO_TEXT: ExtractedText = { content: "", source: "none" } as ExtractedText;
-
+/** By what `getAnnotationType` calls a mark. */
 export const GROUP_ICONS: Record<string, IconName> = {
   "text-highlight": "marker",
   text: "text",
@@ -31,10 +31,10 @@ interface Group {
   type: string;
   label: string;
   icon: IconName;
-  rows: { entry: ShapeEntry; text: ExtractedText }[];
+  rows: { entry: ShapeEntry; text: ShapeText }[];
 }
 
-function sourceGlyph(text: ExtractedText): { glyph: string; title: string } {
+function sourceGlyph(text: ShapeText): { glyph: string; title: string } {
   if (text.source === "shape-property") return { glyph: "●", title: "From shape" };
   if (text.source === "dom-intersection") return { glyph: "◐", title: "From the document text" };
   return { glyph: "○", title: "No text" };
@@ -53,23 +53,16 @@ export function ShapesExplorer({ api }: { api: StudioApi }) {
     const memoLayer = hasDom && !isPdf ? getAnnotationTextLayer(textLayerSelector) : null;
     const pdfLayers = hasDom && isPdf ? getAnnotationTextLayersByPage(textLayerSelector) : null;
     const map = new Map<string, Group>();
+    const textOf = shapeTextReader(textScale);
     for (const entry of entries) {
-      const type = entry.shape.type;
+      const type = getAnnotationType(entry.shape);
       let g = map.get(type);
       if (!g) {
         g = { type, label: getAnnotationDisplayInfo(type).label, icon: GROUP_ICONS[type] ?? "marks", rows: [] };
         map.set(type, g);
       }
-      let text = NO_TEXT;
-      if (hasDom) {
-        const textLayer = isPdf ? (entry.page !== undefined ? (pdfLayers?.get(entry.page) ?? null) : null) : memoLayer;
-        try {
-          text = extractShapeText(entry.shape, { textLayer, scale: textScale });
-        } catch {
-          text = NO_TEXT;
-        }
-      }
-      g.rows.push({ entry, text });
+      const textLayer = !hasDom ? null : isPdf ? (entry.page !== undefined ? (pdfLayers?.get(entry.page) ?? null) : null) : memoLayer;
+      g.rows.push({ entry, text: textOf(entry.shape, textLayer) });
     }
     return Array.from(map.values()).sort((a, b) => compareAnnotationTypes(a.type, b.type));
   }, [entries, isPdf, textVersion, textScale, textLayerSelector]);

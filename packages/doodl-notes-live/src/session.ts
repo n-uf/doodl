@@ -5,10 +5,12 @@
  * every browser has all the notes and is connected to every other, so anyone can leave, the host too, and the rest go on.
  */
 
-import type { AddonHost, AddonPanel, Note, NotesChange } from "@n-uf/doodl-notes";
+import type { AddonHost, AddonPanel, Note, NotesChange, ViewportState } from "@n-uf/doodl-notes";
 import { forgetKeys, keepInvitation, keptInvitation, makeRoom, random, readInvite, recall, remember, rememberMove, saidByHost, saveName, savedName, signAs, writeInvite } from "./memory";
 import type { Invitation, Remembered, Signed } from "./memory";
-import { joinCard, sessionPanel, startCard } from "./panels";
+import { createActivity, createTeller } from "./activity";
+import type { Activity, Teller } from "./activity";
+import { followCard, joinCard, sessionPanel, startCard } from "./panels";
 import type { PersonRow, SessionPanel, SessionView } from "./panels";
 import { PEOPLE_COLORS, cleanName, initials, isGuest, namesOf, pickColor, pickName, readPerson } from "./people";
 import type { Person } from "./people";
@@ -18,6 +20,10 @@ import type { Connect, Room, RoomKey } from "./room";
 import { LIVE_CSS } from "./styles";
 import { createSync, readEntries, textOf } from "./sync";
 import type { Entry, Sync } from "./sync";
+import { createFollower, differenceOf, watchView } from "./views";
+import type { Follower, ViewWatch } from "./views";
+import { own, packView, readView } from "./wire";
+import type { Draft, Gesture, View } from "./wire";
 
 /** Changes are sent this long after the first of them, together: typing is one message for a few letters. */
 export const SEND_DELAY_MS = 80;
@@ -33,6 +39,8 @@ export const MOVE_GRACE_MS = 30_000;
 const TELL_AGAIN_MS = 1500;
 /** After someone's connection is gone, the others get everything once more after this long. */
 const SAY_AGAIN_MS = 1000;
+/** How the view of someone who is followed differs is said this long after the last change. (Longer than `VIEW_MS`, and than a follower takes to settle.) */
+const SAY_MS = 400;
 /** "Ann joined" waits this long: someone who gave no name gets their number first. */
 const JOINED_MS = 500;
 /** Someone connected whose browser has not said who they are: they get the notes like everyone, so they are shown like everyone. */
@@ -44,7 +52,10 @@ const MAX_PLACE_CHARS = 2000;
 /** The most people someone may say they are connected to. */
 const MAX_WITH = 50;
 
-/** What goes between the browsers. Each message has one of these. */
+/**
+ * What goes between the browsers. Each message has one of these. A browser reads the fields it knows, so a new one is left
+ * out by an older version of this add-on, and what an older one does not send is not there: nothing here waits for a field.
+ */
 interface Message {
   v: 1;
   entries?: readonly Entry[];
@@ -53,6 +64,12 @@ interface Message {
   host?: Signed;
   at?: Place | null;
   pressed?: boolean;
+  /** What they do with a mark now, whole each time. Null: it is over. */
+  gesture?: Gesture | null;
+  /** What they are typing in a note. Null: they stopped. */
+  draft?: Draft | null;
+  /** What they have on the screen. Null: another page of the site. */
+  view?: View | null;
   /** They pressed Leave (and are not reloading). */
   bye?: true;
   /** Who they are connected to: the name of someone this browser cannot connect to comes from here. */
@@ -145,7 +162,27 @@ interface Session {
   /** Where the others point, by their connection, and how often they pressed there. */
   points: Map<string, { at: Place; presses: number }>;
   pointers: Pointers;
+  /** The person's gestures and typing, for the others. */
+  teller: Teller;
+  /** The others' gestures and typing. */
+  activity: Activity;
+  watch: ViewWatch;
+  /** What the person has on the screen, as the others know it. */
+  mine?: View | undefined;
+  /** What each of the others has on the screen, by their connection. (Nothing, for an older version of this add-on.) */
+  views: Map<string, View>;
   unwatch: () => void;
+}
+
+interface Following {
+  peer: string;
+  follower: Follower;
+  panel: AddonPanel;
+  /** Is what they look at to be seen on this page? */
+  found: boolean;
+  /** The card says how their view differs, a moment later: what was opened for them here is open then. */
+  say(): void;
+  timer?: number;
 }
 
 /** `privacy`: what the cards say, before anything connects, of who sees the notes and the IP address. */
@@ -161,6 +198,10 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   const invited = (): typeof invitation => (invitation?.path === host.path() ? invitation : undefined);
   let panel: AddonPanel | undefined;
   let list: SessionPanel | undefined;
+  /** Whom the person follows over the page. */
+  let following: Following | undefined;
+  /** The person's gestures are listened to from the first session on: until then the overlay does not work them out. */
+  let listens = false;
 
   const here = (of: Pick<Session, "path">): boolean => host.path() === of.path;
   const save = (of: Session): void => {
@@ -206,13 +247,16 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     const removal = (peer: string): Pick<PersonRow, "remove"> => (of.secret && !of.removing.has(peer) ? { remove: () => removePerson(of, peer) } : {});
     const rows = othersOf(of).map(([peer, person]): PersonRow => {
       const off = person.gone !== undefined;
+      const name = names.get(person)!;
+      const differs = off ? undefined : howDiffers(of, peer, name);
       return {
         key: peer,
-        name: names.get(person)!,
+        name,
         color: person.color,
-        notes: [...(person.host ? ["Host"] : []), ...(of.removing.has(peer) ? ["Removing"] : off ? ["Reconnecting"] : person.away ? ["Away"] : [])],
+        notes: [...(person.host ? ["Host"] : []), ...(of.removing.has(peer) ? ["Removing"] : off ? ["Reconnecting"] : person.away ? ["Away"] : differs ? ["Different view"] : [])],
         off: off || person.away,
-        ...(!off && whereIs(of, peer) ? { go: () => goTo(of, peer) } : {}),
+        ...(differs ? { differs } : {}),
+        ...(canFollow(of, peer) ? { follow: () => followPerson(of, peer), following: following?.peer === peer } : {}),
         ...removal(peer),
       };
     });
@@ -231,12 +275,21 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   /** Where in the window this person points now. */
   const whereIs = (of: Session, peer: string): { x: number; y: number } | undefined => (here(of) ? of.pointers.find(of.points.get(peer)?.at) : undefined);
 
+  /** How what this person has on the screen differs from what is on this one. */
+  function howDiffers(of: Session, peer: string, name: string): string | undefined {
+    if (!here(of)) return undefined;
+    const view = of.views.get(peer);
+    const said = view && of.mine ? differenceOf(name, of.mine, view) : undefined;
+    return [said, of.activity.elsewhere(peer) ? `${name} works on a part of the page that is not shown here.` : ""].filter(Boolean).join(" ") || undefined;
+  }
+
   function draw(of: Session): void {
     const names = namesIn(of);
     of.pointers.show(
       [...of.points].flatMap(([id, { at, presses }]) => {
         const person = of.people.get(id);
-        return person && here(of) ? [{ id, at, presses, label: names.get(person)!, color: PEOPLE_COLORS[person.color]! }] : [];
+        // (Someone with a tool at work has that for a pointer: not two of one person.)
+        return person && here(of) && !of.activity.drawn(id) ? [{ id, at, presses, label: names.get(person)!, color: PEOPLE_COLORS[person.color]! }] : [];
       }),
     );
   }
@@ -268,9 +321,97 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     draw(of);
   }
 
-  function goTo(of: Session, peer: string): void {
-    const at = whereIs(of, peer);
-    if (at) window.scrollBy({ top: at.y - window.innerHeight / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  /** What others do or see changed, and not who is there. */
+  function refresh(of: Session): void {
+    if (session !== of) return;
+    list?.update(viewOf(of));
+    draw(of);
+  }
+
+  // ── Following someone over the page ──
+  const canFollow = (of: Session, peer: string): boolean => here(of) && of.peers.has(peer) && (of.views.has(peer) || whereIs(of, peer) !== undefined);
+  /**
+   * The card with Stop takes the place of the list. The focus is not in it: the overlay keeps the keys pressed in its panels
+   * to itself, and any key is to end the following.
+   */
+  function followPerson(of: Session, peer: string): void {
+    const again = following?.peer === peer;
+    unfollow();
+    const person = of.people.get(peer);
+    if (again || !person || !canFollow(of, peer)) return;
+    const card = followCard(unfollow);
+    open(`Following ${nameOf(of, person)}`, card.body, () => {
+      if (following === it) unfollow();
+    });
+    const frame = card.body.closest("[role=dialog]") ?? card.body;
+    const it: Following = {
+      peer,
+      panel: panel!,
+      found: true,
+      // (Settled before `say` says it: `SAY_MS` is the longer of the two.)
+      follower: createFollower(host, (event) => event.composedPath().includes(frame), unfollow, (found) => {
+        if (following === it) it.found = found;
+      }),
+      say() {
+        window.clearTimeout(it.timer);
+        it.timer = window.setTimeout(() => {
+          const now = of.people.get(peer);
+          if (following !== it || !now) return;
+          const name = nameOf(of, now);
+          card.say(it.found ? howDiffers(of, peer, name) : `${name} looks at a part of the page that is not shown here.`);
+        }, SAY_MS);
+      },
+    };
+    following = it;
+    ((card.body.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement | null)?.blur();
+    goAlong(of, peer);
+  }
+  function unfollow(): void {
+    const was = following;
+    if (!was) return;
+    following = undefined;
+    was.follower.stop();
+    was.panel.close();
+  }
+  /** Something came from this person: if they are followed, this page goes where they are. */
+  function goAlong(of: Session, peer: string): void {
+    if (following?.peer !== peer) return;
+    const view = of.views.get(peer);
+    if (!view) return following.follower.point(whereIs(of, peer));
+    following.found = following.follower.go(view);
+    // (A press that opened a section may have led the page to another path.)
+    following?.say();
+  }
+
+  // ── What the person has on the screen, for the others ──
+  /** Sent only when it says something else than the last time. The sections go only when one of them changed: they are most of it. */
+  function tellView(of: Session, state: ViewportState): void {
+    if (session !== of || !here(of)) return;
+    const view = packView(state);
+    if (!view) return;
+    const { disclosures: was, ...rest } = of.mine ?? {};
+    const { disclosures, ...now } = view;
+    const same = JSON.stringify(was) === JSON.stringify(disclosures);
+    if (same && JSON.stringify(rest) === JSON.stringify(now)) return;
+    of.mine = view;
+    send(of, { view: same ? now : view });
+    refresh(of);
+    following?.say();
+  }
+  /** All of it, for someone who comes: as it is now. (If that is news, the others get it too.) */
+  function viewNow(of: Session): Pick<Message, "view"> {
+    if (here(of)) tellView(of, host.getViewportState());
+    return here(of) && of.mine ? { view: of.mine } : {};
+  }
+  function seeView(of: Session, peer: string, raw: unknown): void {
+    if (!of.people.has(peer)) return;
+    const view = readView(raw);
+    const was = of.views.get(peer);
+    if (view) of.views.set(peer, { ...view, ...(view.disclosures || !was?.disclosures ? {} : { disclosures: was.disclosures }) });
+    else of.views.delete(peer);
+    refresh(of);
+    if (!view && following?.peer === peer) unfollow();
+    goAlong(of, peer);
   }
 
   function openSession(of: Session): void {
@@ -455,7 +596,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   function greet(of: Session, peer: string): void {
     // Everything, also to someone who comes back: what they have already changes nothing. (In one message: who gets it
     // knows then what this browser has, and what it does not have.)
-    send(of, { me: of.me, entries: of.sync.all(), with: withOf(of), ...(of.proof ? { host: of.proof } : {}) }, peer);
+    send(of, { me: of.me, entries: of.sync.all(), with: withOf(of), ...viewNow(of), ...(of.proof ? { host: of.proof } : {}) }, peer);
   }
   /** Who this browser is connected to now. */
   const withOf = (of: Session): [string, Person][] =>
@@ -533,8 +674,11 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   function drop(of: Session, peer: string): Other | undefined {
     const person = of.people.get(peer);
     window.clearTimeout(person?.gone);
+    if (following?.peer === peer) unfollow();
     of.people.delete(peer);
     of.points.delete(peer);
+    of.views.delete(peer);
+    of.activity.drop(peer);
     of.hosts.delete(peer);
     of.coming.delete(peer);
     of.heard.delete(peer);
@@ -598,7 +742,10 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     const removed = new Map<string, Signed>();
     for (const peer of without) removed.set(peer, await signAs(secret, key, ["removed", peer]));
     if (session !== of || of.key !== key) return;
-    for (const peer of without) (of.stay.delete(peer), of.removing.delete(peer));
+    for (const peer of without) {
+      of.stay.delete(peer);
+      of.removing.delete(peer);
+    }
     const stay = new Set(of.stay);
     const tell = (peer: string): void => {
       const word = removed.get(peer);
@@ -648,6 +795,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     of.hosts.clear();
     of.peers.clear();
     of.points.clear();
+    of.activity.clear();
     of.heard.clear();
     of.blocked.clear();
     for (const peer of [...of.people.keys()]) {
@@ -698,18 +846,25 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       return partWith(of, peer);
     }
     if (at !== undefined) point(of, peer, at, pressed === true);
-    if (!Array.isArray(entries)) return;
-    of.inbox.push({ entries: readEntries(entries), greeting: me !== undefined });
-    takeIn(of);
+    if (Array.isArray(entries)) {
+      of.inbox.push({ entries: readEntries(entries), greeting: me !== undefined });
+      takeIn(of);
+    }
+    const [gesture, draft, view] = ["gesture", "draft", "view"].map((key) => own(data, key));
+    if (view !== undefined) seeView(of, peer, view);
+    // (On another path there is nothing to draw them on.)
+    if (gesture !== undefined && here(of)) of.activity.gesture(peer, gesture);
+    if (draft !== undefined && here(of)) of.activity.draft(peer, draft);
   }
   function point(of: Session, peer: string, at: unknown, pressed: boolean): void {
     if (!of.people.has(peer)) return;
-    const was = whereIs(of, peer) !== undefined;
+    const was = canFollow(of, peer);
     if (typeof at === "string" && at.length <= MAX_PLACE_CHARS && here(of)) of.points.set(peer, { at, presses: (of.points.get(peer)?.presses ?? 0) + (pressed ? 1 : 0) });
     else of.points.delete(peer);
-    // (The list says who can be gone to.)
-    if (was !== (whereIs(of, peer) !== undefined)) show();
+    // (The list says who can be followed.)
+    if (was !== canFollow(of, peer)) refresh(of);
     else draw(of);
+    if (!of.views.has(peer)) goAlong(of, peer);
   }
 
   /** `host`: the person starts it. `was`: they were in it before. */
@@ -749,11 +904,28 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       lost: new Set(),
       points: new Map(),
       pointers: openPointers(host, (at, pressed) => {
-        if (of.people.size && here(of)) send(of, { at: at ?? null, ...(pressed ? { pressed } : {}) });
+        if (listened()) send(of, { at: at ?? null, ...(pressed ? { pressed } : {}) });
       }),
+      teller: createTeller(host, () => listened(), (message) => send(of, message)),
+      activity: createActivity(
+        host,
+        (peer) => {
+          const person = of.people.get(peer);
+          return person && { label: nameOf(of, person), color: PEOPLE_COLORS[person.color]! };
+        },
+        () => refresh(of),
+      ),
+      watch: watchView(host, () => listened(), (state) => tellView(of, state)),
+      views: new Map(),
       unwatch: () => undefined,
     };
+    const listened = (): boolean => session === of && of.people.size > 0 && here(of);
     session = of;
+    if (!listens) {
+      listens = true;
+      host.onEphemeral((entry) => session && here(session) && session.teller.gesture(entry));
+      host.onDraftComment((draft) => session && here(session) && session.teller.draft(draft));
+    }
     if (starts) of.sync.local({ put: host.getNotes(), remove: [] });
     // (All that is on the host's page belongs to the session, also what they added while they were out of it. Not the
     // copies that were kept for them.)
@@ -771,6 +943,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     };
     window.addEventListener("beforeunload", last, true);
     of.unwatch = () => {
+      of.watch.stop();
+      of.activity.clear();
       of.pointers.close();
       document.removeEventListener("visibilitychange", turn);
       window.removeEventListener("beforeunload", last, true);
@@ -833,6 +1007,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
           if (!on()) return;
           of.peers.delete(peer);
           of.points.delete(peer);
+          of.activity.drop(peer);
           // (What they said of who they are connected to is not known any more.)
           of.heard.delete(peer);
           sayAgain(of);
@@ -884,13 +1059,18 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   function close(why: "leave" | "unload" | "failed" | "removed" = "leave"): void {
     const of = session;
     if (!of) return;
+    unfollow();
+    of.teller.stop();
     flush(of);
     if (of.owed) save(of);
     session = undefined;
     window.clearTimeout(of.alone);
     for (const peer of [...of.people.keys()]) drop(of, peer);
     of.unwatch();
-    for (const { room, again } of of.before.values()) (window.clearInterval(again), room.leave());
+    for (const { room, again } of of.before.values()) {
+      window.clearInterval(again);
+      room.leave();
+    }
     const { room } = of;
     if (why === "leave" || why === "removed") forgetKeys(of.key, of.secret);
     if (room && why === "leave") {
@@ -916,7 +1096,14 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       session.asked = false;
       if (session.owed) save(session);
       takeIn(session);
-      if (!here(session)) session.points.clear();
+      if (!here(session)) {
+        session.points.clear();
+        session.activity.clear();
+        session.teller.stop();
+        unfollow();
+        if (session.mine) send(session, { view: null });
+        session.mine = undefined;
+      } else session.watch.look();
     } else {
       // (A card that is open is for the page it was opened on.)
       panel?.close();

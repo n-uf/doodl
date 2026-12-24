@@ -12,9 +12,8 @@
  * it cannot start a new Markdown line, heading or list item of its own.
  */
 
-import type { DrawShape } from "@n-uf/doodl";
 import { cleanPageUrl, knownSelectors, serializeNotes } from "./notes";
-import type { CssSelector, Note, NoteStatus, NotesDocument, TextQuoteSelector } from "./notes";
+import type { CssSelector, Note, NoteShape, NoteStatus, NotesDocument, TextQuoteSelector } from "./notes";
 
 const STATUS_TEXT: Record<NoteStatus, string> = {
   exact: "exact (found by its selector)",
@@ -43,7 +42,7 @@ export function buildAgentBrief(doc: NotesDocument): string {
   for (const note of doc.unsupported ?? []) lines.push(`- ${unsupportedLine(note)}`);
   lines.push("");
   lines.push(
-    "These notes were drawn on the live page by a person reviewing it. Each one is a change to make. " +
+    "These notes were drawn on the page in the browser by a person reviewing it. Each one is a change to make. " +
       "Find the element by its selector first, then by the selected text or nearby text. " +
       "Where the status is lost or moved, the page has changed since the note was made, so check the match before editing.",
   );
@@ -116,6 +115,16 @@ function noteSection(note: Note, position: number, total: number): string[] {
   }
   if (cssSelector) out.push(`- Selector: ${code(cssSelector.value)}`);
   if (element?.path) out.push(`- Element path: ${code(element.path)}`);
+  // A drawing over several blocks: the element above is the first of them, and this is the last.
+  const { endTarget } = note;
+  if (endTarget) {
+    const end = knownSelectors(endTarget).find((s): s is CssSelector => s.type === "CssSelector");
+    const parts = [
+      ...(endTarget.element ? [describeElement(endTarget.element.tag, endTarget.element.role, endTarget.element.name)] : []),
+      ...(end ? [`selector ${code(end.value)}`] : []),
+    ];
+    if (parts.length > 0) out.push(`- Reaches to: ${parts.join(", ")}`);
+  }
   const attributes = element?.attributes ? Object.entries(element.attributes) : [];
   if (attributes.length > 0) {
     out.push(`- Test attributes: ${attributes.map(([k, v]) => code(`${k}=${JSON.stringify(v)}`)).join(", ")}`);
@@ -159,9 +168,10 @@ const SHAPE_WORDS: Record<string, string> = {
   region: "highlighted",
 };
 
-function describeShape(shape: DrawShape, anchorHeight: number): string {
+function describeShape(shape: NoteShape, anchorHeight: number): string {
   const raw = shape as unknown as Record<string, unknown>;
   if (shape.type === "freehand") return describeFreehand(raw, anchorHeight);
+  if (shape.type === "line") return raw.startHead === "arrow" || raw.endHead === "arrow" ? "pointed at with an arrow" : "marked with a line";
   if (shape.type === "text") {
     const text = typeof raw.text === "string" ? raw.text.trim() : "";
     return text ? `labelled ${quoted(text)}` : "text label";

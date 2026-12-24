@@ -1,18 +1,17 @@
 // The format and the agent brief: also the `@n-uf/doodl-notes/format` entry, without the DOM code below.
 export * from "./format";
-export { DEFAULT_TOGGLE_KEY, mount, unmount } from "./overlay";
-export type { MountOptions, NotesOverlay, OverlayState } from "./overlay";
-export type { AddonButton, AddonHost, AddonMenuItem, AddonPanel, AddonPanelOptions, NotesAddon, NotesChange } from "./addons";
-export { createTarget, cssSelectorFor, findAnchorElement, resolveTarget, resolveTargets } from "./anchor";
-export type { AnchorOptions, IgnoreOption, ResolveOptions, ResolvedTarget } from "./anchor";
-export {
-  MAX_SCALE,
-  MIN_SCALE,
-  VIEWPORT_BREAKPOINT,
-  anchorScale,
-  anchorToViewport,
-  clampScale,
-  crossesBreakpoint,
-  viewportToAnchor,
-} from "./project";
-export type { AnchorRect, Point } from "./project";
+export { mount, unmount } from "./overlay";
+export type { ImportResult, MountOptions, NotesOverlay, OverlayState } from "./overlay";
+export type {
+  AddonButton,
+  AddonHost,
+  AddonMenuItem,
+  AddonPanel,
+  AddonPanelOptions,
+  DraftComment,
+  LocalEphemeral,
+  NotesAddon,
+  NotesChange,
+  PeerEphemeral,
+  ViewportState,
+} from "./addons";

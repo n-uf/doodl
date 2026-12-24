@@ -8,8 +8,8 @@
  */
 
 import { page as browserPage } from "vitest/browser";
-import type { DrawShape } from "@n-uf/doodl";
-import { createRectShape } from "@n-uf/doodl";
+import { createRect } from "@n-uf/doodl/shapes";
+import type { AnnotationShape as DrawShape } from "@n-uf/doodl-react";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -48,6 +48,7 @@ function mount(node: React.ReactElement, css = ""): HTMLDivElement {
   return host;
 }
 
+const createRectShape = (x: number, y: number, width: number, height: number) => createRect({ x, y, width, height });
 const rect = (el: Element): DOMRect => el.getBoundingClientRect();
 const near = (a: number, b: number): void => {
   expect(Math.abs(a - b)).toBeLessThanOrEqual(1);

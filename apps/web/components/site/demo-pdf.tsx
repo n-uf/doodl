@@ -3,65 +3,56 @@
 /**
  * Live demo for the PDF highlight and annotation pages: page 1 of the sample PDF (react-pdf) with a doodl annotation
  * layer on it, the marker and the other tools, the words under each highlight and the marks as JSON. The marks stay
- * in the page's state (usePdfAnnotations); nothing is written into the PDF.
+ * in the page's document (usePdfAnnotations); nothing is written into the PDF.
  */
 
-import type { DrawShape, DrawTool, ShapeStyle } from "@n-uf/doodl";
-import type { PageAnnotationController } from "@n-uf/doodl-react";
-import { usePdfAnnotations } from "@n-uf/doodl-react-pdf";
+import { useDocument, type AnnotationShape, type AnnotationToolId } from "@n-uf/doodl-react";
+import { pdfPageId, usePdfAnnotations } from "@n-uf/doodl-react-pdf";
 import "@/lib/pdf-polyfills-install"; // the built-ins older Safari lacks, installed before pdf.js is first used
 import { configureDefaultPdfWorker, PdfAnnotationPage, PdfDocument, pdfjs, pdfWorkerCdnUrl } from "@n-uf/doodl-react-pdf/components";
+import { MARKER_RENDER_CONFIG } from "@/lib/marker";
 import { configurePdfWorker } from "@/lib/pdf-runtime";
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { JsonView, persistedOnly, styleForTool, TOOLS, Toolbar, useBox } from "./demo-parts";
+import { useMemo, useRef, useState, type ReactElement } from "react";
+import { DEMO_KEYS, JsonView, styleForTool, TOOLS, Toolbar, useBox } from "./demo-parts";
 
 // the pdf.js worker from the version-pinned CDN (with the built-ins where the browser lacks them), set once (as in the studio)
 if (typeof window !== "undefined") configurePdfWorker({ configureDefaultPdfWorker, pdfWorkerCdnUrl, pdfjs });
 
 const FILE = "/try-doodl-guide.pdf";
 const PAD = 10;
-const EMPTY_JSON = '{\n  "version": 1,\n  "pages": []\n}';
-const NO_SHAPES: DrawShape[] = [];
+const PAGE = pdfPageId(1);
+const NO_SHAPES: readonly AnnotationShape[] = [];
 
 function Msg({ children }: { children: string }): ReactElement {
   return <div className="ds-demo-msg">{children}</div>;
 }
 
 export default function DemoPdf(): ReactElement {
-  const { annotations, setPageAnnotations, clearAllAnnotations, exportAnnotations } = usePdfAnnotations();
-  const ctrlRef = useRef<PageAnnotationController | null>(null);
+  const { doc, annotations, clearAllAnnotations, exportAnnotations } = usePdfAnnotations({
+    tool: "text-highlight",
+    style: styleForTool("text-highlight"),
+    toolColors: "document",
+    renderConfig: MARKER_RENDER_CONFIG,
+  });
+  const { tool } = useDocument(doc);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const box = useBox(stageRef);
   const [dims, setDims] = useState({ width: 612, height: 792 }); // US Letter, until the page reports its own
-  const [tool, setToolState] = useState<DrawTool>("text-highlight");
-  const [style, setStyle] = useState<ShapeStyle>(() => styleForTool("text-highlight"));
-  const [hist, setHist] = useState({ canUndo: false, canRedo: false });
   const [showJson, setShowJson] = useState(false);
-  const [json, setJson] = useState(EMPTY_JSON);
 
-  const shapes = useMemo(() => annotations.get(1) ?? NO_SHAPES, [annotations]);
-  const marks = useMemo(
-    () => shapes.filter((s) => s.type === "text-highlight").map((s) => ({ id: s.id, text: ((s as { text?: string }).text ?? "").replace(/\s+/g, " ").trim() })),
-    [shapes],
-  );
+  const shapes = annotations.get(1) ?? NO_SHAPES;
+  const marks = shapes.flatMap((s) => (s.type === "text-markup" && s.kind === "highlight" ? [{ id: s.id, text: s.text.replace(/\s+/g, " ").trim() }] : []));
 
-  // The saved form: the hook's own exportAnnotations(), indented for reading. Its ref is updated by the hook's
-  // effect, which runs before this one.
-  useEffect(() => {
-    try {
-      setJson(JSON.stringify(JSON.parse(exportAnnotations()), null, 2)); // eslint-disable-line react-hooks/set-state-in-effect
-    } catch {
-      /* keep the last text */
-    }
-  }, [annotations, exportAnnotations]);
+  // the saved form: the hook's own exportAnnotations(), indented for reading
+  const json = useMemo(() => JSON.stringify(JSON.parse(exportAnnotations()), null, 2), [exportAnnotations]);
 
   const scale = box
     ? Math.max(0.2, Math.round(Math.min((box.w - 2 * PAD) / dims.width, (box.h - 2 * PAD) / dims.height) * 1000) / 1000)
     : 1;
 
-  const setTool = (t: DrawTool) => {
-    setToolState(t);
-    setStyle(styleForTool(t));
+  const setTool = (t: AnnotationToolId) => {
+    doc.setTool(t);
+    doc.setStyle(styleForTool(t));
   };
 
   return (
@@ -69,17 +60,14 @@ export default function DemoPdf(): ReactElement {
       <Toolbar
         label="PDF annotation tools"
         tools={[TOOLS.select, TOOLS.marker, TOOLS.eraser, TOOLS.rect, TOOLS.ellipse, TOOLS.freehand]}
-        tool={tool}
+        tool={tool as AnnotationToolId}
         onTool={setTool}
-        canUndo={hist.canUndo}
-        canRedo={hist.canRedo}
+        canUndo={doc.canUndo(PAGE)}
+        canRedo={doc.canRedo(PAGE)}
         canClear={shapes.length > 0}
-        onUndo={() => ctrlRef.current?.undo()}
-        onRedo={() => ctrlRef.current?.redo()}
-        onClear={() => {
-          ctrlRef.current?.clearShapes();
-          clearAllAnnotations();
-        }}
+        onUndo={() => doc.undo(PAGE)}
+        onRedo={() => doc.redo(PAGE)}
+        onClear={clearAllAnnotations}
       />
       <div className="ds-demo-body">
         <div ref={stageRef} className="ds-demo-pages" role="group" aria-label="Sample PDF, page 1. Draw or mark text with a mouse, a finger or a pen.">
@@ -93,16 +81,13 @@ export default function DemoPdf(): ReactElement {
             >
               <div className="ds-demo-pcont" style={{ width: dims.width * scale, height: dims.height * scale }}>
                 <PdfAnnotationPage
+                  doc={doc}
                   pageNumber={1}
                   scale={scale}
-                  tool={tool}
-                  style={style}
-                  shapes={shapes}
+                  keyboard={DEMO_KEYS}
                   mergeHighlights
-                  onShapesChange={(s) => setPageAnnotations(1, persistedOnly(s))}
-                  onHistoryChange={setHist}
+                  textTouch
                   onDimensionsChange={(d) => setDims((p) => (p.width === d.width && p.height === d.height ? p : d))}
-                  controllerRef={ctrlRef}
                 />
               </div>
             </PdfDocument>
@@ -122,7 +107,12 @@ export default function DemoPdf(): ReactElement {
                 {marks.map((m) => (
                   <li key={m.id}>
                     <q>{m.text || "…"}</q>
-                    <button type="button" aria-label={`Remove highlight: ${m.text}`} title="Remove" onClick={() => ctrlRef.current?.removeShape(m.id)}>
+                    <button
+                      type="button"
+                      aria-label={`Remove highlight: ${m.text}`}
+                      title="Remove"
+                      onClick={() => doc.transact("Delete", (tx) => tx.remove(m.id), { origin: "user" })}
+                    >
                       ×
                     </button>
                   </li>

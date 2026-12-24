@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SETTINGS_KEY, loadSettings, saveSettings } from "../settings";
+import { SETTINGS_KEY, homeSpot, loadSettings, saveSettings } from "../settings";
 
 /** A window with just a localStorage. */
 function fakeWindow(options: { blocked?: boolean; initial?: string } = {}): { win: Window; data: Map<string, string> } {
@@ -106,5 +106,26 @@ describe("the dock's place with the flag that it stands up", () => {
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock: { ...place, up: true } });
     expect(saveSettings(win, { dock: place })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock: place });
+  });
+});
+
+describe("the site's default place of the dock (`data-position`, the `position` option)", () => {
+  it("is a corner, with the bar flat", () => {
+    for (const corner of ["bottom-right", "bottom-left", "top-right", "top-left"]) expect(homeSpot(corner)).toEqual({ corner, dx: 16, dy: 16 });
+  });
+
+  it("is a side, with the bar standing in the middle, over that side's bottom corner", () => {
+    for (const side of ["left", "right"]) expect(homeSpot(side)).toEqual({ corner: `bottom-${side}`, dx: 16, dy: 16, up: true, mid: true });
+  });
+
+  it("is the bottom right corner for any other value", () => {
+    for (const other of [undefined, null, "", "top", "bottom", "middle", "Left", "bottom-middle", 7, {}]) {
+      expect(homeSpot(other)).toEqual({ corner: "bottom-right", dx: 16, dy: 16 });
+    }
+  });
+
+  it("a stored place says nothing of the middle: the person's place is never the start's", () => {
+    const { win } = fakeWindow({ initial: '{"dock":{"corner":"bottom-right","dx":16,"dy":16,"up":true,"mid":true}}' });
+    expect(loadSettings(win)).toEqual({ dock: { corner: "bottom-right", dx: 16, dy: 16, up: true } });
   });
 });

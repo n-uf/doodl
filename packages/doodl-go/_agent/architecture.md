@@ -1,199 +1,36 @@
-# Doodl Go Architecture
+# doodl-go architecture
 
-## Overview
+A ready-made studio, `DoodleGo`, made of `@n-uf/doodl-react`, `@n-uf/doodl-react-pdf` and themed blocks.
 
-`@n-uf/doodl-go` is a UI library for Doodl canvas drawing, following the layer architecture pattern from `@workspace/harbuz`.
-
-## Design Philosophy
-
-- **Layer Separation**: Strict layering from tokens to showcase
-- **Thinness**: Each layer has line limits
-- **Props Over Hardcoded**: Configurable behavior via props
-- **Theme Support**: Dark/light themes via tokens
-
-## Package Structure
-
-```
-packages/doodl-go/
-├── index.ts                           # Public exports
-├── doodle-go.tsx                      # Main component (complete drawing studio)
-├── src/
-│   ├── tokens/                        # Layer 1: Design constants
-│   │   ├── themes.ts                  # Theme configurations
-│   │   └── tools.ts                   # Tool definitions
-│   │
-│   ├── hooks/                         # State management hooks
-│   │   ├── use-theme.ts               # Theme state
-│   │   ├── use-canvas-size.ts         # Responsive canvas
-│   │   └── use-keyboard-shortcuts.ts  # Key bindings
-│   │
-│   └── ui-blocks/                     # Layer 3: Generic compositions
-│       ├── toolbar.tsx                # Horizontal action bar
-│       ├── tool-sidebar.tsx           # Vertical tool panel
-│       ├── canvas-frame.tsx           # Canvas with decorations
-│       ├── style-bar.tsx              # Fill/stroke controls
-│       ├── status-bar.tsx             # Bottom status bar
-│       ├── panel.tsx                  # Collapsible panel
-│       └── header.tsx                 # Header with controls
+```mermaid
+flowchart TD
+  DoodleGo --> textDoc[(text document)]
+  DoodleGo --> pdfDoc[(PDF document, usePdfAnnotations)]
+  DoodleGo --> DoodlCanvas --> textDoc
+  DoodleGo --> PdfContent --> pdfDoc
+  DoodleGo --> blocks["ToolSidebar, StyleBar, ArrangeBar, ShapeExplorer, Toolbar, ..."]
 ```
 
-## Layer Diagram
+## Files
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  DOODLE-GO (≤600 lines)                                         │
-│  DoodleGo - complete drawing experience                         │
-├─────────────────────────────────────────────────────────────────┤
-│  UI-BLOCKS (≤400 lines each)                                    │
-│  Toolbar, ToolSidebar, CanvasFrame, StyleBar, StatusBar, etc.   │
-├─────────────────────────────────────────────────────────────────┤
-│  HOOKS                                                          │
-│  useTheme, useCanvasSize, useKeyboardShortcuts                  │
-├─────────────────────────────────────────────────────────────────┤
-│  TOKENS                                                         │
-│  themes, tools, keyboard shortcuts                              │
-└─────────────────────────────────────────────────────────────────┘
-```
+| Folder | What it owns |
+|---|---|
+| `doodle-go.tsx` | the composition: two documents, and what each control does to the one that is shown |
+| `src/tokens` | themes; the tools of the sidebar with keys, icons and the style each begins with |
+| `src/hooks` | theme, canvas size, tool shortcuts |
+| `src/ui-blocks` | the public blocks, each usable alone |
+| `src/studio` | parts of `DoodleGo` that are not public: the text frame, the marker panel, a drag |
+| `src/arrange.ts`, `src/export-page.ts`, `src/shape-text.ts` | turning the selection, SVG and PNG, the text of a shape |
 
-## Component Hierarchy
+## Rules
 
-```
-DoodleGo (Main)
-├── Header (Block)
-│   ├── Title/Subtitle
-│   └── Toolbar (Block)
-│       ├── ThemeToggle
-│       ├── Undo/Redo buttons
-│       └── Clear/Export buttons
-│
-├── ToolSidebar (Block)
-│   ├── Tool buttons (from TOOL_DEFINITIONS)
-│   └── Toggle buttons (DATA, FX)
-│
-├── Main Content
-│   ├── CanvasFrame (Block)
-│   │   ├── Corner markers
-│   │   ├── Dimension labels
-│   │   └── Doodl component
-│   │
-│   └── StyleBar (Block)
-│       ├── Fill color/opacity
-│       └── Stroke color/width
-│
-├── Right Sidebar
-│   ├── MarkerFX Panel (conditional)
-│   ├── Data Panel (conditional)
-│   └── ShortcutsList
-│
-└── StatusBar (Block)
-    ├── Status items
-    └── Ready indicator
-```
-
-## Usage
-
-### Quick Start
-
-```tsx
-import { DoodleGo } from "@n-uf/doodl-go";
-
-function App() {
-  return (
-    <DoodleGo
-      initialTheme="dark"
-      initialTool="rect"
-      title="My Drawing App"
-      subtitle="v1.0"
-      onShapesChange={(shapes) => saveShapes(shapes)}
-    />
-  );
-}
-```
-
-### Using UI Blocks Directly
-
-```tsx
-import {
-  Header,
-  ToolSidebar,
-  CanvasFrame,
-  StyleBar,
-  StatusBar,
-  useTheme,
-  TOOL_DEFINITIONS,
-} from "@n-uf/doodl-go";
-
-function CustomEditor() {
-  const { tokens, accent, isDark } = useTheme("dark");
-  
-  return (
-    <div>
-      <Header title="Custom" tokens={tokens} />
-      <ToolSidebar
-        tools={TOOL_DEFINITIONS}
-        activeTool={tool}
-        onToolChange={setTool}
-        tokens={tokens}
-        accent={accent}
-      />
-      {/* ... */}
-    </div>
-  );
-}
-```
-
-## API
-
-### DoodleGo Props
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `initialTheme` | `"dark" \| "light"` | `"dark"` | Initial theme |
-| `initialTool` | `DrawTool` | `"select"` | Initial drawing tool |
-| `title` | `string` | `"DOODL"` | Header title |
-| `subtitle` | `string` | `"STUDIO.v1"` | Header subtitle |
-| `textLayerContent` | `ReactNode` | Default text | Custom text layer |
-| `onShapesChange` | `(shapes) => void` | - | Shapes callback |
-
-### Theme Tokens
-
-| Token | Description |
-|-------|-------------|
-| `bg` | Main background |
-| `surface` | Surface background |
-| `text` | Primary text |
-| `textMuted` | Muted text |
-| `textDim` | Dim text |
-| `textDimmer` | Dimmer text |
-| `border` | Border color |
-| `borderHover` | Hover border |
-| `accent` | Accent color name |
-| `gridColor` | Grid line color |
-
-### Tool Definitions
-
-```typescript
-const TOOL_DEFINITIONS = [
-  { id: "select", label: "SELECT", key: "V", symbol: "↖" },
-  { id: "rect", label: "RECT", key: "R", symbol: "□" },
-  { id: "ellipse", label: "ELLIPSE", key: "O", symbol: "○" },
-  { id: "polygon", label: "POLY", key: "P", symbol: "⬡" },
-  { id: "freehand", label: "DRAW", key: "F", symbol: "✎" },
-  { id: "text", label: "TEXT", key: "T", symbol: "A" },
-  { id: "text-highlight", label: "MARK", key: "M", symbol: "▓" },
-  { id: "text-unhighlight", label: "ERASE", key: "U", symbol: "⌫" },
-];
-```
-
-## Line Count Compliance
-
-| Component | Lines | Limit | Status |
-|-----------|-------|-------|--------|
-| `doodle-go.tsx` | ~450 | 600 | ✅ |
-| `toolbar.tsx` | ~80 | 400 | ✅ |
-| `tool-sidebar.tsx` | ~90 | 400 | ✅ |
-| `canvas-frame.tsx` | ~45 | 400 | ✅ |
-| `style-bar.tsx` | ~100 | 400 | ✅ |
-| `status-bar.tsx` | ~55 | 400 | ✅ |
-| `panel.tsx` | ~65 | 400 | ✅ |
-| `header.tsx` | ~110 | 400 | ✅ |
+- **The document is the state.** The active tool, the style, the selection, the undo and the object count are read with
+  `useDocument`. There is no copy of them in React state; only the tool and the style are set on both documents, so
+  a change of mode keeps them.
+- **An undo for each page** (`createHistory({ mode: "per-page" })`), and every control is one step of it: order, turning
+  and clearing too.
+- **The marker look is this package's.** `renderConfig` defaults to `{ markupRenderer: organicMarker() }` here only;
+  `doodl-react` and `doodl-react-pdf` paint highlights crisp. A host's `renderConfig` replaces it, and hides the marker panel.
+- **Tools draw in the document's style.** The studio sets a style with each tool and remembers what the user made of it.
+- **No name of another doodl package is declared again.** What belongs to one is re-exported from there;
+  `COLLISION_ALLOWLIST` in `scripts/api-report.mjs` is empty.

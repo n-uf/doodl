@@ -4,7 +4,7 @@
 - Exported: 2026-12-04T10:00:00Z
 - Notes: 3 (1 exact, 1 text, 1 lost)
 
-These notes were drawn on the live page by a person reviewing it. Each one is a change to make. Find the element by its selector first, then by the selected text or nearby text. Where the status is lost or moved, the page has changed since the note was made, so check the match before editing.
+These notes were drawn on the page in the browser by a person reviewing it. Each one is a change to make. Find the element by its selector first, then by the selected text or nearby text. Where the status is lost or moved, the page has changed since the note was made, so check the match before editing.
 
 ## Note 1 of 3: drawing
 

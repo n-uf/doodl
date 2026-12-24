@@ -28,8 +28,6 @@ interface PooledCanvas {
   physicalWidth: number;
   /** Physical height (device pixels) */
   physicalHeight: number;
-  /** DPR used when canvas was sized */
-  dpr: number;
 }
 
 /**
@@ -68,28 +66,20 @@ function getDevicePixelRatio(): number {
   return typeof window !== "undefined" ? window.devicePixelRatio ?? 1 : 1;
 }
 
+/** The sizes of a canvas: its CSS box and its buffer */
+type CanvasSize = Pick<PooledCanvas, "logicalWidth" | "logicalHeight" | "physicalWidth" | "physicalHeight">;
+
 /**
  * Configure canvas for DPR-aware rendering
  */
-function configureCanvasForDPR(
-  canvas: HTMLCanvasElement,
-  logicalWidth: number,
-  logicalHeight: number,
-  enableHighDPI: boolean
-): { physicalWidth: number; physicalHeight: number; dpr: number } {
-  const dpr = enableHighDPI ? getDevicePixelRatio() : 1;
-  const physicalWidth = Math.round(logicalWidth * dpr);
-  const physicalHeight = Math.round(logicalHeight * dpr);
-
+function configureCanvas(canvas: HTMLCanvasElement, size: CanvasSize): void {
   // Set physical buffer dimensions
-  canvas.width = physicalWidth;
-  canvas.height = physicalHeight;
+  canvas.width = size.physicalWidth;
+  canvas.height = size.physicalHeight;
 
   // Set CSS display dimensions
-  canvas.style.width = `${logicalWidth}px`;
-  canvas.style.height = `${logicalHeight}px`;
-
-  return { physicalWidth, physicalHeight, dpr };
+  canvas.style.width = `${size.logicalWidth}px`;
+  canvas.style.height = `${size.logicalHeight}px`;
 }
 
 // =============================================================================
@@ -125,18 +115,28 @@ export class CanvasPool {
    *
    * @param logicalWidth - Desired canvas width in CSS pixels
    * @param logicalHeight - Desired canvas height in CSS pixels
+   * @param maxDpr - Cap on the pixel ratio (default: none). The buffer is never
+   *   larger than that, also not for a moment: a tall page at a phone's full
+   *   ratio can be over what the browser gives a canvas
    * @returns Canvas element configured for DPR-aware rendering
    */
-  acquire(logicalWidth: number, logicalHeight: number): HTMLCanvasElement {
-    const currentDPR = this._enableHighDPI ? getDevicePixelRatio() : 1;
+  acquire(logicalWidth: number, logicalHeight: number, maxDpr = Infinity): HTMLCanvasElement {
+    const dpr = Math.min(this._enableHighDPI ? getDevicePixelRatio() : 1, maxDpr);
+    const size: CanvasSize = {
+      logicalWidth,
+      logicalHeight,
+      physicalWidth: Math.round(logicalWidth * dpr),
+      physicalHeight: Math.round(logicalHeight * dpr),
+    };
 
-    // Try to find a canvas with matching logical dimensions and DPR
+    // Try to find a canvas with the same CSS size and the same buffer
     for (const pooled of this._pool) {
       if (
         !pooled.inUse &&
-        pooled.logicalWidth === logicalWidth &&
-        pooled.logicalHeight === logicalHeight &&
-        pooled.dpr === currentDPR
+        pooled.logicalWidth === size.logicalWidth &&
+        pooled.logicalHeight === size.logicalHeight &&
+        pooled.physicalWidth === size.physicalWidth &&
+        pooled.physicalHeight === size.physicalHeight
       ) {
         pooled.inUse = true;
         pooled.lastUsed = Date.now();
@@ -147,18 +147,8 @@ export class CanvasPool {
     // Try to find any unused canvas and reconfigure it
     for (const pooled of this._pool) {
       if (!pooled.inUse) {
-        const { physicalWidth, physicalHeight, dpr } = configureCanvasForDPR(
-          pooled.canvas,
-          logicalWidth,
-          logicalHeight,
-          this._enableHighDPI
-        );
-
-        pooled.logicalWidth = logicalWidth;
-        pooled.logicalHeight = logicalHeight;
-        pooled.physicalWidth = physicalWidth;
-        pooled.physicalHeight = physicalHeight;
-        pooled.dpr = dpr;
+        configureCanvas(pooled.canvas, size);
+        Object.assign(pooled, size);
         pooled.inUse = true;
         pooled.lastUsed = Date.now();
 
@@ -169,12 +159,7 @@ export class CanvasPool {
     // Create new canvas if pool not full
     if (this._pool.length < this._maxSize) {
       const canvas = document.createElement("canvas");
-      const { physicalWidth, physicalHeight, dpr } = configureCanvasForDPR(
-        canvas,
-        logicalWidth,
-        logicalHeight,
-        this._enableHighDPI
-      );
+      configureCanvas(canvas, size);
 
       // Pre-initialize context with GPU options
       if (this._useGPUOptimizedContext) {
@@ -185,11 +170,7 @@ export class CanvasPool {
         canvas,
         inUse: true,
         lastUsed: Date.now(),
-        logicalWidth,
-        logicalHeight,
-        physicalWidth,
-        physicalHeight,
-        dpr,
+        ...size,
       });
       this._startPruning();
 
@@ -198,12 +179,7 @@ export class CanvasPool {
 
     // Pool full - create temporary canvas (not pooled)
     const canvas = document.createElement("canvas");
-    configureCanvasForDPR(
-      canvas,
-      logicalWidth,
-      logicalHeight,
-      this._enableHighDPI
-    );
+    configureCanvas(canvas, size);
 
     if (this._useGPUOptimizedContext) {
       canvas.getContext("2d", GPU_OPTIMIZED_CONTEXT_OPTIONS);
@@ -229,21 +205,10 @@ export class CanvasPool {
   ): void {
     const pooled = this._pool.find((p) => p.canvas === canvas);
     if (!pooled) return;
-    const device = this._enableHighDPI ? getDevicePixelRatio() : 1;
     pooled.logicalWidth = logicalWidth;
     pooled.logicalHeight = logicalHeight;
     pooled.physicalWidth = canvas.width;
     pooled.physicalHeight = canvas.height;
-    // The device's ratio when the buffer has it; else the ratio the owner set
-    // (it may cap the device's), which never equals the device's, so a later
-    // acquire reconfigures the canvas
-    pooled.dpr =
-      canvas.width === Math.round(logicalWidth * device) &&
-      canvas.height === Math.round(logicalHeight * device)
-        ? device
-        : logicalWidth > 0
-          ? canvas.width / logicalWidth
-          : 1;
   }
 
   /**

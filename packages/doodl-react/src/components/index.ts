@@ -3,4 +3,4 @@
  */
 
 export { TextEditor } from "./text-editor";
-export type { TextEditorProps, TextEditorState } from "./text-editor";
+export type { TextEditorProps } from "./text-editor";

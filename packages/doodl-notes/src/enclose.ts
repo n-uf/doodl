@@ -2,11 +2,11 @@
  * Closed shapes anchor to what they enclose.
  *
  * An oval or a box drawn loosely around a button is larger than the button, so "the smallest element that holds
- * 80 % of the marks' box" picks the card the button sits in. When the note is one closed mark (an oval, a box, a
- * polygon, or a pen stroke that comes back to where it started) the anchor is what lies inside it:
+ * 80 % of the marks' box" picks the card the button sits in. When the note is one closed mark (an oval, a box, or
+ * a pen stroke that comes back to where it started) the anchor is what lies inside it:
  * 1. the element under the mark's centre (the overlay's own host is skipped), then its ancestors, as long as the
  *    ancestor is still enclosed: at least 70 % of its box lies inside the mark (a 5 x 5 grid of points, tested
- *    with the core's `isPointInShape`). The climb passes a button's inner `span` and stops below the card, which
+ *    with the core's `hitTest`). The climb passes a button's inner `span` and stops below the card, which
  *    lies mostly outside the mark;
  * 2. it is taken only if it holds at most one control, no other control lies inside the mark, and it fills at
  *    least a tenth of the mark's inside and at least twice as much as **the sum of all other content** (a 9 x 9
@@ -18,8 +18,9 @@
  * Open marks (underlines, strike-throughs, brackets) and notes of several marks never come here.
  */
 
-import { getShapeBounds, isPointInShape } from "@n-uf/doodl";
-import type { DrawShape, FreehandShape } from "@n-uf/doodl";
+import { schema } from "./marks";
+import type { Mark } from "./marks";
+import { shapesBox } from "./shape-geometry";
 
 const CONTROLS = "a,button,input,select,textarea,summary,[role=button],[role=link]";
 
@@ -41,23 +42,22 @@ function grid(n: number, r: Rect, visit: (x: number, y: number) => void): void {
  * overlay's own.
  */
 export function enclosedElement(
-  shapes: readonly DrawShape[],
+  shapes: readonly Mark[],
   doc: Document,
   skip: (element: Element) => boolean,
 ): Element | undefined {
-  const mark = shapes[0] as FreehandShape | undefined;
-  if (!mark || shapes.length > 1) return undefined;
-  const b = getShapeBounds(mark);
-  const [first, last] = [mark.points?.[0], mark.points?.at(-1)];
-  // A pen stroke is a loop when its ends are close (a third of its size); the other closed types have an interior as they are.
-  const closed =
-    mark.type === "freehand"
-      ? mark.closed || (first && last && Math.hypot(first.x - last.x, first.y - last.y) <= Math.max(b.width, b.height) / 3)
-      : /^(rect|ellipse|polygon)$/.test(mark.type);
-  if (!closed) return undefined;
+  const [mark] = shapes;
+  const b = shapesBox(shapes);
+  // (A line has no inside.)
+  if (!mark || !b || shapes.length > 1 || mark.type === "line") return undefined;
+  if (mark.type === "freehand" && !mark.closed) {
+    // A pen stroke is a loop when its ends are close (a third of its size); the other closed types have an interior as they are.
+    const [first, last] = [mark.points[0]!, mark.points.at(-1)!];
+    if (Math.hypot(first.x - last.x, first.y - last.y) > Math.max(b.width, b.height) / 3) return undefined;
+  }
   // The core tests the inside of a shape that has a fill.
-  const solid = { ...mark, closed: true, style: { ...mark.style, fill: "#000" } };
-  const inside = (x: number, y: number): boolean => isPointInShape({ x, y }, solid, 0);
+  const solid = { ...mark, ...(mark.type === "freehand" ? { closed: true } : {}), style: { fill: "#000", stroke: "none" } } as Mark;
+  const inside = (x: number, y: number): boolean => schema.hitTest(solid, { x, y }).hit;
   const root = doc.body ?? doc.documentElement;
   const topAt = (x: number, y: number): Element | undefined =>
     doc.elementsFromPoint(x, y).find((element) => root.contains(element) && !skip(element));

@@ -32,7 +32,8 @@ import { gripFor, movable } from "./drag";
 import { el } from "./dom";
 import type { Note } from "./notes";
 import { pressSwatch, swatches } from "./palette";
-import { clearOf, isApple, placeNear } from "./ui";
+import { clearOf, draftLine, isApple, placeNear } from "./ui";
+import type { PeerDraft } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
 
@@ -71,6 +72,8 @@ export interface CommentFormOptions {
    * and `other` is what they had typed.
    */
   onElsewhere?(kept: boolean, other: string): void;
+  /** The person types: the text as it is in the field at each key, and undefined when they stopped a while ago or left the field. */
+  onTyping?(text: string | undefined): void;
   /** An edit in place (the open note): the field grows with what is typed (`onGrow` tells the caller it did). */
   inline?: { onGrow(): void };
 }
@@ -125,6 +128,28 @@ export function changedBesideComment(was: Note, now: Note): boolean {
 
 /** How many of the texts a field had are remembered (see `CommentField.take`). */
 const PAST_TEXTS = 50;
+
+/** Someone who has not pressed a key for this long is not typing any more. */
+export const TYPING_REST_MS = 2000;
+
+/** Tells of what is typed in a field, and once that it ended: when the typing rests, and when the field goes (`end`). */
+export function typingTeller(win: Window, tell: (text: string | undefined) => void): { typed(text: string): void; end(): void } {
+  let rest: number | undefined;
+  const end = (): void => {
+    if (rest === undefined) return;
+    win.clearTimeout(rest);
+    rest = undefined;
+    tell(undefined);
+  };
+  return {
+    typed(text) {
+      win.clearTimeout(rest);
+      rest = win.setTimeout(end, TYPING_REST_MS);
+      tell(text);
+    },
+    end,
+  };
+}
 
 let described = 0;
 
@@ -217,10 +242,12 @@ export function commentForm(options: CommentFormOptions): CommentField {
     held = undefined;
     if (came) took(came.comment, came.more);
   }
+  const typing = options.onTyping && typingTeller(win, options.onTyping);
   field.addEventListener("input", () => {
     typed = true;
     if (inline) grow();
     later();
+    typing?.typed(field.value);
   });
   field.addEventListener("compositionstart", () => (composing = true));
   field.addEventListener("compositionend", () => {
@@ -250,6 +277,8 @@ export function commentForm(options: CommentFormOptions): CommentField {
       composing = false;
       settle();
       flush();
+      // (Last: what was typed is saved first, so the others have the text when they hear that the typing ended.)
+      typing?.end();
       win.removeEventListener("pagehide", onHide, true);
       form.remove();
     },
@@ -275,6 +304,8 @@ export interface CommentBox extends CommentField {
   recolor(color: string): void;
   /** Place the box again (the dock moved, turned or changed size). */
   place(): void;
+  /** What someone else is typing in this note now, or nothing. */
+  setDraft(draft: PeerDraft | undefined): void;
 }
 
 const WIDTH = 288;
@@ -302,7 +333,8 @@ export function openCommentField(options: CommentOptions): CommentBox {
   );
   colors.addEventListener("mousedown", (event) => event.preventDefault());
   for (const swatch of colors.querySelectorAll<HTMLElement>("button")) guardKeys(swatch);
-  form.append(colors);
+  const draft = draftLine(doc);
+  form.append(draft.element, colors);
   // The header is what the box is moved by (with the grip, and the frame).
   const grip = gripFor(doc, "Move this box");
   const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, el(doc, "i", { className: "dot" }), doc.createTextNode(options.title));
@@ -328,6 +360,7 @@ export function openCommentField(options: CommentOptions): CommentBox {
       pressSwatch(colors, color);
     },
     place,
+    setDraft: draft.show,
     follow(next) {
       box = next;
       place();

@@ -1,40 +1,44 @@
 "use client";
 
 /**
- * The studio's controller: owns every piece of state, wires the Doodl memo canvas and the per-page PDF
- * annotation layers, and hands the chrome one `StudioApi` (see types.ts). The surfaces (memo-doc.tsx,
- * pdf-doc.tsx) get the `internal` bundle.
+ * The studio's controller: owns every piece of state, the document of the memo and that of the PDF shown, and hands the
+ * chrome one `StudioApi` (see types.ts). The surfaces (memo-doc.tsx, pdf-doc.tsx) get the `internal` bundle.
  */
 
+import { DEFAULT_STYLE, HIGHLIGHT_STYLE, type DoodlDocument, type PageId, type PageSnapshot, type ShapeStyle } from "@n-uf/doodl";
 import {
-  createFromShapes,
-  DEFAULT_MARKER_SETTINGS,
-  DEFAULT_SHAPE_STYLE,
-  DEFAULT_TEXT_HIGHLIGHT_STYLE,
-  getShapeBounds,
-  isEditableKeyboardTarget,
-  resolveBehavior,
-  setMarkerSettings,
-  type DrawShape,
-  type DrawTool,
-  type MarkerSettings,
-  type ShapeStyle,
-} from "@n-uf/doodl";
-import type { DoodlRef, PageAnnotationController } from "@n-uf/doodl-react";
+  annotationSchema,
+  createAnnotationDocument,
+  setPageShapes,
+  useDocument,
+  type AnnotationShape,
+  type AnnotationToolId,
+  type DoodlCanvasRef,
+} from "@n-uf/doodl-react";
 import {
+  getAnnotationDisplayInfo,
   getAnnotationTextLayersByPage,
+  getAnnotationType,
+  parsePdfAnnotations,
   PDF_TEXT_LAYER_SELECTOR,
+  pdfPageId,
+  pdfPageNumber,
   useCyclingFitMode,
   usePdfAnnotations,
   usePdfFind,
   usePdfViewportScale,
   type PdfSource,
 } from "@n-uf/doodl-react-pdf";
+import { isEditableKeyboardTarget } from "@n-uf/doodl/keyboard";
+import { organicMarker } from "@n-uf/doodl/shapes";
+import { serializeState } from "@n-uf/doodl/state";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { flushSync } from "react-dom";
 import { useStudio } from "@/components/providers";
 import { documentKey, fileFingerprint, whyNot, type DrawingDocument, type PlacedShape } from "@/lib/drawings";
+import { MARKER_RENDER_CONFIG } from "@/lib/marker";
 import { followDesktopLook, studioStorage } from "@/lib/preview-frame";
+import { useCaptureText } from "./shape-text";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
 import { leastScroll } from "./mark-nav";
@@ -48,6 +52,7 @@ import {
   FONT_FAMILIES,
   type FlashRect,
   type ImportResult,
+  type MarkerFx,
   type PanelTab,
   type PdfView,
   type ShapeEntry,
@@ -71,7 +76,7 @@ interface PdfDocEntry {
   /** opened by the user (can be closed); the sample cannot */
   own: boolean;
   /** the marks while another PDF is shown */
-  marks: Map<number, DrawShape[]> | null;
+  marks: PdfMarks | null;
   page: number;
   /** last time it was shown (ms) */
   used: number;
@@ -83,20 +88,27 @@ const PREFS_KEY = "doodl-studio-prefs";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const MEMO_SELECTOR = "[data-text-layer]";
 const PDF_SELECTOR = ".react-pdf__Page__textContent";
+/** The one page of the memo's document. */
+const MEMO_PAGE = "main";
 
 /** The Space default look: blue ink with a light fill. */
-const BASE_STYLE: ShapeStyle = { ...DEFAULT_SHAPE_STYLE, stroke: "#2f6df6", fill: "#2f6df6", fillOpacity: 0.18, strokeWidth: 2 };
-
-const SHAPE_LABELS: Record<string, string> = {
-  "text-highlight": "Highlight",
-  rect: "Rectangle",
-  ellipse: "Ellipse",
-  polygon: "Polygon",
-  freehand: "Freehand",
-  text: "Text",
+const BASE_STYLE: ShapeStyle = { ...DEFAULT_STYLE, stroke: "#2f6df6", fill: "#2f6df6", fillOpacity: 0.18, strokeWidth: 2 };
+/** The marker: the yellow of a highlighter, a touch stronger than the library's. */
+const MARKER_STYLE: ShapeStyle = { ...HIGHLIGHT_STYLE, fillOpacity: 0.4 };
+/** The wavy marker as `organicMarker()` draws it, for the Marker FX sliders. */
+const DEFAULT_FX: MarkerFx = {
+  edgeSegments: 8,
+  waveAmplitude: 1.5,
+  endTaper: 0.3,
+  capsuleRatio: 0.4,
+  glowOpacity: 0.3,
+  mainOpacity: 0.8,
+  centerOpacity: 0.5,
+  glowExpand: 1,
+  centerInset: 0.15,
 };
 
-const TOOL_KEYS: Record<string, DrawTool> = {
+const TOOL_KEYS: Record<string, AnnotationToolId> = {
   v: "select",
   r: "rect",
   o: "ellipse",
@@ -104,12 +116,42 @@ const TOOL_KEYS: Record<string, DrawTool> = {
   f: "freehand",
   t: "text",
   m: "text-highlight",
-  u: "text-unhighlight",
+  u: "text-erase",
 };
+
+/** The marks of a PDF by page number. */
+type PdfMarks = ReadonlyMap<number, PageSnapshot<AnnotationShape>>;
+
+function readPdfMarks(doc: DoodlDocument<AnnotationShape>): PdfMarks {
+  const pages = doc.pageIds.flatMap((id) => {
+    const n = pdfPageNumber(id);
+    const shapes = doc.getPageSnapshot(id);
+    return n !== null && shapes.length ? [[n, shapes] as const] : [];
+  });
+  return new Map(pages.sort(([a], [b]) => a - b));
+}
+
+/** Replaces the marks of every page by these; the undo begins anew. */
+function loadPdfMarks(doc: DoodlDocument<AnnotationShape>, marks: PdfMarks): void {
+  for (const id of doc.pageIds) {
+    const n = pdfPageNumber(id);
+    if (n === null || !marks.has(n)) setPageShapes(doc, id, []);
+  }
+  marks.forEach((shapes, page) => {
+    const id = pdfPageId(page);
+    if (!doc.pageIds.includes(id)) doc.setPage(id);
+    setPageShapes(doc, id, shapes);
+  });
+  doc.clearHistory();
+}
 
 /** Everything the document surfaces need beyond the chrome API. */
 export interface StudioInternal {
-  doodlRef: MutableRefObject<DoodlRef | null>;
+  memoDoc: DoodlDocument<AnnotationShape>;
+  /** the document of the PDF shown: its marks by page */
+  pdfDoc: DoodlDocument<AnnotationShape>;
+  /** the memo's canvas */
+  doodlRef: MutableRefObject<DoodlCanvasRef | null>;
   deskRef: MutableRefObject<HTMLDivElement | null>;
   cardRef: MutableRefObject<HTMLDivElement | null>;
   fileInputRef: MutableRefObject<HTMLInputElement | null>;
@@ -119,30 +161,16 @@ export interface StudioInternal {
   isPhone: boolean;
   /** A phone held sideways. */
   isSideways: boolean;
-  // memo
-  onMemoShapes: (shapes: DrawShape[]) => void;
-  onMemoSelection: (ids: string[]) => void;
-  onMemoHistory: (h: { canUndo: boolean; canRedo: boolean }) => void;
-  onMemoStyle: (s: ShapeStyle) => void;
-  onMemoTool: (t: DrawTool) => void;
   // pdf
   pdfMounted: boolean;
   pdfSource: PdfSource;
   pdfFileKey: number;
-  /** changes when the marks are replaced and the pages must forget their undo history */
-  pdfMarksKey: number;
   pdfScale: number;
   pdfDims: { width: number; height: number } | null;
   onPdfDims: (d: { width: number; height: number }) => void;
   onPdfLoad: (n: number) => void;
-  annotations: Map<number, DrawShape[]>;
-  onPageShapes: (page: number, shapes: DrawShape[]) => void;
-  onPageHistory: (page: number, h: { canUndo: boolean; canRedo: boolean }) => void;
-  getPageRef: (page: number) => MutableRefObject<PageAnnotationController | null>;
-  getOverlayShapes: (page: number) => DrawShape[];
   onTextLayer: () => void;
   mergeHighlights: boolean;
-  refreshSelection: () => void;
 }
 
 /** The desk's height that nothing floats over at the bottom (studio.css: its scroll padding says how much does). */
@@ -150,12 +178,10 @@ function clearHeight(desk: HTMLElement): number {
   return desk.getBoundingClientRect().height - (parseFloat(getComputedStyle(desk).scrollPaddingBottom) || 0);
 }
 
-/** Drops a polygon under way (the library does that when the tool changes) and the selection. */
-function stopWork(canvas: Pick<PageAnnotationController, "getTool" | "setTool" | "select">): void {
-  const tool = canvas.getTool();
-  canvas.setTool(tool === "select" ? "rect" : "select");
-  canvas.setTool(tool);
-  canvas.select([]);
+/** Drops a polygon under way and the selection. */
+function stopWork(doc: DoodlDocument<AnnotationShape>): void {
+  doc.cancelGesture();
+  doc.clearSelection();
 }
 
 function clampScale(s: number): number {
@@ -165,20 +191,43 @@ function clampScale(s: number): number {
 /** `covered`: the phone view is over the document, so the keys that act on it (tools, pages, undo, delete) do nothing. */
 export function useStudioController({ covered = false }: { covered?: boolean } = {}): { api: StudioApi; internal: StudioInternal } {
   // ── refs ────────────────────────────────────────────────────────────────
-  const doodlRef = useRef<DoodlRef | null>(null);
+  const doodlRef = useRef<DoodlCanvasRef | null>(null);
   const deskRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const pageRefs = useRef(new Map<number, MutableRefObject<PageAnnotationController | null>>());
-  const getPageRef = useCallback((page: number) => {
-    let r = pageRefs.current.get(page);
-    if (!r) {
-      r = { current: null };
-      pageRefs.current.set(page, r);
-    }
-    return r;
-  }, []);
-  const ctrlOf = useCallback((page: number): PageAnnotationController | null => pageRefs.current.get(page)?.current ?? null, []);
+
+  // ── documents of the marks ──────────────────────────────────────────────
+  // one for the memo, one for the PDF shown; the highlighter draws in the style the bar gives (`toolColors`)
+  const [memoDoc] = useState(() =>
+    createAnnotationDocument({
+      pages: [{ id: MEMO_PAGE }],
+      tool: "select",
+      style: BASE_STYLE,
+      toolColors: "document",
+      renderConfig: MARKER_RENDER_CONFIG,
+    }),
+  );
+  const { doc: pdfDoc, importAnnotations } = usePdfAnnotations({
+    tool: "select",
+    style: BASE_STYLE,
+    toolColors: "document",
+    renderConfig: MARKER_RENDER_CONFIG,
+  });
+  const memoState = useDocument(memoDoc);
+  const pdfState = useDocument(pdfDoc);
+  /** the page of the last change on the PDF, for undo */
+  const lastEdited = useRef<PageId>(pdfPageId(1));
+  // Held as state, not read off `pdfState`: it has to change in the same render as the PDF shown, so the marks of one
+  // PDF are never taken for those of another.
+  const [annotations, setAnnotations] = useState<PdfMarks>(() => readPdfMarks(pdfDoc));
+  useLayoutEffect(
+    () =>
+      pdfDoc.on("change", ({ origin, pageIds }) => {
+        setAnnotations(readPdfMarks(pdfDoc));
+        if (origin === "user") lastEdited.current = pageIds[0] ?? lastEdited.current;
+      }),
+    [pdfDoc],
+  );
 
   const isNarrow = useMediaQuery(NARROW_QUERY);
   const isPhone = useMediaQuery(PHONE_QUERY);
@@ -281,31 +330,36 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const [pdfFileKey, setPdfFileKey] = useState(0);
 
   // ── tools & style ───────────────────────────────────────────────────────
-  const [tool, setToolState] = useState<DrawTool>("select");
+  const [tool, setToolState] = useState<AnnotationToolId>("select");
   const [style, setStyleState] = useState<ShapeStyle>({ ...BASE_STYLE });
   const shapeStyleRef = useRef<ShapeStyle>({ ...BASE_STYLE });
 
   const styleRef = useRef<ShapeStyle>({ ...BASE_STYLE });
-  const toolRef = useRef<DrawTool>("select");
-  const applyStyle = useCallback((next: ShapeStyle) => {
-    styleRef.current = next;
-    setStyleState(next);
-    doodlRef.current?.setStyle(next);
-  }, []);
+  const toolRef = useRef<AnnotationToolId>("select");
+  const applyStyle = useCallback(
+    (next: ShapeStyle) => {
+      styleRef.current = next;
+      setStyleState(next);
+      memoDoc.setStyle(next);
+      pdfDoc.setStyle(next);
+    },
+    [memoDoc, pdfDoc],
+  );
 
   const setTool = useCallback(
-    (t: DrawTool) => {
+    (t: AnnotationToolId) => {
       toolRef.current = t;
       setToolState(t);
-      doodlRef.current?.setTool(t);
-      if (t === "text-highlight") applyStyle({ ...DEFAULT_TEXT_HIGHLIGHT_STYLE });
+      memoDoc.setTool(t);
+      pdfDoc.setTool(t);
+      if (t === "text-highlight") applyStyle({ ...MARKER_STYLE });
       else if (t === "text") {
         // Notes are plain filled text (an outline would make them bold and squashed): the line colour becomes the text colour.
         const base = shapeStyleRef.current;
         applyStyle({ ...base, fill: base.stroke && base.stroke !== "none" ? base.stroke : "#2f6df6", fillOpacity: 1, stroke: "none", strokeWidth: 0 });
       } else applyStyle({ ...shapeStyleRef.current });
     },
-    [applyStyle],
+    [applyStyle, memoDoc, pdfDoc],
   );
   const setStyle = useCallback(
     (patch: Partial<ShapeStyle>) => {
@@ -326,22 +380,31 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const stylePatchRef = useRef<{ patch: Partial<ShapeStyle>; timer: ReturnType<typeof setTimeout> | null }>({ patch: {}, timer: null });
 
   // ── text notes' font ────────────────────────────────────────────────────
-  // The picker's choice is the library's text style for the next note (<Doodl textStyle>, <PdfAnnotationPage textStyle>); the colour is the
-  // line colour, which the library follows while no text colour is set. A note that is already placed is changed here:
-  // the library's text style applies to the next note only.
+  // The picker's choice is the documents' text style for the next note; the colour is the line colour, which the library
+  // follows while no text colour is set. A note that is already placed is changed here: the text style applies to the
+  // next note only.
   const [textStyle, setTextStyleState] = useState<TextStyleChoice>({ family: FONT_FAMILIES[0]!.family, size: 16 });
   const textStyleRef = useRef(textStyle);
+  useLayoutEffect(() => {
+    const next = { fontFamily: textStyle.family, fontSize: textStyle.size };
+    memoDoc.setTextStyle(next);
+    pdfDoc.setTextStyle(next);
+  }, [memoDoc, pdfDoc, textStyle]);
   const restyleText = useCallback(
-    (kind: DocKind, page: number | undefined, ids: string[], font: TextStyleChoice) => {
-      if (!ids.length) return;
+    (kind: DocKind, ids: string[], font: TextStyleChoice) => {
+      const target = kind === "memo" ? memoDoc : pdfDoc;
       queueMicrotask(() => {
-        const patch = { fontFamily: font.family, fontSize: font.size };
-        const updates = ids.map((id) => ({ id, updates: patch as Partial<DrawShape> }));
-        if (kind === "memo") doodlRef.current?.doodl?.updateShapes(updates);
-        else if (page !== undefined) ctrlOf(page)?.updateShapes(updates);
+        target.transact(
+          "Restyle text",
+          (tx) => {
+            for (const id of ids)
+              if (tx.get(id)) tx.update(id, (sh) => (sh.type === "text" ? { ...sh, fontFamily: font.family, fontSize: font.size } : sh));
+          },
+          { origin: "user" },
+        );
       });
     },
-    [ctrlOf],
+    [memoDoc, pdfDoc],
   );
 
   styleSelectedRef.current = (patch) => {
@@ -355,46 +418,35 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       const ids = selIdsRef.current;
       if (!ids.length) return;
       // a note is plain filled text: the line colour is its colour, and it has no outline to widen
-      const styled = (sh: DrawShape): ShapeStyle => {
+      const styled = (sh: AnnotationShape): ShapeStyle => {
         if (sh.type !== "text") return { ...sh.style, ...merged };
         const { stroke, strokeWidth: _w, ...rest } = merged;
         return { ...sh.style, ...rest, ...(stroke !== undefined && rest.fill === undefined ? { fill: stroke } : {}) };
       };
-      // one call per document or page: the library makes it one undo step and keeps the selection
-      if (docKindRef.current === "memo") {
-        const live = doodlRef.current?.shapes ?? [];
-        doodlRef.current?.doodl?.updateShapes(
-          ids.flatMap((id) => {
-            const sh = live.find((s) => s.id === id);
-            return sh ? [{ id, updates: { style: styled(sh) } as Partial<DrawShape> }] : [];
-          }),
+      // one step of undo per page, as each page has its own
+      const target = docKindRef.current === "memo" ? memoDoc : pdfDoc;
+      const pages = new Map<PageId, string[]>();
+      for (const id of ids) {
+        const at = target.getPageOf(id);
+        if (at !== undefined) (pages.get(at) ?? pages.set(at, []).get(at)!).push(id);
+      }
+      for (const list of pages.values()) {
+        target.transact(
+          "Restyle",
+          (tx) => {
+            for (const id of list) if (tx.get(id)) tx.update(id, (sh) => ({ ...sh, style: styled(sh) }));
+          },
+          { origin: "user" },
         );
-      } else {
-        const pages = new Map<number, Set<string>>();
-        for (const e of entriesRef.current) if (e.page !== undefined && ids.includes(e.shape.id)) (pages.get(e.page) ?? pages.set(e.page, new Set()).get(e.page)!).add(e.shape.id);
-        for (const [page, set] of pages) {
-          const c = ctrlOf(page);
-          if (!c) continue;
-          c.updateShapes(c.getShapes().filter((sh) => set.has(sh.id)).map((sh) => ({ id: sh.id, updates: { style: styled(sh) } as Partial<DrawShape> })));
-        }
       }
     }, 120);
   };
 
-  // ── memo shapes ─────────────────────────────────────────────────────────
-  const [memoShapes, setMemoShapes] = useState<DrawShape[]>([]);
-  const [memoSel, setMemoSel] = useState<string[]>([]);
-  const [memoHist, setMemoHist] = useState({ canUndo: false, canRedo: false });
-
   // ── PDF state ───────────────────────────────────────────────────────────
-  const { annotations, setPageAnnotations, clearAllAnnotations, importAnnotations } = usePdfAnnotations();
   const [pdfDims, setPdfDims] = useState<{ width: number; height: number } | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [page, setPageState] = useState(1);
   const [view, setViewState] = useState<PdfView>("scroll");
-  const [pdfSel, setPdfSel] = useState<string[]>([]);
-  const [pageHist, setPageHist] = useState<Record<number, { canUndo: boolean; canRedo: boolean }>>({});
-  const lastEdited = useRef(1);
   const [textVersion, setTextVersion] = useState(0);
   const textBump = useRef<number | null>(null);
   const onTextLayer = useCallback(() => {
@@ -533,7 +585,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     return getAnnotationTextLayersByPage(PDF_TEXT_LAYER_SELECTOR, desk).get(p) ?? null;
   }, []);
   const getFindScale = useCallback(() => scale, [scale]);
-  const find = usePdfFind({ pages: findPages, getTextLayer: getFindTextLayer, getScale: getFindScale });
+  // the matches are shown by the document, on top of the marks and apart from them
+  const find = usePdfFind({ pages: findPages, getTextLayer: getFindTextLayer, getScale: getFindScale, doc: pdfDoc });
   const setFindOpen = useCallback(
     (v: boolean) => {
       setFindOpenState(v);
@@ -542,26 +595,25 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     [find],
   );
 
-  // Locate the active match once per next/previous step (not on every scroll): scroll it to the middle, then ping it.
+  // Scroll the active match to the middle once per next/previous step (not on every scroll). It flashes by itself.
   const lastLocate = useRef(0);
   useEffect(() => {
     const m = find.activeMatch;
     if (doc !== "pdf" || !m || find.locateToken === lastLocate.current) return;
     lastLocate.current = find.locateToken;
+    const match = find.getShapesForPage(m.page).find((s) => s.id === m.shapeId);
+    if (!match) return;
     const desk = deskRef.current;
     if (view === "scroll" && desk) {
       const pageEl = desk.querySelector<HTMLElement>(`.pcont[data-pn="${m.page}"]`);
-      const shape = find.getShapesForPage(m.page).find((s) => s.id === m.shapeId);
-      if (pageEl && shape) {
+      if (pageEl) {
         const dr = desk.getBoundingClientRect();
         const pr = pageEl.getBoundingClientRect();
-        const b = getShapeBounds(shape);
-        const y = desk.scrollTop + (pr.top - dr.top) + (b.y + b.height / 2) * scale;
+        const y = desk.scrollTop + (pr.top - dr.top) + (match.y + match.height / 2) * scale;
         desk.scrollTo({ top: Math.max(0, y - clearHeight(desk) / 2), behavior: "smooth" });
       }
     }
-    ctrlOf(m.page)?.ping(m.shapeId, { type: "locateFlash" });
-  }, [find.locateToken, find.activeMatch, find.getShapesForPage, doc, view, scale, ctrlOf]);
+  }, [find.locateToken, find.activeMatch, find.getShapesForPage, doc, view, scale]);
 
   // ── shapes (entries, counts) ────────────────────────────────────────────
   const pdfEntries = useMemo<ShapeEntry[]>(() => {
@@ -571,9 +623,11 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       .forEach((p) => (annotations.get(p) ?? []).forEach((shape) => out.push({ shape, page: p })));
     return out;
   }, [annotations]);
-  const memoEntries = useMemo<ShapeEntry[]>(() => memoShapes.map((shape) => ({ shape })), [memoShapes]);
+  const memoShapes = memoState.pages.get(MEMO_PAGE);
+  const memoEntries = useMemo<ShapeEntry[]>(() => (memoShapes ?? []).map((shape) => ({ shape })), [memoShapes]);
   const entries = doc === "pdf" ? pdfEntries : memoEntries;
-  const selectedIds = doc === "pdf" ? pdfSel : memoSel;
+  const selection = doc === "pdf" ? pdfState.selection : memoState.selection;
+  const selectedIds = useMemo(() => [...selection.ids], [selection]);
   const selected = useMemo(
     () => (selectedIds.length === 1 ? (entries.find((e) => e.shape.id === selectedIds[0]) ?? null) : null),
     [entries, selectedIds],
@@ -593,16 +647,16 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       // the placed note follows after a short gather, so dragging the Size slider is one history step, not one per tick
       if (noteTimer.current) clearTimeout(noteTimer.current);
       if (selected && selected.shape.type === "text") {
-        const target = { doc, page: selected.page, id: selected.shape.id };
+        const target = { doc, id: selected.shape.id };
         noteTimer.current = setTimeout(() => {
           noteTimer.current = null;
-          restyleText(target.doc, target.page, [target.id], next); // this call's choice, not whatever a later selection set
+          restyleText(target.doc, [target.id], next); // this call's choice, not whatever a later selection set
         }, 120);
       }
     },
     [selected, doc, restyleText],
   );
-  const selectedNote = selected && selected.shape.type === "text" ? (selected.shape as unknown as { fontFamily?: string; fontSize?: number }) : null;
+  const selectedNote = selected && selected.shape.type === "text" ? selected.shape : null;
   useEffect(() => {
     if (!selectedNote?.fontFamily || !selectedNote.fontSize) return;
     const next = { family: selectedNote.fontFamily, size: selectedNote.fontSize };
@@ -617,49 +671,17 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     return c;
   }, [annotations]);
 
-  const annotationsRef = useRef(annotations);
-  // a layout effect: a later one could put these back after showPdf has set the next PDF's
-  useLayoutEffect(() => {
-    annotationsRef.current = annotations;
-  }, [annotations]);
-  /** `pdfFileKey` as of the last PDF chosen, which may not be drawn yet */
-  const fileKeyNow = useRef(0);
-
   // ── surface callbacks ───────────────────────────────────────────────────
-  const onMemoShapes = useCallback(
-    (raw: DrawShape[]) => {
-      setMemoShapes(raw.filter((s) => resolveBehavior(s.behavior).persisted));
-    },
-    [],
-  );
-  const onMemoSelection = useCallback((ids: string[]) => setMemoSel(ids), []);
-  const onMemoHistory = useCallback((h: { canUndo: boolean; canRedo: boolean }) => setMemoHist(h), []);
-  const onMemoStyle = useCallback((s: ShapeStyle) => {
-    styleRef.current = { ...styleRef.current, ...s };
-    setStyleState(styleRef.current);
-  }, []);
-  const onMemoTool = useCallback((t: DrawTool) => {
-    toolRef.current = t;
-    setToolState(t);
-  }, []);
-
-  // The pages have this with the key of their own PDF, so a change from one that has just left is told apart.
-  const onPageShapes = useCallback(
-    (p: number, raw: DrawShape[]) => {
-      if (pdfFileKey !== fileKeyNow.current) return;
-      lastEdited.current = p;
-      const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
-      const next = new Map(annotationsRef.current);
-      if (shapes.length) next.set(p, shapes);
-      else next.delete(p);
-      annotationsRef.current = next;
-      setPageAnnotations(p, shapes);
-    },
-    [setPageAnnotations, pdfFileKey],
-  );
-  const onPageHistory = useCallback((p: number, h: { canUndo: boolean; canRedo: boolean }) => {
-    setPageHist((prev) => (prev[p]?.canUndo === h.canUndo && prev[p]?.canRedo === h.canRedo ? prev : { ...prev, [p]: h }));
-  }, []);
+  // the words under an area mark are stored with it
+  useCaptureText(memoDoc, () => {
+    const layer = cardRef.current?.querySelector<HTMLElement>(`#memo ${MEMO_SELECTOR}`);
+    return layer ? { layer, scale: 1 } : null;
+  });
+  useCaptureText(pdfDoc, (id) => {
+    const desk = deskRef.current;
+    const layer = desk ? getAnnotationTextLayersByPage(PDF_TEXT_LAYER_SELECTOR, desk).get(pdfPageNumber(id) ?? 0) : undefined;
+    return layer ? { layer, scale } : null;
+  });
   const onPdfDims = useCallback((d: { width: number; height: number }) => {
     setPdfDims((prev) => (prev && prev.width === d.width && prev.height === d.height ? prev : d));
   }, []);
@@ -668,102 +690,62 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     setPageState((p) => Math.min(p, n));
   }, []);
 
-  const refreshSelection = useCallback(() => {
-    requestAnimationFrame(() => {
-      const ids: string[] = [];
-      pageRefs.current.forEach((r) => {
-        const c = r.current;
-        if (c) ids.push(...c.getSelectedIds());
-      });
-      setPdfSel((prev) => (prev.length === ids.length && prev.every((x, i) => x === ids[i]) ? prev : ids));
-    });
-  }, []);
-  // PDF selection has no callback: read it back after pointer / key input on the desk.
+  // A press on a page drops what is selected on the other pages, so there is one selection at a time.
   useEffect(() => {
-    if (doc !== "pdf") return;
     const desk = deskRef.current;
-    if (!desk) return;
-    const h = () => refreshSelection();
-    // a press on a page drops the selections of the other pages, so there is one selection at a time
+    if (doc !== "pdf" || !desk) return;
     const down = (e: PointerEvent) => {
       const p = Number((e.target as Element | null)?.closest?.<HTMLElement>(".pcont")?.dataset.pn);
       if (!p) return;
-      pageRefs.current.forEach((r, q) => {
-        if (q !== p) r.current?.select([]);
-      });
+      const { byPage } = pdfDoc.getSelection();
+      const id = pdfPageId(p);
+      if ([...byPage.keys()].some((q) => q !== id)) pdfDoc.select(byPage.get(id) ?? []);
     };
     desk.addEventListener("pointerdown", down, true);
-    desk.addEventListener("pointerup", h);
-    window.addEventListener("keyup", h);
-    return () => {
-      desk.removeEventListener("pointerdown", down, true);
-      desk.removeEventListener("pointerup", h);
-      window.removeEventListener("keyup", h);
+    return () => desk.removeEventListener("pointerdown", down, true);
+  }, [doc, pdfDoc]);
+  // A half-drawn polygon is in no snapshot of a document: Undo is offered for it after the press that set a corner.
+  const [, setDrawing] = useState(false);
+  useEffect(() => {
+    let frame = 0;
+    const read = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setDrawing(memoDoc.hasGesture || pdfDoc.hasGesture));
     };
-  }, [doc, refreshSelection]);
+    window.addEventListener("pointerup", read);
+    window.addEventListener("keyup", read);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointerup", read);
+      window.removeEventListener("keyup", read);
+    };
+  }, [memoDoc, pdfDoc]);
 
   // ── history ─────────────────────────────────────────────────────────────
-  const pdfCanUndo = Object.values(pageHist).some((h) => h.canUndo);
-  const pdfCanRedo = Object.values(pageHist).some((h) => h.canRedo);
+  const pdfCanUndo = pdfDoc.pageIds.some((id) => pdfDoc.canUndo(id));
+  const pdfCanRedo = pdfDoc.pageIds.some((id) => pdfDoc.canRedo(id));
   // the page to undo / redo on: the last edited one, then the current one, then any with live history
   const pickPage = useCallback(
-    (kind: "canUndo" | "canRedo") => {
-      const live = (p: number) => {
-        const c = ctrlOf(p);
-        return !!c && (kind === "canUndo" ? c.canUndo() : c.canRedo());
-      };
-      return [lastEdited.current, page, ...Object.keys(pageHist).map(Number)].find(live) ?? null;
-    },
-    [pageHist, page, ctrlOf],
+    (kind: "canUndo" | "canRedo") =>
+      [lastEdited.current, pdfPageId(page), ...pdfDoc.pageIds].find((id) => pdfDoc.pageIds.includes(id) && pdfDoc[kind](id)),
+    [page, pdfDoc],
   );
   // undo / redo / deleteSelected report whether they acted, so a key press is cancelled only when it did something
   const undo = useCallback((): boolean => {
-    if (doc === "memo") {
-      const r = doodlRef.current;
-      if (!r?.canUndo) return false;
-      r.undo();
-      return true;
-    }
+    if (doc === "memo") return memoDoc.undo();
     const p = pickPage("canUndo");
-    if (p === null) return false;
-    ctrlOf(p)?.undo();
-    return true;
-  }, [doc, pickPage, ctrlOf]);
+    return p !== undefined && pdfDoc.undo(p);
+  }, [doc, pickPage, memoDoc, pdfDoc]);
   const redo = useCallback((): boolean => {
-    if (doc === "memo") {
-      const r = doodlRef.current;
-      if (!r?.canRedo) return false;
-      r.redo();
-      return true;
-    }
+    if (doc === "memo") return memoDoc.redo();
     const p = pickPage("canRedo");
-    if (p === null) return false;
-    ctrlOf(p)?.redo();
-    return true;
-  }, [doc, pickPage, ctrlOf]);
+    return p !== undefined && pdfDoc.redo(p);
+  }, [doc, pickPage, memoDoc, pdfDoc]);
 
   // ── shape actions ───────────────────────────────────────────────────────
   const entryOf = useCallback((id: string) => entries.find((e) => e.shape.id === id), [entries]);
 
-  const trySelect = useCallback(
-    (id: string, p: number | undefined, tries = 0) => {
-      if (p === undefined) {
-        doodlRef.current?.doodl?.select([id]);
-        setMemoSel([id]);
-        return;
-      }
-      const c = ctrlOf(p);
-      if (c) {
-        // one selection at a time across pages
-        pageRefs.current.forEach((r, q) => {
-          if (q !== p) r.current?.select([]);
-        });
-        c.select([id]);
-        refreshSelection();
-      } else if (tries < 20) setTimeout(() => trySelect(id, p, tries + 1), 100);
-    },
-    [ctrlOf, refreshSelection],
-  );
+  const documentOf = useCallback((e: ShapeEntry) => (e.page === undefined ? memoDoc : pdfDoc), [memoDoc, pdfDoc]);
   const select = useCallback(
     /** `still`: the caller scrolls to the shape itself, so the page is not scrolled to here. */
     (id: string, still = false) => {
@@ -771,60 +753,43 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       if (!e) return;
       if (e.page !== undefined && view === "single" && e.page !== page) setPageState(e.page);
       else if (e.page !== undefined && view === "scroll" && !still) scrollToPage(e.page);
-      trySelect(id, e.page);
+      // the document holds the selection, also for a page that is not drawn yet
+      documentOf(e).select([id]);
     },
-    [entryOf, view, page, scrollToPage, trySelect],
+    [entryOf, view, page, scrollToPage, documentOf],
   );
 
   const remove = useCallback(
     (id: string) => {
       const e = entryOf(id);
-      if (!e) return;
-      if (e.page === undefined) {
-        doodlRef.current?.doodl?.removeShape(id);
-        return;
-      }
-      const c = ctrlOf(e.page);
-      if (c) c.removeShape(id);
-      else setPageAnnotations(e.page, (annotations.get(e.page) ?? []).filter((s) => s.id !== id));
-      setPdfSel((s) => s.filter((x) => x !== id));
+      if (e) documentOf(e).transact("Delete", (tx) => tx.remove(id), { origin: "user" });
     },
-    [entryOf, ctrlOf, setPageAnnotations, annotations],
+    [entryOf, documentOf],
   );
-  const deleteSelected = useCallback((): boolean => {
-    if (doc === "memo") {
-      const r = doodlRef.current;
-      if (!r || r.selectedIds.length === 0) return false;
-      r.deleteSelected();
-      return true;
-    }
-    if (selectedIds.length === 0) return false;
-    // pages with a live layer remove through it; the others are rewritten once per page
-    const rest = new Map<number, Set<string>>();
-    selectedIds.forEach((id) => {
-      const e = entries.find((x) => x.shape.id === id);
-      if (!e || e.page === undefined) return;
-      const c = ctrlOf(e.page);
-      if (c) c.removeShape(id);
-      else rest.set(e.page, (rest.get(e.page) ?? new Set()).add(id));
-    });
-    rest.forEach((ids, p) => setPageAnnotations(p, (annotations.get(p) ?? []).filter((s) => !ids.has(s.id))));
-    setPdfSel([]);
-    return true;
-  }, [doc, selectedIds, entries, ctrlOf, setPageAnnotations, annotations]);
+  const deleteSelected = useCallback((): boolean => (doc === "memo" ? memoDoc : pdfDoc).deleteSelection(), [doc, memoDoc, pdfDoc]);
   const clear = useCallback(() => {
-    if (doc === "memo") doodlRef.current?.clear();
-    else {
-      pageRefs.current.forEach((r) => r.current?.clearShapes());
-      clearAllAnnotations();
-      setPdfSel([]);
-    }
-  }, [doc, clearAllAnnotations]);
+    const target = doc === "memo" ? memoDoc : pdfDoc;
+    // one step of undo, also over several pages
+    target.transact(
+      "Clear",
+      (tx) => {
+        for (const id of target.pageIds) for (const shape of target.getPageSnapshot(id)) tx.remove(shape.id);
+      },
+      { origin: "user" },
+    );
+  }, [doc, memoDoc, pdfDoc]);
 
   // ── hover / locate outline ──────────────────────────────────────────────
+  /** The mark with the outline. */
   const [flashId, setFlashId] = useState<string | null>(null);
   const [flash, setFlash] = useState<FlashRect | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Outlines a mark for `ms`, or until another is asked for. */
+  const flashFor = useCallback((id: string | null, ms?: number) => {
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    setFlashId(id);
+    if (ms !== undefined) flashTimer.current = setTimeout(() => setFlashId(null), ms);
+  }, []);
   // the outline rect of a shape in `.card` coordinates, from the latest state (callers run in timers)
   const latest = useRef({ entries, view, page, scale });
   useEffect(() => {
@@ -833,21 +798,22 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   /** `placeholder`: a PDF page that is not drawn yet is measured by the box kept for it. */
   const computeFlashFor = useCallback((id: string | null, placeholder = false): FlashRect | null => {
     const card = cardRef.current;
-    if (!id || !card) return null;
+    if (id === null || !card) return null;
     const { entries: es, view: v, page: pg, scale: sc } = latest.current;
     const e = es.find((x) => x.shape.id === id);
     if (!e) return null;
+    const on = e.page;
+    const b = annotationSchema.bounds(e.shape);
     let origin: HTMLElement | null;
     let z = 1;
-    if (e.page === undefined) origin = card.querySelector<HTMLElement>("#memo");
+    if (on === undefined) origin = card.querySelector<HTMLElement>("#memo");
     else {
-      if (v === "single" && e.page !== pg) return null;
-      origin = card.querySelector<HTMLElement>(`.pcont[data-pn="${e.page}"] .react-pdf__Page`);
-      if (!origin && placeholder) origin = card.querySelector<HTMLElement>(`.pcont[data-pn="${e.page}"]`);
+      if (v === "single" && on !== pg) return null;
+      origin = card.querySelector<HTMLElement>(`.pcont[data-pn="${on}"] .react-pdf__Page`);
+      if (!origin && placeholder) origin = card.querySelector<HTMLElement>(`.pcont[data-pn="${on}"]`);
       z = sc;
     }
     if (!origin) return null;
-    const b = getShapeBounds(e.shape);
     const or = origin.getBoundingClientRect();
     const cr = card.getBoundingClientRect();
     return { x: or.left - cr.left + b.x * z - 4, y: or.top - cr.top + b.y * z - 4, w: b.width * z + 8, h: b.height * z + 8 };
@@ -855,7 +821,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   useEffect(() => {
     setFlash(computeFlashFor(flashId));
     const desk = deskRef.current;
-    if (!flashId || !desk) return;
+    if (flashId === null || !desk) return;
     let raf = 0;
     const h = () => {
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; setFlash(computeFlashFor(flashId)); });
@@ -863,10 +829,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     desk.addEventListener("scroll", h, { passive: true });
     return () => desk.removeEventListener("scroll", h);
   }, [flashId, computeFlashFor, entries, view, page, scale]);
-  const hover = useCallback((id: string | null) => {
-    if (flashTimer.current) clearTimeout(flashTimer.current);
-    setFlashId(id);
-  }, []);
+  const hover = useCallback((id: string | null) => flashFor(id), [flashFor]);
   /**
    * Scroll the shape into view: to the middle of the desk, or, when something covers the desk's bottom (`above` says
    * where it starts, in the window), the least that shows the shape above it.
@@ -905,70 +868,66 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       const e = entryOf(id);
       if (!e) return;
       select(id, above !== undefined);
-      setFlashId(id);
+      flashFor(id, 1800);
       // with a panel over the desk, its new text and height have to be there first
       setTimeout(() => reveal(id, above), above ? 240 : 60);
-      if (flashTimer.current) clearTimeout(flashTimer.current);
-      flashTimer.current = setTimeout(() => setFlashId(null), 1800);
     },
-    [entryOf, select, reveal],
+    [entryOf, select, reveal, flashFor],
   );
 
   // ── marker FX ───────────────────────────────────────────────────────────
-  const [fx, setFxState] = useState<MarkerSettings>({ ...DEFAULT_MARKER_SETTINGS });
-  const rerender = useCallback(() => {
-    doodlRef.current?.doodl?.render();
-    pageRefs.current.forEach((r) => r.current?.render());
-  }, []);
+  const [fx, setFxState] = useState<MarkerFx>(DEFAULT_FX);
   // The latest settings, read outside React's state updater: an updater runs later, during the render, so a draw
   // called right after setFxState would still use the previous values (the canvas ran one change behind the sliders).
   const fxRef = useRef(fx);
   const setFx = useCallback(
-    (key: keyof MarkerSettings, value: number) => {
+    (key: keyof MarkerFx, value: number) => {
       const next = { ...fxRef.current, [key]: value };
       fxRef.current = next;
-      setMarkerSettings(next);
-      rerender();
+      const config = { markupRenderer: organicMarker(next) };
+      memoDoc.setRenderConfig(config);
+      pdfDoc.setRenderConfig(config);
       setFxState(next);
     },
-    [rerender],
+    [memoDoc, pdfDoc],
   );
   const resetFx = useCallback(() => {
-    const next = { ...DEFAULT_MARKER_SETTINGS };
-    fxRef.current = next;
-    setMarkerSettings(next);
-    rerender();
-    setFxState(next);
-  }, [rerender]);
+    fxRef.current = DEFAULT_FX;
+    memoDoc.setRenderConfig(MARKER_RENDER_CONFIG);
+    pdfDoc.setRenderConfig(MARKER_RENDER_CONFIG);
+    setFxState(DEFAULT_FX);
+  }, [memoDoc, pdfDoc]);
 
   // ── data / export / save ────────────────────────────────────────────────
   const json = useMemo(() => {
-    // the core's own export: versioned, and without temporary shapes (a half-drawn polygon)
+    // the core's own format: versioned, and without temporary shapes
     if (doc === "memo") {
-      const own = doodlRef.current?.exportJSON();
-      return own ?? JSON.stringify({ shapes: memoShapes }, null, 2);
+      void memoShapes; // a new list when a shape changes: the text is read again then
+      return JSON.stringify(serializeState(memoDoc), null, 2);
     }
-    const pages = [...annotations.entries()]
-      .filter(([, shapes]) => shapes.length > 0)
-      .sort(([a], [b]) => a - b)
-      .map(([pageNumber, shapes]) => ({ pageNumber, shapes }));
-    return JSON.stringify({ version: 1, pages }, null, 2);
-  }, [doc, memoShapes, annotations]);
+    void annotations;
+    const state = serializeState(pdfDoc);
+    const pages = state.pages.filter(({ shapes }) => shapes.length > 0).sort((a, b) => Number(a.id) - Number(b.id));
+    return JSON.stringify({ ...state, pages }, null, 2);
+  }, [doc, memoShapes, annotations, memoDoc, pdfDoc]);
   const importJson = useCallback(
     (text: string): ImportResult => {
       const invalid: ImportResult = { ok: false, message: "That is not valid doodl JSON" };
       try {
         if (doc === "memo") {
-          // the core reads the file (an older one is converted, invalid shapes are skipped and counted, a newer one throws)
-          const instance = doodlRef.current?.doodl;
-          if (!instance) return { ok: false, message: "The document is not ready yet" };
-          const { dropped } = instance.importJSON(text);
-          return { ok: true, dropped };
+          // the library reads the file (an older one is converted, invalid shapes are skipped and counted, a newer one throws)
+          const canvas = doodlRef.current;
+          if (!canvas) return { ok: false, message: "The document is not ready yet" };
+          return { ok: true, dropped: canvas.importJSON(text).dropped };
         }
-        return importAnnotations(text) ? { ok: true, dropped: 0 } : invalid;
+        const { state, dropped } = parsePdfAnnotations(text);
+        // a drawing of the web page has no page of a PDF to go to
+        if (state.pages.some((p) => p.shapes.length > 0 && pdfPageNumber(p.id) === null)) return invalid;
+        return importAnnotations(text) ? { ok: true, dropped: dropped.length } : invalid;
       } catch (e) {
-        // a file from a newer doodl gets the core's own words ("... Update @n-uf/doodl to open it"); anything else is just invalid
-        return e instanceof Error && /newer doodl/i.test(e.message) ? { ok: false, message: e.message } : invalid;
+        return e instanceof Error && /newer version/i.test(e.message)
+          ? { ok: false, message: "That was saved by a newer doodl. Update @n-uf/doodl to open it" }
+          : invalid;
       }
     },
     [doc, importAnnotations],
@@ -1008,14 +967,14 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       setDrawer(false);
       setFindOpenState(false);
       find.clear();
-      setFlashId(null);
-      if (d === "pdf") doodlRef.current?.doodl?.select([]);
+      flashFor(null);
+      if (d === "pdf") memoDoc.clearSelection();
       if (deskRef.current) {
         deskRef.current.scrollTop = 0;
         deskRef.current.scrollLeft = 0;
       }
     },
-    [find, settle],
+    [find, settle, flashFor, memoDoc],
   );
   const pickFile = useCallback(() => fileInputRef.current?.click(), []);
   // ── the open PDFs ───────────────────────────────────────────────────────
@@ -1042,14 +1001,9 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const showPdf = useCallback(
     (docs: PdfDocEntry[], target: PdfDocEntry) => {
       settle();
+      stopWork(pdfDoc); // a drag under way on a page of the PDF that leaves is not the next one's
       const now = Date.now();
-      const list = docs.map((d) =>
-        d.id === activePdfRef.current ? { ...d, marks: new Map(annotationsRef.current), page: pageNow.current, used: now } : d,
-      );
-      clearAllAnnotations();
-      pageRefs.current.clear();
-      setPageHist({});
-      setPdfSel([]);
+      const list = docs.map((d) => (d.id === activePdfRef.current ? { ...d, marks: readPdfMarks(pdfDoc), page: pageNow.current, used: now } : d));
       setPdfDims(null);
       setPageCount(0);
       setPageState(target.page);
@@ -1057,15 +1011,14 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       setPdfSource(target.source);
       setPdfName(target.name);
       setPdfIsOwn(target.own);
-      setPdfFileKey(++fileKeyNow.current);
-      target.marks?.forEach((shapes, p) => setPageAnnotations(p, shapes));
-      annotationsRef.current = new Map(target.marks ?? []);
+      setPdfFileKey((k) => k + 1);
+      loadPdfMarks(pdfDoc, target.marks ?? new Map());
       activePdfRef.current = target.id;
       setActivePdfId(target.id);
       changePdfDocs(list.map((d) => (d.id === target.id ? { ...d, used: now } : d)));
       openDoc("pdf");
     },
-    [clearAllAnnotations, setPageAnnotations, changePdfDocs, openDoc, settle],
+    [pdfDoc, changePdfDocs, openDoc, settle],
   );
   const openPdf = useCallback(
     (id: string) => {
@@ -1101,7 +1054,6 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   );
 
   // ── saved drawings ──────────────────────────────────────────────────────
-  const [pdfMarksKey, setPdfMarksKey] = useState(0);
   const activeDocument = pdfDocs.find((d) => d.id === activePdfId)!.document; // it is always in the list
   const openKeys = useMemo(() => [WEB, ...pdfDocs.map((d) => d.document)].map(documentKey), [pdfDocs]);
   const listedPdfs = useMemo(() => pdfDocs.map(({ id, name, own, label, document }) => ({ id, name, own, label, document })), [pdfDocs]);
@@ -1127,26 +1079,18 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     },
     put: (marks): PlacedShape[] => {
       if (doc === "memo") {
-        const canvas = doodlRef.current?.doodl;
-        if (!canvas) return [];
-        stopWork(canvas);
-        canvas.setState(createFromShapes(marks.map((m) => m.shape))); // exactly as stored: setShapes would move marks onto the canvas
-        canvas.clearHistory();
+        stopWork(memoDoc);
+        setPageShapes(memoDoc, MEMO_PAGE, marks.map((m) => m.shape)); // exactly as stored: nothing is moved onto the page
+        memoDoc.clearHistory();
         fadeIn(doodlRef.current?.canvas, 260);
-        return canvas.getShapes().map((shape) => ({ shape }));
+        return memoDoc.getPageSnapshot(MEMO_PAGE).map((shape) => ({ shape }));
       }
-      pageRefs.current.forEach((r) => r.current && stopWork(r.current));
-      const next = new Map<number, DrawShape[]>();
+      stopWork(pdfDoc);
+      const next = new Map<number, AnnotationShape[]>();
       for (const { shape, page: p = 1 } of marks) next.set(p, [...(next.get(p) ?? []), shape]);
-      clearAllAnnotations();
-      next.forEach((shapes, p) => setPageAnnotations(p, shapes));
-      annotationsRef.current = next;
-      setPdfSel([]);
-      if (pdfCanUndo || pdfCanRedo) {
-        setPageHist({});
-        setPdfMarksKey((k) => k + 1);
-      } else pageRefs.current.forEach((r) => fadeIn(r.current?.getCanvas(), 260));
-      return [...next.keys()].sort((a, b) => a - b).flatMap((p) => next.get(p)!.map((shape) => ({ shape, page: p })));
+      loadPdfMarks(pdfDoc, next);
+      deskRef.current?.querySelectorAll(".pcont [data-doodl-layer] canvas").forEach((canvas) => fadeIn(canvas, 260));
+      return [...readPdfMarks(pdfDoc)].flatMap(([p, shapes]) => shapes.map((shape) => ({ shape, page: p })));
     },
     toast: toastWith,
     dropOffer: () => setToastShown((shown) => (shown?.keep ? null : shown)),
@@ -1216,6 +1160,10 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       if (e.key === "Escape") {
         setPanel(null);
         setDrawer(false);
+        // the memo's canvas hears Escape itself; the pages of the PDF share one document, which hears it here
+        if (k.doc === "pdf" && !k.covered && !typing && !e.defaultPrevented && !e.repeat) {
+          if (!pdfDoc.cancelGesture()) pdfDoc.clearSelection();
+        }
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && k.doc === "pdf" && !k.covered) {
@@ -1251,11 +1199,10 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setTool, setCollapsedSaved]);
+  }, [setTool, setCollapsedSaved, pdfDoc]);
 
-  // Every Doodl instance (the hidden memo, each mounted PDF page) listens for Undo / Redo / Delete on the window, so a
-  // key press would act on all of them. The studio takes these keys first, in the capture phase, and runs them on the
-  // open document only.
+  // Undo / Redo / Delete are for the open document only, wherever the focus is. The studio takes these keys first, in the
+  // capture phase, so nothing else on the window acts on them too.
   const actions = useRef({ undo, redo, deleteSelected, save });
   useEffect(() => {
     actions.current = { undo, redo, deleteSelected, save };
@@ -1280,11 +1227,9 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       else if (!mod && (e.key === "Delete" || e.key === "Backspace")) run = actions.current.deleteSelected;
       if (!run) return;
       // The studio owns these keys outside text fields (editable targets returned above, so a text field's own
-      // Backspace and its React handlers are untouched). Other Doodl instances (the hidden memo, every mounted PDF page,
-      // also the ones the user cannot see) must never see them: a hidden page that still holds a selection would delete
-      // it. No studio control handles Delete or Backspace itself, so stopping them loses nothing. The browser's own
-      // action (Backspace, Cmd+Y) is cancelled only when the studio's command acted (develop's "cancel a key only when
-      // its command acted").
+      // Backspace and its React handlers are untouched). No studio control handles Delete or Backspace itself, so
+      // stopping them loses nothing. The browser's own action (Backspace, Cmd+Y) is cancelled only when the studio's
+      // command acted (develop's "cancel a key only when its command acted").
       e.stopPropagation();
       if (keyState.current.covered) return; // still kept from the hidden instances
       if (run()) e.preventDefault();
@@ -1354,7 +1299,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     count: entries.length,
     selectedIds,
     selected,
-    shapeLabel: (s) => SHAPE_LABELS[s.type] ?? s.type,
+    shapeLabel: (s) => getAnnotationDisplayInfo(getAnnotationType(s)).label,
     select,
     locate,
     reveal,
@@ -1366,8 +1311,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     textVersion,
     textScale: isPdf ? scale : 1,
     textLayerSelector: isPdf ? PDF_SELECTOR : MEMO_SELECTOR,
-    canUndo: isPdf ? pdfCanUndo : memoHist.canUndo,
-    canRedo: isPdf ? pdfCanRedo : memoHist.canRedo,
+    canUndo: isPdf ? pdfCanUndo : memoDoc.canUndo(),
+    canRedo: isPdf ? pdfCanRedo : memoDoc.canRedo(),
     undo,
     redo,
     pdf: {
@@ -1432,6 +1377,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   };
 
   const internal: StudioInternal = {
+    memoDoc,
+    pdfDoc,
     doodlRef,
     deskRef,
     cardRef,
@@ -1440,27 +1387,15 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     isNarrow,
     isPhone,
     isSideways,
-    onMemoShapes,
-    onMemoSelection,
-    onMemoHistory,
-    onMemoStyle,
-    onMemoTool,
     pdfMounted,
     pdfSource,
     pdfFileKey,
-    pdfMarksKey,
     pdfScale: scale,
     pdfDims,
     onPdfDims,
     onPdfLoad,
-    annotations,
-    onPageShapes,
-    onPageHistory,
-    getPageRef,
-    getOverlayShapes: find.getShapesForPage,
     onTextLayer,
     mergeHighlights: true,
-    refreshSelection,
   };
 
   return { api, internal };

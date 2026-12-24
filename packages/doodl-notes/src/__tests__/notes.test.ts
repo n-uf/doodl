@@ -450,7 +450,7 @@ describe("unknown fields", () => {
     const note: Required<Note> = {
       id: "a", kind: "drawing", comment: "", createdAt: "", viewport, mode: "document", target,
       shapes: [], words: "w", status: "exact", color: "#e5484d", pin: { dx: 1, dy: 2 },
-      label: { dx: 1, dy: 2, scale: 1 },
+      label: { dx: 1, dy: 2, scale: 1 }, endTarget: target,
     };
     const page: Required<NotesPage> = { url: "u", title: "t", exportedAt: "e" };
     const doc: Required<NotesDocument> = {
@@ -609,6 +609,43 @@ describe("tolerant selectors", () => {
     const doc = fixture();
     doc.notes[0].target.selectors[1] = { type: "TextQuoteSelector" };
     expect(() => parseNotes(doc)).toThrow("selectors[1].exact must be a string");
+  });
+});
+
+describe("endTarget", () => {
+  const withEnd = (endTarget: unknown): Record<string, any> => {
+    const doc = fixture();
+    doc.notes[0].endTarget = endTarget;
+    return doc;
+  };
+  const drawing = fixture().notes[0];
+
+  it("is read like a target, and written back as it was", () => {
+    expect(drawing.kind).toBe("drawing");
+    const end = { ...drawing.target, extra: { kept: true } };
+    const doc = parseNotes(withEnd(end));
+    expect(doc.notes[0]!.endTarget).toEqual(end);
+    expect(JSON.parse(serializeNotes(doc)).notes[0].endTarget).toEqual(end);
+  });
+
+  it.each([null, 5, "x", [], {}, { selectors: [] }, { ...drawing.target, box: { x: 0, y: 0, width: -1, height: 1 } }, { ...drawing.target, selectors: [{ type: "CssSelector" }] }])(
+    "is dropped when it is no target, and the note stays: %j",
+    (endTarget) => {
+      const doc = parseNotes(withEnd(endTarget));
+      expect(doc.notes).toEqual(parseNotes(fixtureText).notes);
+      expect(doc.notes[0]).not.toHaveProperty("endTarget");
+    },
+  );
+
+  it("is nothing for a highlight", () => {
+    const doc = fixture();
+    const highlight = doc.notes.find((note: Record<string, unknown>) => note.kind === "highlight") ?? Object.assign(doc.notes[0], { kind: "highlight", shapes: [] });
+    highlight.endTarget = highlight.target;
+    expect(parseNotes(doc).notes.every((note) => note.endTarget === undefined)).toBe(true);
+  });
+
+  it("a file without one reads and writes as ever", () => {
+    expect(JSON.parse(serializeNotes(parseNotes(fixtureText)))).toEqual(JSON.parse(fixtureText));
   });
 });
 

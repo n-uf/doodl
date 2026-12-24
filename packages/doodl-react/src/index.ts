@@ -1,84 +1,51 @@
 /**
  * @n-uf/doodl-react
  *
- * React bindings for Doodl canvas drawing library.
- * Includes multi-page document annotation support with coordinate transformation.
+ * React bindings for the doodl canvas drawing library: one `DoodlDocument`, and components and hooks that show it.
  */
-
-// =============================================================================
-// MAIN REACT COMPONENT
-// =============================================================================
-
-export { Doodl, default as DoodlComponent } from "./doodl";
-export type { DoodlProps, DoodlRef } from "./doodl";
 
 // =============================================================================
 // COMPONENTS
 // =============================================================================
 
-export { TextEditor } from "./components";
-export type { TextEditorProps, TextEditorState } from "./components";
-
-// =============================================================================
-// MAIN REACT HOOK
-// =============================================================================
-
-export { useDoodl } from "./use-doodl";
-export type { UseDoodlOptions, UseDoodlReturn } from "./use-doodl";
-
-// =============================================================================
-// PAGE ANNOTATION (multi-page documents)
-// =============================================================================
-
-export {
-  PageAnnotationController,
-  createPageAnnotationController,
-} from "./page-annotation-controller";
-
-export type {
-  PageAnnotationControllerOptions,
-  PageAnnotationEventName,
-  PageAnnotationEvents,
-  PageAnnotations,
-  PageCoordinateContext,
-  SerializedPageAnnotations,
-} from "./types";
-
-// =============================================================================
-// PAGE ANNOTATION REACT
-// =============================================================================
+export { DoodlCanvas } from "./doodl-canvas";
+export type { DoodlCanvasProps, DoodlCanvasRef } from "./doodl-canvas";
 
 export { PageAnnotationLayer } from "./page-annotation-layer";
 export type { PageAnnotationLayerProps } from "./page-annotation-layer";
 
-export { usePageAnnotation } from "./use-page-annotation";
-export type {
-  UsePageAnnotationOptions,
-  UsePageAnnotationReturn,
-} from "./use-page-annotation";
+export { TextEditor } from "./components";
+export type { TextEditorProps } from "./components";
+
+// =============================================================================
+// THE DOCUMENT
+// =============================================================================
+
+export { DoodlDocumentProvider, useDocument, useDoodlDocument, usePageShapes, useProvidedDocument } from "./document-context";
+export type { DoodlDocumentProviderProps } from "./document-context";
+
+export { annotationSchema, createAnnotationDocument, createAnnotationTools, setPageShapes } from "./annotation-document";
+export type { AnnotationDocumentOptions, AnnotationShape, AnnotationToolId, AnnotationToolsOptions } from "./annotation-document";
+
+export { useDocumentEvents, useDocumentSettings } from "./use-document-props";
+export type { DocumentEventHandlers, DocumentSettings } from "./use-document-props";
+
+export { useDocumentKeyboard } from "./use-document-keyboard";
+export type { DocumentKeyboardOptions, OutsideMatcher } from "./use-document-keyboard";
+
+export { usePageView } from "./use-page-view";
+export type { UsePageViewOptions } from "./use-page-view";
 
 // =============================================================================
 // IMAGE ANNOTATION (marks in image pixels)
 // =============================================================================
 
 export { ImageAnnotation } from "./image-annotation";
-export type {
-  ImageAnnotationLayout,
-  ImageAnnotationProps,
-  ImageCoordinateSpace,
-} from "./image-annotation";
+export type { ImageAnnotationLayout, ImageAnnotationProps, ImageCoordinateSpace } from "./image-annotation";
 
-// Saving, loading and exporting image marks (pure helpers, no engine)
-export {
-  readImageDocument,
-  rescaleShapes,
-  toImageDocument,
-} from "./image-document";
-export type {
-  ImageDocument,
-  ImageDocumentLayout,
-  ImageSpace,
-} from "./image-document";
+// Saving, loading and exporting image marks (pure helpers, no view)
+export { readImageDocument, rescaleShapes, toImageDocument } from "./image-document";
+export type { ImageDocument, ImageDocumentLayout, ImageSpace } from "./image-document";
 export { toBoxes } from "./image-boxes";
 export type {
   BoxesLayout,
@@ -95,52 +62,6 @@ export type {
 } from "./image-boxes";
 
 // =============================================================================
-// TRANSFORMS
-// =============================================================================
-
-export {
-  canvasToPageCoords,
-  pageToCanvasCoords,
-  transformBounds,
-  transformPoint,
-  transformShapeCoords,
-} from "./transform";
-
-// =============================================================================
-// DOCUMENT ANNOTATION (multi-page with configurable history)
-// =============================================================================
-
-export {
-  DEFAULT_HISTORY_CONFIG,
-  DocumentAnnotationManager,
-  // History managers (for advanced use)
-  GlobalHistoryManager,
-  PerPageHistoryManager,
-  // Main manager
-  createDocumentAnnotationManager,
-  // React hook
-  useDocumentAnnotations,
-} from "./document-annotation";
-
-export type {
-  DocumentAnnotationData,
-  DocumentAnnotationEventName,
-  DocumentAnnotationEvents,
-  DocumentAnnotationManagerOptions,
-  GlobalHistoryEntry,
-  HistoryConfig,
-  HistoryMode,
-  HistoryState,
-  PageAnnotationState,
-  PageHistory,
-  TransitionBehavior,
-  UndoRedoResult,
-  UseDocumentAnnotationsOptions,
-  UseDocumentAnnotationsReturn,
-  ViewMode,
-} from "./document-annotation";
-
-// =============================================================================
 // ANNOTATION TOOLS (UI-free tool definitions)
 // =============================================================================
 
@@ -152,52 +73,18 @@ export {
   getToolTooltip,
   useAnnotationShortcuts,
 } from "./annotation-tools";
-
-export type {
-  AnnotationToolDefinition,
-  UseAnnotationShortcutsOptions,
-} from "./annotation-tools";
+export type { AnnotationToolDefinition, UseAnnotationShortcutsOptions } from "./annotation-tools";
 
 // =============================================================================
 // TOOL ITEMS (adapter to generic toolbars; also at "@n-uf/doodl-react/tool-items")
 // =============================================================================
 
 export { DRAW_TOOL_ICONS, isDrawTool, toToolItems } from "./tool-items";
-
-export type {
-  ToolIconRenderer,
-  ToolIconState,
-  ToolItemLike,
-  ToToolItemsOptions,
-} from "./tool-items";
+export type { ToolIconRenderer, ToolIconState, ToolItemLike, ToToolItemsOptions } from "./tool-items";
 
 // =============================================================================
 // CANVAS POOL (performance optimization)
 // =============================================================================
 
-export {
-  annotationCanvasPool,
-  CanvasPool,
-  createCanvasPool,
-} from "./canvas-pool";
-
+export { annotationCanvasPool, CanvasPool, createCanvasPool } from "./canvas-pool";
 export type { CanvasPoolOptions } from "./canvas-pool";
-
-// =============================================================================
-// RE-EXPORT DOODL TYPES (convenience)
-// =============================================================================
-
-export type {
-  Bounds,
-  DrawShape,
-  DrawTool,
-  Point,
-  ShapeStyle,
-  TextStyle,
-} from "@n-uf/doodl";
-
-export {
-  DEFAULT_SHAPE_STYLE,
-  GENERIC_FONT_FAMILIES,
-  registerBuiltinShapes,
-} from "@n-uf/doodl";

@@ -12,7 +12,7 @@
  * Pure data and pure functions: no DOM, no storage, no network.
  */
 
-import type { DrawShape } from "@n-uf/doodl";
+import type { BaseShape } from "@n-uf/doodl";
 
 /**
  * The format id, defined once. The libraries council may still rename it
@@ -24,14 +24,13 @@ export const NOTES_FORMAT = "doodl.notes";
 export const NOTES_VERSION = 1;
 
 /**
- * The version of the core's shape fields that `shapes` hold, written once at
- * the top level as `shapeVersion`.
+ * The version of the shape fields that `shapes` hold, written once at the top
+ * level as `shapeVersion`.
  *
- * Local copy: the core does not export `SHAPE_VERSION` yet (the core format
- * stage adds it, with `validateShapes` and `migrateShapes`). When it does,
- * delete this constant, import the core's, and run each note's `shapes`
- * through `migrateShapes(shapes, doc.shapeVersion)` in `parseNotes`, after
- * `migrate`.
+ * It is the format's own, and stays 1 with version 2 of the core: what the core
+ * wants differently (an angle in radians) is converted where a mark is drawn
+ * (`marks.ts`), so files, links and sessions with an older doodl-notes go on
+ * working both ways.
  */
 const SHAPE_VERSION = 1;
 
@@ -154,6 +153,12 @@ export function statusFromSelectors(target: Pick<NoteTarget, "selectors">): "los
   return knownSelectors(target).length === 0 ? "lost" : undefined;
 }
 
+/**
+ * A shape as the format keeps it: an id, a type, a style, and the fields of its type (`rect`, `ellipse`, `line` and
+ * `freehand` are drawn; one of another type is kept). Lengths are anchor px, and a `rotation` is in degrees.
+ */
+export type NoteShape = BaseShape;
+
 export interface Note {
   id: string;
   kind: NoteKind;
@@ -162,8 +167,16 @@ export interface Note {
   viewport: NoteViewport;
   mode: PlacementMode;
   target: NoteTarget;
-  /** The core's shapes, in anchor px (origin at the anchor box's top-left). Empty for highlights. */
-  shapes: DrawShape[];
+  /**
+   * For a drawing that reaches over several blocks of the page: the block under its bottom right corner, where `target`
+   * is the one under its top left corner. The two corners then keep to their own blocks, so the drawing grows and shrinks
+   * with what opens and closes between them. Where the corner is in this block follows from the shapes, which are in px of
+   * `target` as always. Optional and additive: a note without one, and a reader that does not know it, place the drawing
+   * by `target` alone, and a value that is not a target is dropped on reading.
+   */
+  endTarget?: NoteTarget;
+  /** In anchor px (origin at the anchor box's top-left). Empty for highlights. */
+  shapes: NoteShape[];
   /** The words under the marks, or the highlighted text. */
   words?: string;
   /**
@@ -445,13 +458,10 @@ function checkNesting(root: unknown): void {
 }
 
 /**
- * The seam where the core's shape migration plugs in. `validateDocument` keeps
+ * The seam for a second shape version of this format. `validateDocument` keeps
  * the file's own `shapeVersion`; this is the one place that sets it to the
  * current value, because it is where the shapes become current. Today the only
  * shape version is 1, so there is nothing to migrate and it only stamps.
- *
- * When the core exports `migrateShapes`, add here, for every note:
- * `note.shapes = migrateShapes(note.shapes, doc.shapeVersion)`.
  */
 function bringShapesCurrent(doc: NotesDocument): NotesDocument {
   return { ...doc, shapeVersion: SHAPE_VERSION };
@@ -509,7 +519,7 @@ function requireArray(value: unknown, path: string): unknown[] {
 export const FORMAT_KEYS = {
   document: ["format", "version", "shapeVersion", "page", "notes", "unsupported"],
   page: ["url", "title", "exportedAt"],
-  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status", "color", "pin", "label"],
+  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "endTarget", "shapes", "words", "status", "color", "pin", "label"],
   viewport: ["width", "height", "dpr", "scrollY"],
   target: ["selectors", "fingerprint", "box", "element"],
   box: ["x", "y", "width", "height"],
@@ -611,13 +621,22 @@ function validateTarget(value: unknown, path: string): NoteTarget {
   return { ...target, ...extras(raw, FORMAT_KEYS.target) };
 }
 
-function validateShape(value: unknown, path: string): DrawShape {
+/** The second target of a drawing: one that does not read is dropped (never an error), and the note is placed by its first. */
+function readEndTarget(value: unknown): NoteTarget | undefined {
+  try {
+    return validateTarget(value, "endTarget");
+  } catch {
+    return undefined;
+  }
+}
+
+function validateShape(value: unknown, path: string): NoteShape {
   const raw = requireRecord(value, path);
   requireString(raw.id, `${path}.id`);
   requireString(raw.type, `${path}.type`);
   requireRecord(raw.style, `${path}.style`);
-  // The shape's own fields belong to the core's shape modules: pass them through.
-  return raw as unknown as DrawShape;
+  // The shape's own fields are read where it is drawn (`marks.ts`): pass them through.
+  return raw as unknown as NoteShape;
 }
 
 function validateNote(value: unknown, path: string): Note {
@@ -632,6 +651,9 @@ function validateNote(value: unknown, path: string): Note {
     target: validateTarget(raw.target, `${path}.target`),
     shapes: requireArray(raw.shapes, `${path}.shapes`).map((s, i) => validateShape(s, `${path}.shapes[${i}]`)),
   };
+  // (Only a drawing has two corners to hold.)
+  const endTarget = note.kind === "drawing" ? readEndTarget(raw.endTarget) : undefined;
+  if (endTarget) note.endTarget = endTarget;
   const words = optionalString(raw.words, `${path}.words`);
   if (words !== undefined) note.words = words;
   // `status` is only a snapshot from export time, so a value this library does

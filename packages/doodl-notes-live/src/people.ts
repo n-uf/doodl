@@ -25,12 +25,15 @@ export const MAX_NAME_CHARS = 40;
 /** Each carries white letters at 4.5:1 or more. */
 export const PEOPLE_COLORS = ["#2f5bea", "#c2410c", "#15803d", "#9333ea", "#be185d", "#0e7490", "#a16207", "#4b5563"] as const;
 
-/** A name as it is shown: one line, nothing that cannot be seen or turns the text, no towers of accents, not too long. */
-export function cleanName(raw: unknown): string {
+/** A name as it is shown. */
+export const cleanName = (raw: unknown): string => cleanLine(raw, MAX_NAME_CHARS);
+
+/** Words from another browser as they are shown: one line, nothing that cannot be seen or turns the text, no towers of accents, not too long. */
+export function cleanLine(raw: unknown, most: number): string {
   if (typeof raw !== "string") return "";
   // (U+2800 is the empty Braille pattern: a sign by its class, and nothing to see.)
-  const line = raw.slice(0, 400).replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}⠀\s]+/gu, " ").replace(/(\p{M}{3})\p{M}+/gu, "$1").trim();
-  return [...line].slice(0, MAX_NAME_CHARS).join("").trim();
+  const line = raw.slice(0, most * 10).replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}⠀\s]+/gu, " ").replace(/(\p{M}{3})\p{M}+/gu, "$1").trim();
+  return [...line].slice(0, most).join("").trim();
 }
 
 /** A person in a message from another browser. Undefined when it is not one. */

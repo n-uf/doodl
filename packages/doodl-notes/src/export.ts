@@ -11,6 +11,7 @@
 import { resolveTargets } from "./anchor";
 import { buildAgentBrief } from "./agent-brief";
 import { el } from "./dom";
+import { toMarks } from "./marks";
 import { serializeNotes } from "./notes";
 import type { NotesDocument } from "./notes";
 import { resolvable } from "./scroll";
@@ -20,7 +21,7 @@ import { marksExtent } from "./shape-geometry";
 export function withStatus(document: NotesDocument, doc: Document, host: HTMLElement): NotesDocument {
   const resolved = resolveTargets(
     document.notes.map((note) => resolvable(note, doc.defaultView as Window)),
-    { document: doc, ignore: host, reach: document.notes.map((note) => marksExtent(note.shapes)) },
+    { document: doc, ignore: host, reach: document.notes.map((note) => marksExtent(toMarks(note.shapes))) },
   );
   return {
     ...document,

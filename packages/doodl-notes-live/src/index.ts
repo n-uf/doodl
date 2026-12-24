@@ -22,7 +22,7 @@ import { DIRECT, OTHER_WAY } from "./panels";
 import type { Connect, PeerOptions } from "./room";
 import { setupLive } from "./session";
 
-export type { Connect, PeerOptions, Room, RoomEvents, RoomKey } from "./room";
+export type { Connect, Room, RoomEvents, RoomKey } from "./room";
 
 export interface LiveOptions extends PeerOptions {
   /** Another way to connect the browsers (a relay server of your own). Default: peer to peer, see `room.ts`. */

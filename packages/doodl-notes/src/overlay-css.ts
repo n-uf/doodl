@@ -95,6 +95,7 @@ const SIZE = `@media (max-width:600px){
  * window): one column in the same order, the buttons the same size, the dividers across, the grip across the top with
  * its dots turned.
  * - the column is as narrow as an icon: there are no key captions to make room for (the keys are in the tooltips);
+ *   Done and an add-on's button are that wide too, so no button moves sideways when adding starts or an add-on comes;
  * - the arrow (▾) is a button of its own and points to the middle of the page, where the menu opens (`data-side`), the
  *   count badge and the amber dot stay on the list button, and Copy for agent (the AI button) ends the column, below the
  *   add-ons' buttons;
@@ -109,11 +110,11 @@ const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;max-width:no
 .dock.up .grip svg{transform:rotate(90deg)}
 .dock.up .rule{display:block;width:20px;height:1px;margin:4px 8px}
 .dock.up .swatches{flex-direction:column;gap:6px;padding:4px 0}
-.dock.up .done{align-self:stretch;width:auto}
+.dock.up .done{width:36px;padding:0;font-size:12px;overflow:hidden}
 .dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0}
 .dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
 .dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
-.dock.up .addon{min-width:36px;padding:0 8px}
+.dock.up .addon{width:36px;padding:0;overflow:hidden}
 .dock.up .addon svg+span{display:none}
 .dock.up .addons button.addon.people{flex-direction:column;height:auto;padding:7px 4px}
 .dock.up .discs{flex-direction:column}
@@ -135,6 +136,42 @@ const MINI = `.dock.min{width:12px;height:44px;min-height:0;padding:0;gap:0;over
 .dock .strip:hover{background:rgba(128,128,128,.2)}
 .dock .strip:hover::after{background:var(--doodl-notes-fg)}
 .dock .strip:focus-visible{outline-offset:-3px}`;
+
+/**
+ * "2 notes inside" (`.inside`): the button on a closed section, for the notes that are in it (see layer.ts). It is a pill in
+ * the overlay's own colours, as the notes in it may have several, with the accent as its edge; above the draw canvas like
+ * the pins, so that it can be pressed with any tool. A finger gets 44 px of height round it.
+ */
+const INSIDE = `.inside{position:absolute;z-index:1;height:20px;padding:0 8px;border-radius:10px;border-color:var(--doodl-notes-accent);font:600 11px/18px system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.inside.fix{position:fixed}
+.inside:hover{background:var(--doodl-notes-tint)}
+.notes.adding .inside,.notes.hand .inside{z-index:2}
+@media (hover:none) and (pointer:coarse){.inside::before{content:"";position:absolute;inset:-12px 0}}
+@media (prefers-reduced-motion:no-preference){.inside{animation:fade-in .16s ease-out;transition:background-color .12s}}`;
+
+/**
+ * What others are doing now, brought by an add-on:
+ * - `.peers`: the layer over the page for their gestures (peers.ts): each `.peer` has a canvas for the marks and a `.pointer`,
+ *   the tool's drawing with the name on their colour (`--c`). The pointer glides between the places it is told
+ *   (`.glide`; not while the page scrolls under it), and what someone did fades out when it is over (`.gone`);
+ * - `.faint`: the marks of a note that someone else has in hand;
+ * - `.draft` at a pin (`.badge.typing`), and `.peer-draft` in a note's box: what someone else is typing, with `--peer` their
+ *   colour. The line in the box opens by its grid row, and takes back the box's 8 px gap while it is closed.
+ */
+const LIVE = `.peers{position:fixed;inset:0;z-index:1;overflow:hidden;pointer-events:none}
+.peer canvas,.pointer{position:absolute;left:0;top:0}
+.pointer svg{display:block;width:24px;height:24px}
+.pointer span{position:absolute;left:18px;top:20px;max-width:160px;padding:1px 7px;border-radius:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--c);color:var(--c-fg);font:600 11px/16px system-ui,sans-serif}
+.peer.gone{opacity:0}
+.faint canvas{opacity:.3}
+.draft{position:absolute;z-index:1;left:14px;top:-9px;max-width:220px;height:18px;padding:0 7px;border:1px solid var(--peer);border-radius:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);font:11px/16px system-ui,sans-serif}
+.tag:not([hidden])+.draft{top:12px}
+.typing{box-shadow:0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--c)}
+.peer-draft{display:grid;grid-template-rows:0fr;margin-top:-8px;opacity:0}
+.peer-draft.on{grid-template-rows:1fr;margin-top:0;opacity:1}
+.peer-draft p{min-height:0;max-height:66px;margin:0;overflow:hidden;overflow-wrap:anywhere;font-size:12px;color:var(--doodl-notes-quiet)}
+.peer-draft b{margin-right:6px;padding-left:6px;border-left:3px solid var(--peer);color:var(--doodl-notes-fg)}
+@media (prefers-reduced-motion:no-preference){.peer{animation:fade-in .16s ease-out;transition:opacity .16s}.pointer.glide{transition:transform .09s linear}.note canvas{transition:opacity .16s}.draft{animation:fade-in .16s ease-out}.badge{transition:box-shadow .16s}.peer-draft{transition:grid-template-rows .16s ease-out,margin-top .16s ease-out,opacity .16s}}`;
 
 /**
  * Reading on a phone:
@@ -196,7 +233,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .toast .x:hover{background:rgba(128,128,128,.2)}
 @media (prefers-reduced-motion:no-preference){.toast{animation:toast-in .16s ease-out}}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}}
-.draw{position:fixed;left:0;top:0;z-index:1;pointer-events:auto}
+.draw{position:fixed;left:0;top:0;z-index:1;pointer-events:auto;cursor:var(--cursor)!important}
 .bar{top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;width:max-content;margin:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{padding:0 6px;color:var(--doodl-notes-danger)}
 .dock{right:16px;bottom:16px;width:max-content;display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:44px;padding:3px 4px;max-width:calc(100vw - 32px)}
@@ -282,6 +319,8 @@ ${MINI}
 @media (prefers-reduced-motion:no-preference){.note .highlight{transition:filter .12s}}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
+${INSIDE}
+${LIVE}
 .comment,.import,.card,.card form{display:flex;flex-direction:column;gap:8px}
 .card{max-width:calc(100vw - 16px)}
 .text{display:block;width:100%;margin:0;padding:6px;border:1px solid transparent;border-radius:6px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:transparent}

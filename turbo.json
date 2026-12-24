@@ -4,6 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/sign-scripts.mjs"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
     "typecheck": {
@@ -15,6 +16,15 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/api-report.mjs",
         "$TURBO_ROOT$/scripts/api-report.test.mjs",
+        "$TURBO_ROOT$/scripts/sign-scripts.mjs",
+        "$TURBO_ROOT$/scripts/sign-scripts.test.mjs",
+        "$TURBO_ROOT$/scripts/readme-check.mjs",
+        "$TURBO_ROOT$/scripts/readme-check.test.mjs",
+        "$TURBO_ROOT$/scripts/release-packages.mjs",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/packages/*/README.md",
+        "$TURBO_ROOT$/packages/*/docs/**",
         "$TURBO_ROOT$/packages/*/api.txt",
         "$TURBO_ROOT$/packages/*/CHANGELOG.md"
       ]

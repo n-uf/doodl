@@ -3,14 +3,10 @@
  * uniform rescale and the aspect report.
  */
 
-import {
-  createEllipseShape,
-  createPolygonShape,
-  createRectShape,
-  createTextShape,
-  type DrawShape,
-} from "@n-uf/doodl";
+import type { Point, ShapeStyle } from "@n-uf/doodl";
+import { createEllipse, createLine, createPolygon, createRect, createText, type TextShape } from "@n-uf/doodl/shapes";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AnnotationShape as DrawShape } from "../annotation-document";
 import {
   readImageDocument,
   rescaleShapes,
@@ -24,15 +20,14 @@ const layout: ImageDocumentLayout = {
   natural: { width: 1200, height: 800 },
 };
 
-const rect = (): DrawShape => {
-  const r = createRectShape(100, 50, 250, 100, {
-    fill: "none",
-    stroke: "#ff0000",
-    strokeWidth: 2,
-  });
-  r.id = "r1";
-  return r as DrawShape;
-};
+const createRectShape = (x: number, y: number, width: number, height: number, style?: ShapeStyle) => createRect({ x, y, width, height, style });
+const createEllipseShape = (cx: number, cy: number, rx: number, ry: number) => createEllipse({ cx, cy, rx, ry });
+const createPolygonShape = (points: Point[]) => createPolygon({ points });
+const createTextShape = (text: string, x: number, y: number, fields: Pick<TextShape, "fontSize" | "maxWidth" | "box">) =>
+  createText({ text, x, y, fontFamily: "serif", ...fields });
+
+const rect = (): DrawShape =>
+  createRect({ id: "r1", x: 100, y: 50, width: 250, height: 100, style: { fill: "none", stroke: "#ff0000", strokeWidth: 2 } });
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -40,21 +35,26 @@ describe("toImageDocument", () => {
   it("writes the doodl.state envelope with the space recorded", () => {
     const doc = JSON.parse(toImageDocument([rect()], layout));
     expect(doc.format).toBe("doodl.state");
-    expect(doc.version).toBe(1);
-    expect(doc.space).toEqual({
+    expect(doc.version).toBe(2);
+    expect(doc.metadata.space).toEqual({
       kind: "image",
       width: 1000,
       height: 666.67,
       natural: { width: 1200, height: 800 },
     });
-    expect(doc.shapes).toHaveLength(1);
-    expect(doc.shapes[0].id).toBe("r1");
-    expect(doc.shapes[0].x).toBe(100);
+    expect(doc.pages).toHaveLength(1);
+    expect(doc.pages[0].size).toEqual({ width: 1000, height: 666.67 });
+    expect(doc.pages[0].shapes).toMatchObject([{ id: "r1", x: 100 }]);
+  });
+
+  it("leaves out what is not to be saved, a search hit for instance", () => {
+    const hit = createRect({ x: 0, y: 0, width: 1, height: 1, behavior: "backdrop" });
+    expect(readImageDocument(toImageDocument([hit, rect()], layout)).shapes).toEqual([rect()]);
   });
 
   it("leaves the natural size out when it is not known", () => {
     const doc = JSON.parse(toImageDocument([], { space: { width: 1000, height: 750 } }));
-    expect(doc.space).toEqual({ kind: "image", width: 1000, height: 750 });
+    expect(doc.metadata.space).toEqual({ kind: "image", width: 1000, height: 750 });
   });
 
   it("takes onLayout's layout as it is", () => {
@@ -66,7 +66,7 @@ describe("toImageDocument", () => {
       natural: { width: 1200, height: 800 },
       aspectMismatch: false,
     };
-    expect(JSON.parse(toImageDocument([], fromLayout)).space.natural).toEqual({
+    expect(JSON.parse(toImageDocument([], fromLayout)).metadata.space.natural).toEqual({
       width: 1200,
       height: 800,
     });
@@ -74,6 +74,19 @@ describe("toImageDocument", () => {
 });
 
 describe("readImageDocument", () => {
+  it("reads a file of 26.x: its space, and its shapes as they are now", () => {
+    const old = {
+      format: "doodl.state",
+      version: 1,
+      shapeVersion: 1,
+      space: { kind: "image", width: 500, height: 333.33 },
+      shapes: [{ ...rect(), rotation: 90 }],
+    };
+    const read = readImageDocument(JSON.stringify(old), { width: 1000, height: 666.67 });
+    expect(read).toMatchObject({ rescaled: true, aspectMismatch: false, space: { width: 500 } });
+    expect(read.shapes).toMatchObject([{ id: "r1", x: 200, width: 500, rotation: Math.PI / 2 }]);
+  });
+
   it("round-trips the shapes and the space", () => {
     const shapes = [rect(), createEllipseShape(600, 400, 100, 50) as DrawShape];
     const read = readImageDocument(toImageDocument(shapes, layout));
@@ -201,7 +214,7 @@ describe("readImageDocument", () => {
 
   it("an invalid shape is left out and the rest is read", () => {
     const doc = JSON.parse(toImageDocument([rect()], layout));
-    doc.shapes.push({ id: "bad", type: "rect", x: "nope" });
+    doc.pages[0].shapes.push({ id: "bad", type: "rect", x: "nope" });
     expect(readImageDocument(doc).shapes).toHaveLength(1);
   });
 
@@ -232,6 +245,14 @@ describe("rescaleShapes", () => {
       { x: 240, y: 360 },
     ]);
     expect(e).toMatchObject({ cx: 720, cy: 480, rx: 120, ry: 60, rotation: 30 });
+  });
+
+  it("scales a line's points and the box behind a text", () => {
+    const line = createLine({ start: { x: 10, y: 20 }, end: { x: 30, y: 40 }, control: { x: 50, y: 60 } });
+    const text = createTextShape("hi", 0, 0, { fontSize: 10, box: { fill: "#fff", padding: 4, cornerRadius: 2, strokeWidth: 1 } });
+    const [l, t] = rescaleShapes<DrawShape>([line, text], { width: 100, height: 100 }, { width: 200, height: 200 });
+    expect(l).toMatchObject({ start: { x: 20, y: 40 }, end: { x: 60, y: 80 }, control: { x: 100, y: 120 } });
+    expect(t).toMatchObject({ fontSize: 20, box: { fill: "#fff", padding: 8, cornerRadius: 4, strokeWidth: 2 } });
   });
 
   it("refuses a size with no width", () => {

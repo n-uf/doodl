@@ -95,6 +95,43 @@ describe("CanvasPool", () => {
     });
   });
 
+  describe("acquire with a cap on the pixel ratio", () => {
+    beforeEach(() => vi.stubGlobal("devicePixelRatio", 3));
+    afterEach(() => vi.unstubAllGlobals());
+    const bufferOf = ({ width, height }: HTMLCanvasElement) => [width, height];
+
+    test("caps a new canvas, one that is used again and one beside a full pool", () => {
+      const canvas = pool.acquire(100, 200, 1.5);
+      expect(bufferOf(canvas)).toEqual([150, 300]);
+      expect(canvas.style.width).toBe("100px");
+      pool.release(canvas);
+      expect(pool.acquire(400, 100, 2)).toBe(canvas);
+      expect(bufferOf(canvas)).toEqual([800, 200]);
+      pool.setMaxSize(1);
+      expect(bufferOf(pool.acquire(100, 200, 1.5))).toEqual([150, 300]);
+      expect(pool.getStats().total).toBe(1);
+    });
+
+    test("never raises the device's own ratio, and without a cap that is the ratio", () => {
+      expect(bufferOf(pool.acquire(100, 200, 8))).toEqual([300, 600]);
+      expect(bufferOf(pool.acquire(100, 200))).toEqual([300, 600]);
+    });
+
+    test("gives back a canvas of the same size only with the same buffer", () => {
+      const canvas = pool.acquire(100, 200);
+      pool.release(canvas);
+      expect(bufferOf(pool.acquire(100, 200, 1.5))).toEqual([150, 300]);
+      pool.release(canvas);
+      const set = vi.fn();
+      Object.defineProperty(canvas, "width", { get: () => 150, set });
+      expect(pool.acquire(100, 200, 1.5)).toBe(canvas);
+      expect(set).not.toHaveBeenCalled();
+      pool.release(canvas);
+      pool.acquire(100, 200);
+      expect(set).toHaveBeenCalledWith(300);
+    });
+  });
+
   describe("release", () => {
     test("should mark canvas as available", () => {
       const canvas = pool.acquire(100, 100);

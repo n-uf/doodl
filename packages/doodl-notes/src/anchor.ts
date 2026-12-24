@@ -35,8 +35,8 @@ import {
   normalizeTrim,
   quoteAttributeValue,
 } from "./generated";
-import type { DrawShape } from "@n-uf/doodl";
 import { enclosedElement } from "./enclose";
+import type { Mark } from "./marks";
 import { knownSelectors, statusFromSelectors } from "./notes";
 import type { KnownSelector, NoteBox, NoteElementFacts, NoteTarget, TextQuoteSelector, WriterNote } from "./notes";
 import { MAX_SCALE, MIN_SCALE, anchorScale } from "./project";
@@ -67,17 +67,17 @@ export interface AnchorOptions {
   /** The overlay host, which is never an anchor and whose text is never read. */
   ignore?: IgnoreOption;
   /**
-   * The words under the marks, as the core's `extractShapeText` returns them.
+   * The words under the marks, as `wordsUnder` returns them.
    * When absent, `createTarget` reads the text that lies under the note's box.
-   * (For the core call, the offset is the text layer's top-left in canvas
-   * coordinates, not the other way round: see the stage 0 report, check 2.)
    */
   words?: string;
+  /** The anchor, when it is chosen already (one of `spanEnds`): it is not looked for. */
+  element?: Element;
   /**
    * The marks as drawn, in viewport px. When they are all closed shapes (an oval, a box, a loop) and enclose one
    * element, that element is the anchor, before the 80 % rule (see `enclose.ts`).
    */
-  shapes?: readonly DrawShape[];
+  shapes?: readonly Mark[];
   /**
    * A highlight: the range of the selected text. The anchor is the range's nearest element, and the quote is the
    * range's own text as the page's flow holds it (text of a field or an editable region is not in the flow, so it
@@ -300,6 +300,46 @@ export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {})
     if (found) return found;
   }
   return pick(root.getElementsByTagName("*")) ?? root;
+}
+
+/** The children of an element that are blocks of the page with a size: not words in a line, not what is hidden, nor what is positioned over the rest. */
+function blocksIn(parent: Element, ignorer: Ignorer): { element: Element; rect: DOMRect }[] {
+  const view = parent.ownerDocument.defaultView as Window;
+  return [...parent.children].flatMap((element) => {
+    if (NON_VISUAL.has(element.tagName.toUpperCase()) || ignorer.within(element)) return [];
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return [];
+    const { display, visibility, position } = view.getComputedStyle(element);
+    return /^(inline|contents)/.test(display) || visibility === "hidden" || position === "absolute" || position === "fixed" ? [] : [{ element, rect }];
+  });
+}
+
+/**
+ * A drawing over several blocks: the block under its top left corner and the one under its bottom right corner, or undefined
+ * when it is not over two different ones. `container` is its anchor by the 80 % rule: none of the blocks in it holds the
+ * drawing by itself. From there each corner goes as deep as there is a block under it, so that a section that opens higher
+ * up in the same block moves it too.
+ */
+export function spanEnds(noteBox: NoteBox, container: Element, options: AnchorOptions = {}): [Element, Element] | undefined {
+  const ignorer = makeIgnorer(options.ignore);
+  const scroll = scrollOf(pageDocument(options));
+  const [left, top] = [noteBox.x - scroll.x, noteBox.y - scroll.y];
+  const [right, bottom] = [left + noteBox.width, top + noteBox.height];
+  const under = blocksIn(container, ignorer).filter(({ rect }) => overlap(rect.left, rect.right, left, right) > 0 && overlap(rect.top, rect.bottom, top, bottom) > 0);
+  if (under.length < 2) return undefined;
+  /** How far a point is from a rectangle. */
+  const away = (rect: DOMRect, x: number, y: number): number =>
+    Math.hypot(Math.max(rect.left - x, 0, x - rect.right), Math.max(rect.top - y, 0, y - rect.bottom));
+  const at = (x: number, y: number): Element => {
+    let { element } = under.reduce((best, each) => (away(each.rect, x, y) < away(best.rect, x, y) ? each : best));
+    for (let next: Element | undefined = element; next; ) {
+      element = next;
+      next = blocksIn(element, ignorer).find(({ rect }) => away(rect, x, y) === 0)?.element;
+    }
+    return element;
+  };
+  const [start, end] = [at(left, top), at(right, bottom)];
+  return start.contains(end) || end.contains(start) ? undefined : [start, end];
 }
 
 // ── CSS selector ────────────────────────────────────────────────────────
@@ -861,7 +901,7 @@ function rangeQuote(flow: TextFlow, range: Range, span: { first: number; last: n
 export function createTarget(noteBoxDocPx: NoteBox, options: AnchorOptions = {}): WriterNote["target"] {
   const doc = pageDocument(options);
   const ignorer = makeIgnorer(options.ignore);
-  const anchor = options.range ? nearestElement(options.range) : findAnchorElement(noteBoxDocPx, options);
+  const anchor = options.element ?? (options.range ? nearestElement(options.range) : findAnchorElement(noteBoxDocPx, options));
 
   const selectors: KnownSelector[] = [];
   const css = cssSelectorFor(anchor, options);
@@ -988,6 +1028,9 @@ function findQuote(ctx: ResolveContext, quote: TextQuoteSelector, box: NoteBox):
   }
   return chosen;
 }
+
+/** The one element of the page that a selector matches (none of the overlay's), or null: also for one that is no selector. */
+export const elementOf = (doc: Document, selector: string, ignore: IgnoreOption): Element | null => uniqueMatch(doc, selector, makeIgnorer(ignore));
 
 function uniqueMatch(doc: Document, selector: string, ignorer: Ignorer): Element | null {
   let list: NodeListOf<Element>;

@@ -1,3 +1,4 @@
+import { createAnnotationDocument } from "@n-uf/doodl-react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addSpan, makeTextLayer, renderHookLite } from "../test-utils/dom";
@@ -590,6 +591,89 @@ describe("usePdfFind", () => {
     act(() => hook.current.setQuery("a a"));
     await elapse(DEBOUNCE);
     expect(hook.current.matches.map((m) => [m.startIndex, m.text])).toEqual([[0, "a a a"]]);
+  });
+
+  it("finds the cell of a table as a whole word, unless gaps are not measured", async () => {
+    /** Two spans on one line, 34 px apart, with nothing between them in the markup. */
+    const table = (): HTMLElement => {
+      const layer = makeTextLayer("Amount");
+      addSpan(layer, "100").getBoundingClientRect = () => new DOMRect(94, 0, 30, 20);
+      return layer;
+    };
+    const layers: Layers = { 1: table(), 2: table() };
+    const { hook, options } = setup(layers, { wholeWord: true });
+    act(() => hook.current.setQuery("100"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches.map((m) => [m.page, m.startIndex, m.text])).toEqual([[1, 7, "100"], [2, 7, "100"]]);
+
+    // A search of one page after the change does not keep what the other one had with the gaps.
+    hook.rerender({ ...options([1, 2]), measureGaps: false });
+    await act(async () => {
+      layers[2]!.append(document.createElement("i"));
+      await Promise.resolve();
+    });
+    await elapse(150);
+    expect(hook.current.matches).toHaveLength(0);
+  });
+
+  it("shows the matches on the pages of a document, and nothing of them is in it", async () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1" }, { id: "2" }] });
+    const before = doc.getSnapshot();
+    const layers: Layers = { 1: makeTextLayer("foo", "a foo"), 2: makeTextLayer("bar") };
+    const { hook } = setup(layers, { doc, getScale: () => 2 });
+    const shownOn = (page: string) => doc.getEphemeralSnapshot(page).flatMap(({ shapes = [] }) => shapes);
+
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    // the second line, 10 px a letter, at scale 2
+    expect(shownOn("1")).toMatchObject([{ x: 0, y: 0, width: 15, height: 10 }, { x: 10, y: 10, width: 15, height: 10 }]);
+    const strokes = () => shownOn("1").map(({ style }) => style.strokeWidth);
+    expect(strokes()).toEqual([2, 0]);
+    act(() => hook.current.next());
+    expect(strokes()).toEqual([0, 2]);
+
+    act(() => hook.current.setQuery("bar"));
+    await elapse(DEBOUNCE);
+    expect([shownOn("1").length, shownOn("2").length]).toEqual([0, 1]);
+    expect(doc.getSnapshot()).toBe(before);
+
+    hook.unmount();
+    expect(doc.getEphemeralSnapshot()).toEqual([]);
+  });
+
+  it("flashes the match that is gone to, once for each jump, in the document and in no entry", async () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1" }, { id: "2" }] });
+    const pingBounds = vi.spyOn(doc.effects!, "pingBounds");
+    const layers: Layers = { 1: makeTextLayer("foo"), 2: makeTextLayer("bar", "a foo") };
+    const { hook, options } = setup(layers, { doc });
+    act(() => hook.current.setQuery("foo"));
+    expect(pingBounds).not.toHaveBeenCalled();
+    await elapse(DEBOUNCE);
+    const flash = { type: "locateFlash" };
+    expect(pingBounds.mock.calls).toEqual([[{ x: 0, y: 0, width: 30, height: 20 }, "1", flash]]);
+
+    act(() => hook.current.next());
+    expect(pingBounds.mock.calls.slice(1)).toEqual([[{ x: 20, y: 20, width: 30, height: 20 }, "2", flash]]);
+    // (the document has it until it is over, for a view of the page that comes only now)
+    expect(doc.effects!.getActive("2")).toMatchObject([{ kind: "bounds", bounds: { x: 20, y: 20 } }]);
+
+    // a search again that keeps the match is no jump
+    hook.rerender(options([2]));
+    act(() => hook.current.refresh());
+    await elapse(DEBOUNCE);
+    expect(hook.current.activeMatch?.page).toBe(2);
+    expect(pingBounds).toHaveBeenCalledTimes(2);
+
+    act(() => hook.current.clear());
+    expect(pingBounds).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds in a document without effects", async () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1" }], effects: false });
+    const { hook } = setup({ 1: makeTextLayer("foo") }, { doc });
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches).toHaveLength(1);
   });
 
   it("clear() drops results and cancels a pending search", async () => {

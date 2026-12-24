@@ -15,7 +15,7 @@
  * reason; nothing is dropped silently.
  */
 
-import type { DrawShape } from "@n-uf/doodl";
+import type { BaseShape } from "@n-uf/doodl";
 
 /** A size in the units of whatever it describes. */
 export interface ImageSize {
@@ -148,12 +148,11 @@ const round = (n: number, decimals: number): number => {
   return r === 0 ? 0 : r;
 };
 
-/** Rotate `p` by `degrees` (clockwise on a canvas, y down) about `c`. */
-function rotate(p: Pt, c: Pt, degrees: number): Pt {
-  if (!degrees) return p;
-  const a = (degrees * Math.PI) / 180;
-  const cos = Math.cos(a);
-  const sin = Math.sin(a);
+/** Rotate `p` by `radians` (clockwise on a canvas, y down) about `c`. */
+function rotate(p: Pt, c: Pt, radians: number): Pt {
+  if (!radians) return p;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
   const dx = p[0] - c[0];
   const dy = p[1] - c[1];
   return [c[0] + dx * cos - dy * sin, c[1] + dx * sin + dy * cos];
@@ -184,6 +183,24 @@ function pointsOf(value: unknown): Pt[] | null {
     out.push([p.x, p.y]);
   }
   return out;
+}
+
+/** The bounds of a stroke through points, half its width wider (a screen-space stroke has no width in space units). */
+function strokedBounds(points: Pt[], style: unknown): Bounds {
+  const { strokeWidth, screenSpaceStroke } = (style ?? {}) as { strokeWidth?: unknown; screenSpaceStroke?: unknown };
+  const half = isNum(strokeWidth) && screenSpaceStroke !== true ? Math.max(0, strokeWidth) / 2 : 0;
+  const { x, y, width, height } = boundsOf(points);
+  return { x: x - half, y: y - half, width: width + 2 * half, height: height + 2 * half };
+}
+
+/** Where a quadratic curve turns back, along x and along y. */
+function turnsOf(start: Pt, control: Pt, end: Pt): Pt[] {
+  const at = (axis: 0 | 1, t: number): number =>
+    (1 - t) ** 2 * start[axis] + 2 * t * (1 - t) * control[axis] + t ** 2 * end[axis];
+  return ([0, 1] as const).flatMap((axis): Pt[] => {
+    const t = (start[axis] - control[axis]) / (start[axis] - 2 * control[axis] + end[axis]);
+    return t > 0 && t < 1 ? [[at(0, t), at(1, t)]] : [];
+  });
 }
 
 /** The outline and bounds of a shape, or why it has none. */
@@ -220,9 +237,8 @@ function geometryOf(
         polygon.push(rotate([cx + rx * Math.cos(a), cy + ry * Math.sin(a)], [cx, cy], rotation));
       }
       // exact bounds of the (rotated) ellipse, not of its polygon
-      const t = (rotation * Math.PI) / 180;
-      const hw = Math.hypot(rx * Math.cos(t), ry * Math.sin(t));
-      const hh = Math.hypot(rx * Math.sin(t), ry * Math.cos(t));
+      const hw = Math.hypot(rx * Math.cos(rotation), ry * Math.sin(rotation));
+      const hh = Math.hypot(rx * Math.sin(rotation), ry * Math.cos(rotation));
       return {
         polygon,
         bounds: { x: cx - hw, y: cy - hh, width: 2 * hw, height: 2 * hh },
@@ -234,32 +250,23 @@ function geometryOf(
       if (!points) return "its points are not finite numbers";
       if (shape.type === "freehand" && shape.closed !== true) {
         // an open path: no area, so no polygon; its box is the points' bounds
-        // widened by half the stroke (a screen-space stroke has no size in
-        // space units, so it is not widened)
+        // widened by half the stroke
         if (points.length < 1) return "it has no points";
-        const style = shape.style as { strokeWidth?: unknown; screenSpaceStroke?: unknown } | undefined;
-        const half =
-          style && isNum(style.strokeWidth) && style.screenSpaceStroke !== true
-            ? Math.max(0, style.strokeWidth) / 2
-            : 0;
-        const b = boundsOf(points);
-        return {
-          polygon: null,
-          bounds: {
-            x: b.x - half,
-            y: b.y - half,
-            width: b.width + 2 * half,
-            height: b.height + 2 * half,
-          },
-        };
+        return { polygon: null, bounds: strokedBounds(points, shape.style) };
       }
       if (points.length < 3) return "it has fewer than 3 points";
       return { polygon: points, bounds: boundsOf(points) };
     }
+    case "line": {
+      const points = pointsOf([shape.start, shape.end, ...(shape.control ? [shape.control] : [])]);
+      if (!points) return "its points are not finite numbers";
+      const [start, end, control] = points as [Pt, Pt, Pt?];
+      // a stroke, as an open path is; a bent one reaches farthest where its curve turns back
+      return { polygon: null, bounds: strokedBounds([start, end, ...(control ? turnsOf(start, control, end) : [])], shape.style) };
+    }
     case "text":
       return "text has no box: its width is only an estimate without a canvas";
-    case "text-highlight":
-    case "region":
+    case "text-markup":
       return "it is not a mark on an image";
     default:
       return `there is no box for a "${String(shape.type)}" shape`;
@@ -358,15 +365,15 @@ function covering(from: number, to: number, limit: number): [number, number] {
  *   numbers widened to cover the box and kept inside the image; plus the Web
  *   Annotation `FragmentSelector`.
  *
- * A rotated shape's box is the bounds of its rotated outline. An open freehand
- * path has a box (its points' bounds widened by half its stroke width) in every
+ * A rotated shape's box is the bounds of its rotated outline. A line and an open
+ * freehand path have a box (their bounds widened by half the stroke width, without a line's arrow heads) in every
  * format, but no segmentation: that is recorded in `skipped` while the box is
  * still emitted.
  *
  * @throws Error for a pixel format with no natural size
  */
 export function toBoxes<F extends BoxFormat>(
-  shapes: DrawShape[],
+  shapes: readonly BaseShape[],
   layout: BoxesLayout,
   options: ToBoxesOptions<F>,
 ): { boxes: Array<BoxMap[F]>; skipped: SkippedShape[] } {

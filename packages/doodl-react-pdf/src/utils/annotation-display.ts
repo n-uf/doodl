@@ -5,25 +5,43 @@
  * Shared between doodl-go and harbuz annotation explorers.
  */
 
+import type { BaseShape } from "@n-uf/doodl";
+import type { LineShape, TextMarkupShape } from "@n-uf/doodl/shapes";
+
 // =============================================================================
-// TYPE LABELS
+// TYPES
 // =============================================================================
+
+/**
+ * What a reader calls a shape: its type, but a text markup by its kind
+ * (`"text-highlight"`, `"text-underline"`, `"text-strikeout"`, `"text-squiggly"`)
+ * and a line with a head as `"arrow"`. The keys of the tables below.
+ */
+export function getAnnotationType(shape: BaseShape): string {
+  if (shape.type === "text-markup") return `text-${(shape as TextMarkupShape).kind}`;
+  if (shape.type === "line") {
+    const { startHead = "none", endHead = "none" } = shape as LineShape;
+    return startHead === "none" && endHead === "none" ? "line" : "arrow";
+  }
+  return shape.type;
+}
 
 /**
  * Human-readable labels for annotation/shape types
  */
 export const ANNOTATION_TYPE_LABELS: Record<string, string> = {
   "text-highlight": "Highlight",
+  "text-underline": "Underline",
+  "text-strikeout": "Strikeout",
+  "text-squiggly": "Squiggly",
   rect: "Rectangle",
   ellipse: "Ellipse",
+  line: "Line",
+  arrow: "Arrow",
   polygon: "Polygon",
   freehand: "Freehand",
   text: "Text",
 };
-
-// =============================================================================
-// TYPE ICONS
-// =============================================================================
 
 /**
  * Unicode symbols for annotation/shape types
@@ -31,10 +49,15 @@ export const ANNOTATION_TYPE_LABELS: Record<string, string> = {
 export const ANNOTATION_TYPE_ICONS: Record<string, string> = {
   rect: "□",
   ellipse: "○",
+  line: "╱",
+  arrow: "↗",
   polygon: "⬡",
   freehand: "✎",
   text: "A",
   "text-highlight": "▓",
+  "text-underline": "▁",
+  "text-strikeout": "─",
+  "text-squiggly": "∿",
 };
 
 // =============================================================================
@@ -51,12 +74,12 @@ export interface AnnotationDisplayInfo {
 /**
  * Get display info (label and icon) for an annotation type
  *
- * @param type - Shape/annotation type string
+ * @param type - What `getAnnotationType` gives for a shape
  * @returns Object with label and icon, with sensible defaults for unknown types
  *
  * @example
  * ```ts
- * const { label, icon } = getAnnotationDisplayInfo("text-highlight");
+ * const { label, icon } = getAnnotationDisplayInfo(getAnnotationType(shape));
  * // { label: "Highlight", icon: "▓" }
  *
  * const unknown = getAnnotationDisplayInfo("custom-shape");
@@ -80,9 +103,14 @@ export function getAnnotationDisplayInfo(type: string): AnnotationDisplayInfo {
  */
 export const ANNOTATION_TYPE_ORDER: readonly string[] = [
   "text-highlight",
+  "text-underline",
+  "text-strikeout",
+  "text-squiggly",
   "text",
   "rect",
   "ellipse",
+  "line",
+  "arrow",
   "polygon",
   "freehand",
 ] as const;
@@ -106,16 +134,3 @@ export function compareAnnotationTypes(a: string, b: string): number {
   if (bIndex === -1) return -1;
   return aIndex - bIndex;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

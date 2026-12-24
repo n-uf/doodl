@@ -9,6 +9,9 @@ packages/doodl/            Canvas drawing and annotation library
 packages/doodl-react/      React bindings
 packages/doodl-react-pdf/  PDF annotation components
 packages/doodl-go/         Ready-to-use UI shell
+packages/doodl-notes/      Notes on web pages (behaviour in detail: docs/behaviour.md)
+packages/doodl-notes-live/ Its add-on for real-time collaboration
+packages/doodl-notes-demo/ The hosted demo of the two (private)
 apps/web/                  Showcase / docs site
 apps/notes-site/           Product site of doodl-notes
 _agent/                    Contributor architecture notes
@@ -53,7 +56,8 @@ packages always share one version, kept in their `package.json` files. Which pac
 those are is derived, not listed: every public (not `"private": true`) package under
 `packages/`, minus the `FROZEN` set, in dependency order
 (`scripts/release-packages.mjs`; `node scripts/release-packages.mjs` prints the list).
-Today that is `@n-uf/doodl`, `doodl-react`, `doodl-react-pdf` and `doodl-go`.
+Today that is `@n-uf/doodl`, `doodl-react`, `doodl-react-pdf` and `doodl-go`. `doodl-notes` and
+`doodl-notes-live` wait for their first release.
 
 - `pnpm release:next-version` prints the next version; `pnpm version:bump` writes it
   to every released `packages/*/package.json` (`scripts/calendar-version-bump.mjs`).
@@ -62,8 +66,14 @@ Today that is `@n-uf/doodl`, `doodl-react`, `doodl-react-pdf` and `doodl-go`.
 - Never reuse a version that was published and then removed; record it in
   `BURNED_VERSIONS` in `scripts/release-packages.mjs`.
 - A package that has to stay at its last version (a release would need a code change
-  in it) goes in `FROZEN` in the same file. A new package stays `"private": true`
-  until its first release.
+  in it) goes in `FROZEN` in the same file.
+- A new package stays `"private": true` until its first release, with
+  `"publishConfig": { "access": "public" }` to say that it waits for one. The API report
+  covers it already, and `pnpm version:bump` gives it the version of the others and says
+  that it is still private. `"private": true` goes in the release PR, together with the
+  bump, never in a PR of its own: a public package at a version the others have
+  published already would be published by the next merge to `main`, against an older
+  core than the one it was built with.
 
 ## Releasing
 
@@ -86,8 +96,9 @@ published).
 
 **A new package name.** npm can't set up a trusted publisher for a name it has no record
 of, so CI can't publish a first version. The dry run warns "First publish to npmjs of
-…" and the release's `publish` job stops before publishing anything. Before the release
-PR merges, the owner bootstraps each new name:
+…" and the release's `publish` job stops before publishing anything. So the order is: the
+release PR bumps the version (`pnpm version:bump`) and changes `"private"` to `false` in
+the new package; the owner takes steps 1 and 2 for each new name; then the PR merges.
 
 1. Publish a placeholder by hand from an empty scratch folder that holds only a minimal
    `package.json`, for example
@@ -96,8 +107,10 @@ PR merges, the owner bootstraps each new name:
    `prepublishOnly` would run and `workspace:*` would be published as is. npm 11
    requires `--tag` for a prerelease. Then check where `latest` points with
    `npm dist-tag ls @n-uf/<name>`; don't assume.
-2. `npm trust` the GitHub workflow for it (GitHub Actions, `n-uf/doodl`, `release.yml`,
-   environment `npm`).
+2. `npm trust` the GitHub workflow for it:
+   `npm trust github @n-uf/<name> --file release.yml --repo n-uf/doodl --env npm --allow-publish`
+   (npm 11.15 or later, two-factor authentication on the account; without
+   `--allow-publish` npm refuses). `npm trust list @n-uf/<name>` shows it.
 3. Run the release (merge the release PR, or re-run its jobs) **no more than 2 days
    after steps 1 and 2**: npm expires an unused trusted-publisher setup after 2 days.
 4. Unpublish the placeholder **only after** the run has published the real version.

@@ -357,25 +357,24 @@ describe("the list of notes and the way to a note", () => {
     it("after the list is dragged onto the box, and after the box is dragged onto the list", async () => {
       const { page, errors } = await withBoxAndList();
       // The list, by its header, onto the box.
-      let c = await box(card(page));
+      const c = await box(card(page));
       let head = await box(list(page).locator(".head"));
       await dragBy(page, { x: head.x + 60, y: head.y + 10, width: 0, height: 0 }, { x: c.x + c.width / 2, y: c.y + c.height / 2 });
       await clear(page, "the list dropped on the box");
       // The box, by its header, onto the list: its place is its own, but not on the list.
       const l = await box(list(page));
-      c = await box(card(page));
       head = await box(card(page).locator(".head"));
       await dragBy(page, { x: head.x + 60, y: head.y + 8, width: 0, height: 0 }, { x: l.x + l.width / 2, y: l.y + l.height / 2 });
       await clear(page, "the box dropped on the list");
       // The box a person put somewhere clear stays there (it is not pulled back to the pin).
-      c = await box(card(page));
+      const before = await box(card(page));
       head = await box(card(page).locator(".head"));
       const l2 = await box(list(page));
       const free = l2.x > 500 ? { x: 120, y: 120 } : { x: VIEW.width - 400, y: 120 };
       await dragBy(page, { x: head.x + 60, y: head.y + 8, width: 0, height: 0 }, free);
       const placed = await box(card(page));
       await clear(page, "the box dropped clear");
-      expect(Math.abs(placed.x - c.x) + Math.abs(placed.y - c.y)).toBeGreaterThan(100);
+      expect(Math.abs(placed.x - before.x) + Math.abs(placed.y - before.y)).toBeGreaterThan(100);
       expect(errors).toEqual([]);
     });
 
