@@ -24,6 +24,22 @@ button.live-person:hover{background:rgba(128,128,128,.14)}
 .live-person input.live-name{height:28px;margin:0 0 0 -7px;padding:0 6px;border-color:transparent;background:transparent}
 .live-person input.live-name:hover{border-color:var(--doodl-notes-line)}
 .live-note{flex:none;font-size:12px;color:var(--doodl-notes-quiet)}
+.live-follow{flex-direction:row;align-items:center;justify-content:space-between}
+.live-follow .live-fine{flex:1;min-width:0;height:52px;display:flex;align-items:center;overflow:hidden}
+.live-follow button{flex:none;height:36px;padding:0 14px}
+@media (prefers-reduced-motion:no-preference){.live-follow{animation:live-in .16s ease-out}.live-person{transition:opacity .16s,background-color .12s}}
+@keyframes live-in{from{opacity:0}}
+`;
+
+/** Someone works on what is not to be seen here: a line at the top of the window, with their colour (`--c`). It fades in and out (`gone`). */
+export const CUE_CSS = `
+.live-cues{position:absolute;left:0;right:0;top:12px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0 12px}
+.live-cue{box-sizing:border-box;max-width:min(520px,100%);margin:0;padding:7px 12px;border:1px solid var(--doodl-notes-line);border-left:4px solid var(--c);border-radius:8px;background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);box-shadow:var(--doodl-notes-sh);font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.live-cue b{margin-right:8px;font-weight:600}
+.live-cue span{overflow-wrap:anywhere;color:var(--doodl-notes-quiet)}
+.live-cue.gone{opacity:0}
+@media (prefers-reduced-motion:no-preference){.live-cue{animation:live-cue .16s ease-out;transition:opacity .16s}}
+@keyframes live-cue{from{opacity:0;transform:translateY(-6px)}}
 `;
 
 /** The others' pointers. `--c` is the person's colour; `rest`: they have not moved for a while; `glide`: from the last place to the next. */

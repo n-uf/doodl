@@ -51,7 +51,7 @@ export const OTHER_WAY = "This site connects you to the others in its own way, s
 
 export const startCard = (name: string, fine: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
   card({
-    lead: "Send a link, and whoever opens it joins you here. You can all add and change the notes on this page, and see each other's pointers and clicks, and who has the page in front of them.",
+    lead: "Send a link, and whoever opens it joins you here. You can all add and change the notes on this page, and see each other's pointers and clicks, and who has the page in front of them. What you draw and type shows as you do it, and so does which part of the page you look at.",
     fine,
     name,
     yes: "Start and copy link",
@@ -62,7 +62,7 @@ export const startCard = (name: string, fine: string, onYes: (name: string) => v
 
 export const joinCard = (from: string | undefined, name: string, fine: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
   card({
-    lead: `${from ? `${from} invites you` : "You are invited"} to work on this page together. You can all add and change notes, and will see each other's pointers and clicks, and who has the page in front of them. Notes you already have here stay with you.`,
+    lead: `${from ? `${from} invites you` : "You are invited"} to work on this page together. You can all add and change notes, and will see each other's pointers and clicks, and who has the page in front of them. What you draw and type shows as you do it, and so does which part of the page you look at. Notes you already have here stay with you.`,
     fine,
     name,
     yes: "Join",
@@ -80,8 +80,11 @@ export interface PersonRow {
   notes: readonly string[];
   /** Not there right now. */
   off: boolean;
-  /** Scroll to where they point. */
-  go?: () => void;
+  /** Follow them over the page, or stop that. */
+  follow?: () => void;
+  following?: boolean;
+  /** How what they see differs from what is seen here. */
+  differs?: string | undefined;
   /** Take them out of the session (the host can). */
   remove?: () => void;
 }
@@ -91,6 +94,18 @@ export interface SessionView {
   others: readonly PersonRow[];
   /** A line under the list, when there is something to say. */
   status: string;
+}
+
+/** While the person follows someone: how what they see differs, or how to stop, and Stop. (Its room is the same whatever it says.) */
+export function followCard(onStop: () => void): { body: HTMLElement; say(differs: string | undefined): void } {
+  const line = make("p", { className: "live-fine" });
+  line.setAttribute("role", "status");
+  const say = (differs: string | undefined): void => {
+    const text = differs ?? "You see the same part of the page. Scroll, click or press a key to stop.";
+    if (line.textContent !== text) line.textContent = line.title = text;
+  };
+  say(undefined);
+  return { body: make("div", { className: "live live-follow" }, line, button("Stop", "primary", onStop)), say };
 }
 
 export interface SessionPanel {
@@ -146,9 +161,9 @@ export function sessionPanel(view: SessionView, on: { rename(name: string): void
     if (!ownRow.isConnected || list.firstElementChild !== ownRow) list.prepend(ownRow);
     // (Only a row out of its place is moved: moving one takes the focus from it.)
     let above: Element = ownRow;
-    for (const { key, name, color, notes, off, go, remove } of next.others) {
+    for (const { key, name, color, notes, off, follow, following = false, differs = "", remove } of next.others) {
       let row = others.get(key);
-      const tag = go ? "button" : "div";
+      const tag = follow ? "button" : "div";
       if (!row || row.firstElementChild?.localName !== tag) {
         const made = make("li", {}, make(tag));
         if (row) row.replaceWith(made);
@@ -158,9 +173,15 @@ export function sessionPanel(view: SessionView, on: { rename(name: string): void
       above = row;
       const line = row.firstElementChild as HTMLElement;
       line.className = `live-person${off ? " live-off" : ""}`;
-      line.title = go ? `Go to where ${name} points` : "";
-      line.onclick = go ?? null;
-      line.replaceChildren(disc(name, color), make("span", { className: "live-name", textContent: name }), make("span", { className: "live-note", textContent: notes.join(", ") }));
+      line.title = [follow ? `${following ? "Stop following" : "Follow"} ${name}` : "", differs].filter(Boolean).join("\n");
+      line.onclick = follow ?? null;
+      if (follow) line.setAttribute("aria-pressed", String(following));
+      // (A press is not lost when what others do comes in between its two halves: the row changes only when it says something else.)
+      const says = JSON.stringify([name, color, notes]);
+      if (line.dataset.says !== says) {
+        line.dataset.says = says;
+        line.replaceChildren(disc(name, color), make("span", { className: "live-name", textContent: name }), make("span", { className: "live-note", textContent: notes.join(", ") }));
+      }
       let out = row.querySelector<HTMLButtonElement>(".live-remove");
       if (!remove) out?.remove();
       else {
