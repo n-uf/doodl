@@ -2419,8 +2419,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /**
    * The marker's cursor over the page while text is marked on it (Highlight): on the page's root and body, so what inherits
    * its cursor has it. Links, buttons and fields have a cursor of their own (the browser's style sheet, or the page's) and
-   * keep it, as a click there does what the page says; the few the browser gives none get theirs back here (`:where`: any rule
-   * of the page wins). Empty: no style sheet on the page.
+   * keep it, as a click there does what the page says; what the browser gives none (a summary, an element with the role of a
+   * control, an editable region) gets its own back here (`:where`: any rule of the page wins), and a label the arrow browsers
+   * give it. (Not inside a shadow root of the page: there only what has a cursor of its own keeps it.) Empty: no style sheet
+   * on the page.
    */
   let marker = "";
   let unmark: (() => void) | undefined;
@@ -2430,7 +2432,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // (Also while a highlight's box is open: a new selection is the next highlight.)
     const marking = !unmounted && adding && tool === "highlight" && (state === "highlighting" || state === "commenting");
     const css = marking
-      ? `html,body{cursor:${getToolCursor("text-highlight", colors.highlight)}!important}:where(summary,[role=button],[contenteditable]:not([contenteditable=false])){cursor:auto}`
+      ? `html,body{cursor:${getToolCursor("text-highlight", colors.highlight)}!important}:where(label){cursor:default}:where(summary,[role$=button],[role$=box],[role^=menuitem],[role=link],[role=tab],[role=radio],[role=switch],[role=option],[role=slider],[contenteditable]:not([contenteditable=false i])){cursor:auto}`
       : "";
     if (css !== marker) {
       marker = css;
@@ -2536,6 +2538,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     },
     unmount() {
       if (unmounted) return;
+      // First, so that an error below (an add-on's, say) cannot leave the marker's cursor on the page.
+      unmark?.();
       // What is typed in an open box is kept (a composition not ended too).
       flushTyping(true);
       addons.destroy();
