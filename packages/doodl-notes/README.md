@@ -2,7 +2,7 @@
 
 A website annotation tool you embed with one script tag.
 
-Real-time collaboration. No backend.
+Real-time collaboration. No backend. Notes your AI coding agent can act on.
 
 ![A web page for balloon rides with three doodl-notes on it: a red arrow, a green box around the balloon with its comment “Bigger.” open, and the highlighted word “Sunrise”; the notes panel stands at the right.](https://doodl-notes.n-uf.com/img/readme-notes.png)
 
@@ -223,9 +223,9 @@ These notes were drawn on the page in the browser by a person reviewing it. Each
 
 The other notes follow, and then the same notes as JSON.
 
-To hand it over, paste it into the chat with your coding agent, in the project the page is built from. For many notes,
-choose **Download brief (.md)** in the menu, put the file in the project, and ask the agent to work through it. Test
-attributes such as `data-testid` and meaningful class names in your HTML help it to find the right place in the code.
+To hand it over, paste it into the chat with your coding agent, for example Claude Code, Codex or Cursor, in the project the
+page is built from. Any agent will do: the brief is Markdown text. For many notes, choose **Download brief (.md)** in the
+menu, put the file in the project, and ask the agent to work through it. Test attributes such as `data-testid` and meaningful class names in your HTML help it to find the right place in the code.
 
 ## Keeping and sharing notes
 
