@@ -106,7 +106,8 @@ function setup(host: AddonHost, script: string | undefined): void {
 const anywhere = (script: string | undefined): NotesAddon => ({ name: "anywhere", setup: (host) => setup(host, script) });
 
 const own = document.currentScript as HTMLScriptElement | null;
-const notes = [...document.scripts].find(({ src }) => /\/doodl-notes(\.min)?\.js(\?|$)/.test(src));
+// (By the path alone: a query or a fragment may follow it, and one of another script may name it.)
+const notes = [...document.scripts].find(({ src }) => /^[^?#]*\/doodl-notes(\.min)?\.js([?#]|$)/.test(src));
 const overlay = window.doodlNotes;
 if (overlay) overlay.use(anywhere(own?.dataset.script ? new URL(own.dataset.script, document.baseURI).href : notes?.src));
 else console.warn("doodl-notes: doodl-notes.js has to be on the page, before doodl-notes-anywhere.js.");
