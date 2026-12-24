@@ -225,7 +225,7 @@ that joins announces itself on the relays, under a name made from the room, in a
 read. Two browsers that find each other open a WebRTC connection and swap what they have. From then on every change goes to
 everyone, with a count that tells which version of a note is the newer one, so all browsers come to the same result.
 
-The part of Live that loads with the page is about 14 kB (gzip). The part that connects is about 59 kB, and is loaded when
+The part of Live that loads with the page is about 19 kB (gzip). The part that connects is about 59 kB, and is loaded when
 a session is started or joined. It uses [Trystero](https://github.com/dmotz/trystero).
 
 **What stays in the browser.** The tab remembers the session and its key, for a reload. The site's `localStorage` remembers
