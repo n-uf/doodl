@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Options } from "tsup";
 import { describe, expect, it } from "vitest";
+import manifest from "../../package.json";
 import config from "../../tsup.config";
 
 const script = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "size-check.mjs")).href);
@@ -34,8 +35,14 @@ describe("size budgets (gzip, minified)", () => {
     expect(script.BUDGETS.embedWithCore).toBe(100_000);
     const sizes = await script.measure();
     expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(100_000);
-    expect(sizes.embed.code).toContain("doodl-notes");
+    // (Measured as it ships: a site copies the file, so its first line says whose it is.)
+    expect(sizes.embed.code.split("\n")[0]).toBe(`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/ */`);
   }, 120_000);
+
+  it("signs both script files, and nothing else", () => {
+    const signed = (config as Options[]).filter((each) => each.esbuildPlugins?.some((plugin) => plugin.name === "sign-scripts"));
+    expect(signed.map((each) => Object.keys(each.entry as object))).toEqual([["doodl-notes-anywhere"], ["doodl-notes"]]);
+  });
 
   // The names of the private members are shortened in the one file that has everything that uses them, and in no other.
   it("shortens private names in doodl-notes.js alone", () => {
@@ -99,6 +106,10 @@ describe("the core is reached by its package name only", () => {
     expect(script.strayCoreImports(`import type { Shape } from "${core}";`, inPackage)).toEqual([]);
     expect(script.strayCoreImports(`import { x } from "${core}-react";`, inPackage)).toEqual([]);
     expect(script.strayCoreImports(`import { x } from "./notes";`, inPackage)).toEqual([]);
+    // (The repository's build scripts are shared; a file beside them is not.)
+    const config = join(__dirname, "..", "..", "tsup.config.ts");
+    expect(script.strayCoreImports(`import { x } from "${up(2, "scripts", "sign-scripts.mjs")}";`, config)).toEqual([]);
+    expect(script.strayCoreImports(`import { x } from "${up(2, "scripts-of-the-core")}";`, config)).toHaveLength(1);
     expect(script.strayCoreImports(`import { x } from "${up(2, "index")}";`, join(__dirname, "..", "__browser__", "overlay-fixture", "entry.ts"))).toEqual([]);
   });
 

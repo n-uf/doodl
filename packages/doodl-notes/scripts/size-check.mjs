@@ -20,8 +20,10 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzip } from "pako";
 import { build } from "tsup";
+import { signScripts } from "../../../scripts/sign-scripts.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const outDir = join(root, "node_modules/.cache/doodl-notes-size");
 
 /**
@@ -58,7 +60,8 @@ async function bundle(outDir, name, entry, { format, external, production }) {
     dts: false,
     silent: true,
     config: false,
-    ...(external ? { external: production ? ["@n-uf/doodl", "react"] : ["@n-uf/doodl"] } : { noExternal: [/.*/] }),
+    // (doodl-notes.js with its first line, as it ships.)
+    ...(external ? { external: production ? ["@n-uf/doodl", "react"] : ["@n-uf/doodl"] } : { noExternal: [/.*/], esbuildPlugins: [signScripts(manifest)] }),
     esbuildOptions(options) {
       // The core from its TypeScript source: no `pnpm build` of the core first.
       options.conditions = ["@n-uf/source", "module", "browser", "import"];
@@ -133,12 +136,14 @@ const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
  * The specifiers in `text` (the source of `file`) that reach the core in any way but its package name, `@n-uf/doodl`:
  * a deep path into it (`@n-uf/doodl/dist/…`), or a relative path that leaves the package (`../../doodl/src/…`, a copy
  * of its source). Either one would bundle the core into the package code, or pull in a second copy of it.
+ * (The build scripts all packages share, in the repository's `scripts/`, are not the core's.)
  */
 export function strayCoreImports(text, file = join(root, "index.ts")) {
   const found = [];
   for (const match of text.matchAll(SPECIFIER)) {
     const specifier = match[1];
-    const leaves = specifier.startsWith(".") && relative(root, join(dirname(file), specifier)).startsWith("..");
+    const to = relative(root, join(dirname(file), specifier));
+    const leaves = specifier.startsWith(".") && to.startsWith("..") && !to.startsWith(join("..", "..", "scripts", "/"));
     if (leaves || specifier.startsWith("@n-uf/doodl/")) {
       found.push({ line: text.slice(0, match.index).split("\n").length, text: match[0].replace(/\s+/g, " ") });
     }
