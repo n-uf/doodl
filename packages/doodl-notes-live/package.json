@@ -1,37 +1,59 @@
 {
   "name": "@n-uf/doodl-notes-live",
-  "version": "26.11.1",
-  "private": true,
-  "description": "Add-on for @n-uf/doodl-notes: several people work on one page's notes at the same time, browser to browser (not yet published).",
+  "version": "26.12.1",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Real-time collaboration for @n-uf/doodl-notes: several people work on one page's notes at the same time, browser to browser. No backend.",
+  "keywords": [
+    "website-annotation",
+    "annotation",
+    "notes",
+    "real-time",
+    "collaboration",
+    "webrtc",
+    "peer-to-peer",
+    "doodl"
+  ],
   "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/n-uf/doodl.git",
     "directory": "packages/doodl-notes-live"
   },
+  "homepage": "https://doodl-notes.n-uf.com/",
+  "bugs": {
+    "url": "https://github.com/n-uf/doodl/issues"
+  },
   "type": "module",
+  "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "unpkg": "./dist/doodl-notes-live.js",
+  "jsdelivr": "./dist/doodl-notes-live.js",
   "exports": {
     ".": {
       "@n-uf/source": "./src/index.ts",
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.mjs"
-      }
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
     },
     "./doodl-notes-live.js": "./dist/doodl-notes-live.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "sideEffects": [
     "./dist/doodl-notes-live.js"
   ],
   "scripts": {
     "build": "rm -rf dist && tsup",
+    "check": "pnpm typecheck && pnpm test",
+    "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
+    "test": "node ../../scripts/api-report.mjs && vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "try": "node scripts/try.mjs"
   },

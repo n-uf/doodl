@@ -297,6 +297,18 @@ test("a name with only the bootstrap placeholder is still a first publish, and i
   assert.deepEqual(names(first), ["doodl-notes"]);
 });
 
+test("a package and its add-on, both new: the package, then the add-on, after the established ones", () => {
+  // (By name alone doodl-notes-live would come before doodl-react.)
+  const root = scratchRoot({ ...NOTES_PUBLIC, "doodl-notes-live": pkg("doodl-notes-live", { peerDependencies: { "@n-uf/doodl-notes": "workspace:*" } }) });
+  const env = fakeEnv(ON_NPMJS);
+  assert.deepEqual(cli(["list", "--root", root, "--registry", NPMJS], env).out, ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go", "doodl-notes", "doodl-notes-live"]);
+  assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS], env).out, ["doodl-notes", "doodl-notes-live"]);
+
+  // the add-on public and the package still private is refused: nobody could install it
+  const alone = scratchRoot({ ...FAMILY, "doodl-notes-live": pkg("doodl-notes-live", { peerDependencies: { "@n-uf/doodl-notes": "workspace:*" } }) });
+  assert.match(cli(["list", "--root", alone], env).err, /doodl-notes-live \(public\) depends on @n-uf\/doodl-notes, which is private/);
+});
+
 test("early exit: a manifest-only change publishes nothing, a new version does", () => {
   const packages = [
     { dir: "doodl", manifest: pkg("doodl") },
