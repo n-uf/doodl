@@ -20,6 +20,11 @@
         "$TURBO_ROOT$/scripts/sign-scripts.test.mjs",
         "$TURBO_ROOT$/scripts/readme-check.mjs",
         "$TURBO_ROOT$/scripts/readme-check.test.mjs",
+        "$TURBO_ROOT$/scripts/release-packages.mjs",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/packages/*/README.md",
+        "$TURBO_ROOT$/packages/*/docs/**",
         "$TURBO_ROOT$/packages/*/api.txt",
         "$TURBO_ROOT$/packages/*/CHANGELOG.md"
       ]
