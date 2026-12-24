@@ -10,7 +10,7 @@ with one script tag. Real-time collaboration. No backend.
 You press Live and send a link. Whoever opens it and joins sees your notes and your pointer, and you see theirs. The
 browsers connect to each other directly. There is no server for you to run and no account to make.
 
-[Website](https://doodl-notes.n-uf.com/live/) · [Try the demo](https://doodl-notes.n-uf.com/demo/) ·
+[Website](https://doodl-notes.n-uf.com/#live-sharing) · [Try the demo](https://doodl-notes.n-uf.com/) ·
 [Changelog](https://github.com/n-uf/doodl/blob/main/packages/doodl-notes-live/CHANGELOG.md)
 
 > [!CAUTION]
