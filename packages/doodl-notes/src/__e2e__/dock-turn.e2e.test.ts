@@ -585,12 +585,12 @@ describe("the dock stands upright at a side edge", () => {
     // Away from the edge, where it lies flat, and back: by its grip, between the two distances, so that it stays flat.
     await dragGrip(page, { x: 500, y: 30 }, { hold: true });
     expect(await form(page)).toMatchObject({ up: false });
-    await page.mouse.move(80, 38, { steps: 24 });
+    // (74 px: just beyond where it would stand up, and near enough to the corner to be pulled into it.)
+    await page.mouse.move(74, 38, { steps: 24 });
     expect(await form(page)).toMatchObject({ up: false });
     await page.mouse.up();
     await settled(page);
-    expect(await form(page)).toMatchObject({ up: false });
-    expect((await stored(page)).dock).not.toHaveProperty("up");
+    await inTheTopLeft(false);
     // At the edge's margin, one more step towards it stands it up in its place.
     await page.evaluate(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, dock: { corner: "top-left", dx: 8, dy: 16 } })));
     await page.reload();
