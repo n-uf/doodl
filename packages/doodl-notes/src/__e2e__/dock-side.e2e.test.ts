@@ -304,6 +304,26 @@ for (const side of ["left", "right"] as const) {
       }
     });
 
+    it("folds to a strip where the flat bar is in a low window, and the strip stays on the screen", async () => {
+      const { page, errors } = await open({ position: side, height: 300 });
+      const flat = await read(page);
+      await page.locator(".dock .handoff").click();
+      await page.locator(".menu").getByText("Minimize to a strip").click();
+      await settled(page);
+      for (const height of [300, 60]) {
+        await resize(page, 1100, height);
+        const strip = await read(page);
+        near(strip.height, 44);
+        near(height - strip.bottom, 8, 8, "from the bottom");
+        expect(strip.y).toBeGreaterThanOrEqual(0);
+      }
+      await resize(page, 1100, 300);
+      await page.locator(".dock .strip").click();
+      await settled(page);
+      near((await read(page)).y, flat.y, 0.5, "the bar, shown again");
+      expect(errors).toEqual([]);
+    });
+
     it("lies down for the adding bar alone when only that one does not fit the height", async () => {
       const { page, errors } = await open({ position: side, height: 440 });
       await inTheMiddle(page, side);
