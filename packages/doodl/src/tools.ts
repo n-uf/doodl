@@ -148,11 +148,11 @@ export const TOOL_CONFIGS: Record<DrawTool, ToolConfig> = {
     shortcut: "U",
     icon: "eraser",
     cursor: TEXT_UNHIGHLIGHT_CURSOR,
-    styleOverride: {
-      ...DEFAULT_TEXT_HIGHLIGHT_STYLE,
+    // (not a spread: a bundler would keep all of this table for a host that uses no tool)
+    styleOverride: /* @__PURE__ */ Object.assign({}, DEFAULT_TEXT_HIGHLIGHT_STYLE, {
       fill: "#ff6b6b", // Red-ish for eraser preview
       fillOpacity: 0.3,
-    },
+    }),
   },
 };
 
