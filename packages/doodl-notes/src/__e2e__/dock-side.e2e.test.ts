@@ -46,11 +46,19 @@ interface Options {
   addon?: boolean;
   /** The overlay's style sheet takes effect a frame late. */
   late?: boolean;
+  /** Styles of the page's own, there before the overlay is. */
+  css?: string;
 }
 
-async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false, late = false }: Options = {}) {
+async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false, late = false, css = "" }: Options = {}) {
   const context = await browser.newContext({ viewport: { width, height } });
   contexts.push(context);
+  if (css)
+    await context.route("**/*", async (route) => {
+      if (route.request().resourceType() !== "document") return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace("<head>", `<head><style>${css}</style>`) });
+    });
   if (late)
     await context.addInitScript(() => {
       const native = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "adoptedStyleSheets")!;
@@ -368,12 +376,20 @@ for (const side of ["left", "right"] as const) {
     });
 
     it("is centred by its styled length when its styles come a frame late, as in WebKit", async () => {
-      const { page, errors } = await open({ position: side, late: true });
-      await page.waitForFunction(() => (window as W).frames_!.length >= 20);
-      // (The case: the first frame had the bar unstyled, a block as wide as the window.)
-      expect((await page.evaluate(() => (window as W).frames_!))[0]![2]).toBeGreaterThan(1000);
-      await inTheMiddle(page, side);
-      expect(errors).toEqual([]);
+      // (Without page styles the unstyled bar is as wide as the window; with them it is narrower, as a styled bar is.)
+      for (const [css, widest] of [
+        ["", 1100],
+        ["html{max-width:960px;margin:0 auto;padding:16px}", 960],
+      ] as const) {
+        const { page, errors } = await open({ position: side, late: true, css });
+        await page.waitForFunction(() => (window as W).frames_!.length >= 20);
+        // (The case: the first frame had the bar unstyled, a block as wide as the page lets it be.)
+        const width = (await page.evaluate(() => (window as W).frames_!))[0]![2]!;
+        expect(width).toBeGreaterThan(widest - 100);
+        expect(width).toBeLessThanOrEqual(widest);
+        await inTheMiddle(page, side);
+        expect(errors).toEqual([]);
+      }
     });
 
     it("is centred with the buttons of the add-ons that are there by its first frame", async () => {
