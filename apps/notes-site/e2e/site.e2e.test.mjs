@@ -10,6 +10,8 @@ const NARROW = { viewport: { width: 768, height: 900 } };
 const TABLET = { viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const SHOW_TAKES = 90_000;
+/** The tracker's scenes, as its dots and its balloon name them. */
+const SCENES = ["Draw", "Layers", "Copy for agent", "Find their place", "Share by a link", "Live sharing", "Your turn"];
 // NOTES_BROWSER=firefox|webkit runs the same checks in that engine (the nuf sets `notes-site-firefox` and
 // `notes-site-webkit*`); NOTES_PART=home|story|install one part alone.
 const ENGINE = process.env.NOTES_BROWSER || "chromium";
@@ -103,8 +105,11 @@ async function takeOver(page) {
   await page.evaluate(() => window.wall.story.take());
 }
 
-/** A real mouse at the middle of a control: it has to be the control that is there, not something lying over it. */
-async function press(page, selector) {
+/**
+ * A real mouse at the middle of a control: it has to be the control that is there, not something lying over it.
+ * `there(at)` may say that what lies over it stands for it already (and then nothing is pressed).
+ */
+async function press(page, selector, there) {
   const control = page.locator(selector);
   const box = await control.boundingBox();
   assert.ok(box, `${selector} is not on the screen`);
@@ -116,13 +121,18 @@ async function press(page, selector) {
     },
     { x, y },
   );
+  if (over && (await there?.({ x, y }))) return;
   assert.equal(over, "", `${selector}: at its middle lies ${over}`);
   await page.mouse.click(x, y);
 }
 
 /** To a scene by its dot, and until its words and its control stand. */
 async function scene(page, n, part) {
-  await press(page, `#tracker button >> nth=${n}`);
+  // The tracker's balloon stands on the dot of the scene the page is in, and may get there before the press does: then
+  // the balloon, named as that dot's scene, is what lies over the dot, and the wait below holds the page to it.
+  const balloon = (at) =>
+    page.evaluate(([point, name]) => document.elementFromPoint(point.x, point.y)?.closest(".tr-ship")?.getAttribute("aria-valuetext") === name, [at, SCENES[n]]);
+  await press(page, `#tracker button >> nth=${n}`, balloon);
   await page.waitForFunction((name) => document.querySelector(`[data-text="${name}"]`)?.hasAttribute("data-on"), part);
   await page.waitForTimeout(1200);
 }
@@ -322,6 +332,38 @@ describe("the home", { skip: only("home") }, () => {
     );
     assert.equal(gaps.length, 6);
     assert.deepEqual(gaps.flat(), []);
+    await check();
+    await context.close();
+  });
+
+  // A Linux without Helvetica shows DejaVu Sans, as wide as Verdana: no line of the headline block may leave its column
+  // or lie under the install card.
+  test("with a wide font the headline block stays in its column and clear of the card", async () => {
+    const { page, context, check } = await open("/", DESK, { reducedMotion: "reduce" });
+    await page.addStyleTag({ content: ':root { --sans: Verdana, "DejaVu Sans", sans-serif !important; }' });
+    for (const [width, height] of [[1024, 768], [1280, 800], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(600);
+      assert.match(await page.locator("[data-text=draw] .key").evaluate((e) => getComputedStyle(e).fontFamily), /^Verdana/);
+      const wrong = await page.evaluate(() => {
+        const column = document.querySelector("[data-text=draw] > div:first-child").getBoundingClientRect();
+        const card = document.querySelector(".get-group").getBoundingClientRect();
+        const found = new Set();
+        for (const line of document.querySelectorAll("[data-text=draw] h1, [data-text=draw] .key, [data-text=draw] p.more:not(.phone), [data-text=draw] .side p, [data-text=draw] .facts li")) {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const name = line.id || line.className || line.localName;
+          for (const box of range.getClientRects()) {
+            if (box.width < 1) continue;
+            if (line.closest("[data-text=draw] > div:first-child") && box.right > column.right + 1) found.add(`${name} leaves its column`);
+            if (box.right > card.left + 1 && box.left < card.right - 1 && box.bottom > card.top + 1 && box.top < card.bottom - 1) found.add(`${name} lies under the card`);
+            if (box.right > document.documentElement.clientWidth) found.add(`${name} leaves the page`);
+          }
+        }
+        return [...found];
+      });
+      assert.deepEqual(wrong, [], `at ${width} x ${height}`);
+    }
     await check();
     await context.close();
   });
