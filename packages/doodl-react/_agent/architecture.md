@@ -23,7 +23,7 @@ flowchart TD
 
 | File | What it owns |
 |---|---|
-| `annotation-document.ts` | `createAnnotationDocument`, its tools and schema, `setPageShapes` and the origin `"props"` |
+| `annotation-document.ts` | `createAnnotationDocument`, its tools and schema, and `setPageShapes` |
 | `document-context.tsx` | the provider, `useDocument`, `usePageShapes` (`useSyncExternalStore`) |
 | `use-page-view.ts` | a `PageView` for the life of a canvas, and its options as they change |
 | `page-annotation-layer.tsx` | one page over whatever shows it |
@@ -42,10 +42,9 @@ flowchart TD
   it (`document-context.test.tsx` counts the renders).
 - **Props in, once.** A prop is written to the document when the prop itself changes, never on every render, so what
   the host sets on the document in between stays.
-- **What comes in by `shapes` is no edit.** It is a transaction of the origin `"props"`: `onShapesChange` does not
-  report it, and `createAnnotationDocument`'s history does not record it. So a drawing that is loaded late is not
-  taken away by Ctrl+Z, and a host that rounds what it is given and passes it back loses no undo. A document that a
-  host makes with the core's own `createHistory` records it like any step.
+- **What comes in by `shapes` is no edit.** It is a transaction of the core's origin `"sync"`: `onShapesChange` does
+  not report it, and no history records it. So a drawing that is loaded late is not taken away by Ctrl+Z, and a host
+  that rounds what it is given and passes it back loses no undo.
 - **A document is not ended.** One that a component makes holds no element, listener or timer; it goes with the
   component, and a StrictMode remount finds it as it was.
 - **A new size is one write.** Pixel ratio cap, scale and size reach the view in that order, and the last one paints,

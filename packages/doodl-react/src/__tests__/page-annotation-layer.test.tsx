@@ -1,10 +1,11 @@
 /** The layer: whose document it shows, what it tells the host, and what stays while pages come and go. */
-import type { DoodlDocument, PageView } from "@n-uf/doodl";
+import { createDocument, type DoodlDocument, type PageView } from "@n-uf/doodl";
+import { createHistory } from "@n-uf/doodl/history";
 import { createRect, createText, createTextMarkup, organicMarker, type TextShape } from "@n-uf/doodl/shapes";
 import React, { createRef, StrictMode, useState } from "react";
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { createAnnotationDocument, type AnnotationShape } from "../annotation-document";
+import { annotationSchema, createAnnotationDocument, createAnnotationTools, type AnnotationShape } from "../annotation-document";
 import { annotationCanvasPool } from "../canvas-pool";
 import { DoodlDocumentProvider } from "../document-context";
 import { PageAnnotationLayer, type PageAnnotationLayerProps } from "../page-annotation-layer";
@@ -34,6 +35,20 @@ describe("a layer with a document of its own", () => {
     expect(docRef.current!.getPageSnapshot("main").map(({ id }) => id)).toEqual(["b", "c"]);
     expect(docRef.current!.canUndo()).toBe(false);
     expect(onShapesChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps a host's shapes out of the undo of a document made with plain createHistory()", () => {
+    const doc = createDocument({ schema: annotationSchema, tools: createAnnotationTools(), tool: "rect", history: createHistory() });
+    const onShapesChange = vi.fn();
+    render(<Layer doc={doc} shapes={[rect("a")]} onShapesChange={onShapesChange} />);
+    render(<Layer doc={doc} shapes={[rect("a", 200)]} onShapesChange={onShapesChange} />);
+    expect(doc.canUndo()).toBe(false);
+    expect(onShapesChange).not.toHaveBeenCalled();
+    drag(canvas(), [300, 300], [400, 400]);
+    expect(onShapesChange).toHaveBeenCalledTimes(1);
+    act(() => void doc.undo());
+    expect(doc.getPageSnapshot("main")).toMatchObject([{ id: "a", x: 200 }]);
+    expect(doc.canUndo()).toBe(false);
   });
 
   it("goes round with a host that keeps the shapes: undo and redo work through it", () => {
@@ -319,6 +334,30 @@ describe("the text layer", () => {
     expect(doc.getPageSnapshot("main")).toHaveLength(0);
     act(() => void onPendingSelection.mock.calls[0]![0].commit({ meta: { note: 1 } }));
     expect(doc.getPageSnapshot("main")).toMatchObject([{ kind: "highlight", meta: { note: 1 } }]);
+    delete (Range.prototype as Partial<Range>).getClientRects;
+  });
+
+  it("lets a finger mark text only with textTouch", () => {
+    // (each letter of a node is 10 px wide)
+    Range.prototype.getClientRects = function (this: Range) {
+      return [{ left: this.startOffset * 10, top: 0, width: (this.endOffset - this.startOffset) * 10, height: 20 }] as unknown as DOMRectList;
+    };
+    const swipe = (): string => {
+      const words = host().querySelector("[data-words]")!;
+      const finger = { pointerType: "touch", pointerId: 5 };
+      send(words, "pointerdown", 2, 10, finger);
+      send(words, "pointermove", 38, 10, finger);
+      const text = getSelection()!.toString();
+      send(words, "pointercancel", 38, 10, finger);
+      return text;
+    };
+    render(<TextLayer tool="text-highlight" />);
+    expect(swipe()).toBe("");
+    render(<TextLayer tool="text-highlight" textTouch />);
+    expect(swipe()).toBe("Some");
+    // (the canvas's own option says nothing of the text)
+    render(<TextLayer tool="text-highlight" touch />);
+    expect(swipe()).toBe("");
     delete (Range.prototype as Partial<Range>).getClientRects;
   });
 

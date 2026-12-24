@@ -24,7 +24,7 @@ import {
 import type { KeyboardOptions } from "@n-uf/doodl/keyboard";
 import { bindTextLayer, type PendingTextSelection, type TextLayerController, type TextLayerOptions } from "@n-uf/doodl/text-layer";
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { createAnnotationDocument, PROPS_ORIGIN, setPageShapes, type AnnotationShape, type AnnotationToolsOptions } from "./annotation-document";
+import { createAnnotationDocument, setPageShapes, type AnnotationShape, type AnnotationToolsOptions } from "./annotation-document";
 import { annotationCanvasPool } from "./canvas-pool";
 import { useOwnDocument, useProvidedDocument } from "./document-context";
 import { useDocumentKeyboard } from "./use-document-keyboard";
@@ -69,13 +69,18 @@ export interface PageAnnotationLayerProps<TShape extends BaseShape = AnnotationS
   onPendingSelection?: (pending: PendingTextSelection) => void;
   /** Join a new text markup with those of its kind it touches (default true) */
   mergeHighlights?: boolean;
+  /**
+   * `true`: with a text tool a finger marks and erases text by dragging over it, and two fingers scroll and zoom.
+   * Default false: a finger scrolls the page. A mouse and a pen always drag. (`touch` is for the canvas.)
+   */
+  textTouch?: TextLayerOptions["touch"];
   /** The text layer's controller, while there is one: its index, and the pending selection */
   textControllerRef?: React.Ref<TextLayerController>;
 
   /**
    * The shapes of the page, for a host that keeps them itself: the page is made to hold these. Leave it out
-   * where the document is yours. What comes in this way is not reported by `onShapesChange`, and undo does
-   * not take it back (in a document of `createAnnotationDocument`).
+   * where the document is yours. What comes in this way is a transaction of the origin `"sync"`: it is not
+   * reported by `onShapesChange`, and undo does not take it back.
    */
   shapes?: PageSnapshot<TShape>;
   /**
@@ -143,7 +148,8 @@ function usePageEvents<TShape extends BaseShape>(
     let history = doc.historyState(pageId);
     const off = [
       doc.on("change", ({ origin, pageIds }) => {
-        if (origin !== PROPS_ORIGIN && pageIds.includes(pageId)) latest.current.onShapesChange?.(doc.getPageSnapshot(pageId));
+        // (what the host's own state says is no news to it, and would go round for ever)
+        if (origin !== "sync" && pageIds.includes(pageId)) latest.current.onShapesChange?.(doc.getPageSnapshot(pageId));
       }),
       doc.subscribe(() => {
         const now = doc.historyState(pageId);
@@ -189,6 +195,7 @@ export function PageAnnotationLayer<TShape extends BaseShape = AnnotationShape>(
     interceptErase,
     onPendingSelection,
     mergeHighlights,
+    textTouch,
     textControllerRef,
     shapes,
     tool,
@@ -321,6 +328,7 @@ export function PageAnnotationLayer<TShape extends BaseShape = AnnotationShape>(
       selectionMode,
       interceptErase,
       mergeHighlights,
+      touch: textTouch,
       onPendingSelection: (pending) => pendingRef.current?.(pending),
     });
     setTextController(controller);
@@ -332,7 +340,7 @@ export function PageAnnotationLayer<TShape extends BaseShape = AnnotationShape>(
       controller.destroy();
       setTextController(null);
     };
-  }, [view, textLayer, selectionMode, interceptErase, mergeHighlights]);
+  }, [view, textLayer, selectionMode, interceptErase, mergeHighlights, textTouch]);
   useImperativeHandle(textControllerRef, () => textController!, [textController]);
 
   if (!enabled) return null;

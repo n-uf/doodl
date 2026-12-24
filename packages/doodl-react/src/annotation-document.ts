@@ -69,35 +69,6 @@ export function createAnnotationTools({ colors = "tool" }: AnnotationToolsOption
   return colors === "tool" ? tools : tools.map((tool) => ({ ...tool, styleOverride: undefined }));
 }
 
-/**
- * Who made a transaction that only brings the document to what a component's `shapes` prop says. The
- * component does not report it, and undo does not hold it.
- */
-export const PROPS_ORIGIN = "props";
-
-type HistoryPlugin = Exclude<DocumentOptions["history"], false | undefined>;
-
-/** Undo that passes over what came in by props: a drawing that was loaded is not taken away again by Ctrl+Z. */
-function annotationHistory(options: HistoryOptions): HistoryPlugin {
-  const plugin = createHistory(options);
-  return {
-    name: "history",
-    attach(doc) {
-      const handle = plugin.attach(doc);
-      const { history } = handle;
-      return {
-        ...handle,
-        history: history && {
-          ...history,
-          record(transaction) {
-            if (transaction.origin !== PROPS_ORIGIN) history.record(transaction);
-          },
-        },
-      };
-    },
-  };
-}
-
 export interface AnnotationDocumentOptions extends Omit<DocumentOptions<AnnotationShape>, "schema" | "history" | "plugins"> {
   /** Options of the undo (default: one stack for the document), or `false` for a host that keeps its own. */
   readonly history?: HistoryOptions | false;
@@ -122,7 +93,7 @@ export function createAnnotationDocument({
     ...rest,
     schema: annotationSchema,
     tools,
-    history: history && annotationHistory(history),
+    history: history && createHistory(history),
     plugins: effects ? [effectsPlugin(effects), ...plugins] : plugins,
   });
 }
@@ -131,14 +102,14 @@ export function createAnnotationDocument({
  * Makes a page hold exactly `shapes`, in that order. What is there already stays the same object, so a list
  * that says what the page says changes nothing and tells nobody.
  *
- * It is a transaction of the origin `"props"` unless you name another. A document of `createAnnotationDocument` keeps
- * that one out of its undo; in any other it is a step like every other change of a host.
+ * It is a transaction of the origin `"sync"` unless you name another: undo does not hold it, and a component does
+ * not report it.
  */
 export function setPageShapes<TShape extends BaseShape>(
   doc: DoodlDocument<TShape>,
   pageId: PageId,
   shapes: PageSnapshot<TShape>,
-  { origin = PROPS_ORIGIN }: { readonly origin?: string } = {}
+  { origin = "sync" }: { readonly origin?: string } = {}
 ): void {
   const now = doc.getPageSnapshot(pageId);
   if (now === shapes || (now.length === shapes.length && now.every((shape, i) => shape === shapes[i]))) return;

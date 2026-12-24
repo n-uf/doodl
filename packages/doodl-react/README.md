@@ -98,6 +98,9 @@ Give a layer the DOM text under it (`textLayerElement`, or `withTextLayer` of `D
 `text-highlight`, `text-underline`, `text-strikeout`, `text-squiggly` and `text-erase` work on it. With
 `selectionMode="host"` a selection waits for you: `onPendingSelection` gets it, with `commit(overrides?)` and `cancel()`.
 
+A mouse and a pen mark text by dragging over it. A finger scrolls the page, unless you set `textTouch`: then one finger
+marks and erases, and two scroll and zoom.
+
 ## Touch and pen
 
 `DoodlCanvas`, `PageAnnotationLayer` and `ImageAnnotation` draw with a finger or a pen as

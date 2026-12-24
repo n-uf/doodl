@@ -20,6 +20,8 @@ For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to
 - New: `<DoodlDocumentProvider>` and `useDoodlDocument()`.
 - New: `useDocument(doc)` and `usePageShapes(doc, pageId)`, for components that show what a document says. Neither renders for what moves with the pointer.
 - New: `usePageView`, a view on a canvas of your own; `useDocumentSettings`, `useDocumentEvents` and `useDocumentKeyboard`, for a document with several layers; `setPageShapes` and `createAnnotationTools`.
+- Change: with a text tool a finger scrolls the page. With `textTouch` it marks and erases text, and two fingers scroll and zoom. A mouse and a pen always mark.
+- Change: what comes in by the `shapes` prop is a transaction of the origin `"sync"`. No undo holds it, also not that of a document you made with `createHistory` yourself, and `onShapesChange` does not report it.
 - New options `selectionMode`, `interceptErase`, `onPendingSelection` and `textControllerRef` of the layers: text that is selected can wait for the host.
 
 ## Unreleased

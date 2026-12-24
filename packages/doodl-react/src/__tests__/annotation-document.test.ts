@@ -1,7 +1,9 @@
 /** The document the components make, and how a `shapes` prop gets into it. */
+import { createDocument } from "@n-uf/doodl";
+import { createHistory } from "@n-uf/doodl/history";
 import { createRect, createTextMarkup } from "@n-uf/doodl/shapes";
 import { describe, expect, it, vi } from "vitest";
-import { createAnnotationDocument, createAnnotationTools, setPageShapes, type AnnotationShape } from "../annotation-document";
+import { annotationSchema, createAnnotationDocument, createAnnotationTools, setPageShapes, type AnnotationShape } from "../annotation-document";
 
 const rect = (id: string, x = 0): AnnotationShape => createRect({ id, x, y: 0, width: 10, height: 10 });
 const idsOn = (doc: ReturnType<typeof createAnnotationDocument>, page = "main"): string[] => doc.getPageSnapshot(page).map(({ id }) => id);
@@ -72,6 +74,15 @@ describe("setPageShapes", () => {
     setPageShapes(doc, "main", [rect("loaded"), rect("drawn", 3)]);
     expect(doc.undo()).toBe(true);
     expect(idsOn(doc)).toEqual(["loaded"]);
+    expect(doc.canUndo()).toBe(false);
+  });
+
+  it("is not in the undo of any document with createHistory, and says that it is a sync", () => {
+    const doc = createDocument({ schema: annotationSchema, history: createHistory() });
+    const changes: (readonly [string, boolean])[] = [];
+    doc.on("change", ({ origin, recordHistory }) => changes.push([origin, recordHistory]));
+    setPageShapes(doc, "main", [rect("loaded")]);
+    expect(changes).toEqual([["sync", false]]);
     expect(doc.canUndo()).toBe(false);
   });
 
