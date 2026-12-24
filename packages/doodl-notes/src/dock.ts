@@ -454,9 +454,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // add-on's button.)
     const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH && (long || IDLE_LENGTH) + 2 * SCREEN_MARGIN <= height));
     let y = (height - size.height) >> 1;
-    if (mid && upright) {
+    if (mid && upright && framed) {
       if (!addingNow) long = size.height;
-      if (framed && long) hung ??= (height - long) >> 1;
+      if (long) hung ??= (height - long) >> 1;
       y = hung ?? y;
     }
     const dy = mid ? height - y - size.height : shown.dy;
@@ -559,6 +559,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     settle(bar.getBoundingClientRect(), undefined);
   };
   let started: DockSpot = spot;
+  let stood = false;
   let origin: DOMRect;
   /** Where the pointer holds the bar (from its top-left): a bar that turns mid-drag is picked up by its grip. */
   let held: { x: number; y: number } | undefined;
@@ -580,6 +581,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     begin() {
       grown();
       started = spot;
+      stood = upright;
       origin = bar.getBoundingClientRect();
       held = undefined;
     },
@@ -634,11 +636,13 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       const snapX = upright ? near(spot.dx) : near(spot.dx) && near(spot.dy);
       const snapY = upright ? near(spot.dy) : snapX;
       const dropped = bar.getBoundingClientRect();
-      // It is put down as it is drawn: a bar that lies for want of room is not stored as one that stands.
-      const next = kept({ ...spot, dx: snapX ? MARGIN : spot.dx, dy: snapY ? MARGIN : spot.dy, up: upright || undefined });
-      // A drop that leaves it where it was (a nudge that snaps back) leaves its place as it was: the start stays the start.
+      // A side start's bar that lies for want of room is put down as it is drawn: nobody chose that it stands. A bar the
+      // person stood up keeps that choice while it lies.
+      const next = kept({ ...spot, dx: snapX ? MARGIN : spot.dx, dy: snapY ? MARGIN : spot.dy, up: upright || (spot.up && !started.mid) || undefined });
+      // A drop that leaves it where and as it was (a nudge that snaps back) leaves its place as it was: the start stays
+      // the start. (Not a bar that was turned: `was` is taken with the size it has now.)
       const was = spotAt(origin.left, origin.top);
-      settle(dropped, next.corner === was.corner && Math.abs(next.dx - was.dx) + Math.abs(next.dy - was.dy) < 1 ? started : next);
+      settle(dropped, upright === stood && next.corner === was.corner && Math.abs(next.dx - was.dx) + Math.abs(next.dy - was.dy) < 1 ? started : next);
     },
     cancel() {
       spot = started;
@@ -845,6 +849,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       drag.destroy();
       win.removeEventListener("resize", recentre);
       sized?.disconnect();
+      // (A bar that leaves the page has its growth cancelled, which must not put it anywhere any more.)
+      running = undefined;
       bar.remove();
       tip.remove();
       hint.remove();

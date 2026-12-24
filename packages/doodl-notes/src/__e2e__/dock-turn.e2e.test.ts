@@ -566,6 +566,64 @@ describe("the dock stands upright at a side edge", () => {
     expect(errors).toEqual([]);
   });
 
+  it("stays as it was turned when it is put down where it was, in the top left corner (dragged, and by an arrow key)", async () => {
+    const { page, errors } = await open({ stored: { dock: { corner: "top-left", dx: 16, dy: 16 } } });
+    const inTheTopLeft = async (up: boolean): Promise<void> => {
+      expect(await form(page)).toMatchObject({ up });
+      const { x, y } = await bar(page);
+      near(x, 16);
+      near(y, 16);
+      expect((await stored(page)).dock).toEqual({ corner: "top-left", dx: 16, dy: 16, ...(up && { up: true }) });
+    };
+    // Down along the edge, where it stands up, and back into the corner.
+    await dragGrip(page, { x: 30, y: 300 }, { hold: true });
+    expect(await form(page)).toMatchObject({ up: true });
+    await page.mouse.move(30, 30, { steps: 24 });
+    await page.mouse.up();
+    await settled(page);
+    await inTheTopLeft(true);
+    // Away from the edge, where it lies flat, and back: by its grip, between the two distances, so that it stays flat.
+    await dragGrip(page, { x: 500, y: 30 }, { hold: true });
+    expect(await form(page)).toMatchObject({ up: false });
+    await page.mouse.move(80, 38, { steps: 24 });
+    expect(await form(page)).toMatchObject({ up: false });
+    await page.mouse.up();
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: false });
+    expect((await stored(page)).dock).not.toHaveProperty("up");
+    // At the edge's margin, one more step towards it stands it up in its place.
+    await page.evaluate(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, dock: { corner: "top-left", dx: 8, dy: 16 } })));
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    await settled(page);
+    await page.locator(".dock .grip").focus();
+    await page.keyboard.press("ArrowLeft");
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: true });
+    expect((await stored(page)).dock).toMatchObject({ corner: "top-left", up: true });
+    expect(errors).toEqual([]);
+  });
+
+  it("a bar the person stood up keeps that choice when its adding bar, which lies for want of room, is moved out of the way", async () => {
+    const { page, errors } = await open({ height: 500, stored: { dock: RIGHT } });
+    expect(await form(page)).toMatchObject({ up: true });
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: false });
+    const before = await bar(page);
+    await page.locator(".dock .grip").focus();
+    for (const key of ["Shift+ArrowUp", "ArrowUp"]) await page.keyboard.press(key);
+    await settled(page);
+    expect((await bar(page)).y).toBeLessThan(before.y - 40);
+    expect((await stored(page)).dock).toMatchObject({ up: true });
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: true });
+    expect(errors).toEqual([]);
+  });
+
   it("the focus order inside a standing bar is the one of the flat bar: the grip, then the buttons from the top", async () => {
     const { page, errors } = await open({ stored: { dock: LEFT } });
     await addNote(page);

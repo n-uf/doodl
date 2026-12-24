@@ -44,6 +44,8 @@ interface Options {
   mount?: object;
   /** Mount with an add-on that has a button from the start. */
   addon?: boolean;
+  /** Start adding in the same task as the mount by hand. */
+  drawing?: boolean;
   /** The overlay's style sheet takes effect a frame late. */
   late?: boolean;
   /** Styles of the page's own, there before the overlay is. */
@@ -53,7 +55,7 @@ interface Options {
   reducedMotion?: boolean;
 }
 
-async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false, late = false, css = "", slow = false, reducedMotion = false }: Options = {}) {
+async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false, drawing = false, late = false, css = "", slow = false, reducedMotion = false }: Options = {}) {
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: reducedMotion ? "reduce" : "no-preference" });
   contexts.push(context);
   if (slow)
@@ -109,11 +111,13 @@ async function open({ position, width = 1100, height = 760, stored = {}, mount, 
     await page.goto(`${tryout.url}?nomount`);
     await page.addScriptTag({ url: "/overlay.js" });
     await page.evaluate(
-      ({ options, addon: added }) => {
+      ({ options, addon: added, drawing: adding }) => {
         const addons = added ? [{ name: "early", setup: (host: { setButton(button: object): void }) => host.setButton({ icon: "globe", label: "Early", run() {} }) }] : [];
-        (window as unknown as { overlay: unknown }).overlay = (window as unknown as { doodlNotesApi: { mount(o: object): unknown } }).doodlNotesApi.mount({ ...options, addons });
+        const overlay = (window as unknown as { doodlNotesApi: { mount(o: object): { startDrawing(): void } } }).doodlNotesApi.mount({ ...options, addons });
+        (window as unknown as { overlay: unknown }).overlay = overlay;
+        if (adding) overlay.startDrawing();
       },
-      { options: mount, addon },
+      { options: mount, addon, drawing },
     );
   } else await page.goto(`${tryout.url}${position === undefined ? "" : `?position=${position}`}`);
   await page.waitForFunction(() => (window as W).overlay !== undefined);
@@ -328,7 +332,8 @@ for (const side of ["left", "right"] as const) {
       await page.locator(".dock .handoff").click();
       await page.locator(".menu").getByText("Minimize to a strip").click();
       await settled(page);
-      for (const height of [300, 60]) {
+      // (56 px: 16 px from the bottom, as at the start place, the strip would leave the window at the top.)
+      for (const height of [300, 60, 56]) {
         await resize(page, 1100, height);
         const strip = await read(page);
         near(strip.height, 44);
@@ -429,6 +434,7 @@ for (const side of ["left", "right"] as const) {
             host.setButton({ icon: "globe", label: "Panel", run: () => host.openPanel({ title: "Panel", content: document.createElement("p") }) }),
         }),
       );
+      await settled(page);
       await page.locator('.dock [data-addon="panel"]').click();
       await beside(".stack .panel");
       expect(errors).toEqual([]);
@@ -579,6 +585,30 @@ for (const side of ["left", "right"] as const) {
         expect(errors).toEqual([]);
         await page.context().close();
       }
+    });
+
+    it("is centred by its styled length when adding starts before its styles are there", async () => {
+      const { page, errors } = await open({ mount: { position: side }, late: true, drawing: true });
+      expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("drawing");
+      await END_ADDING(page);
+      await settled(page);
+      await inTheMiddle(page, side);
+      expect(errors).toEqual([]);
+    });
+
+    it("is left alone by a growth that ends after the unmount", async () => {
+      const { page, errors } = await open({ mount: { position: side } });
+      const overflow = await page.evaluate(async () => {
+        const dock = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock")!;
+        dock.querySelector<HTMLElement>(".launcher")!.click();
+        if (!dock.getAnimations().length) return "it did not grow";
+        (window as unknown as { doodlNotesApi: { unmount(): void } }).doodlNotesApi.unmount();
+        for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
+        // (Put as it is now by the end of its growth, it would have none.)
+        return dock.style.overflow;
+      });
+      expect(overflow).toBe("hidden");
+      expect(errors).toEqual([]);
     });
 
     it("is centred with the buttons of the add-ons that are there by its first frame", async () => {
