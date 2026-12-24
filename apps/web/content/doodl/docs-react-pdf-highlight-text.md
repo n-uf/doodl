@@ -11,6 +11,8 @@
 
 ## Intro
 
+This page is for version 26.12.1. Version 27.1.0 has a new API; see the changelog of each package until this page is updated.
+
 For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/doodl-react-pdf`: set `tool="text-highlight"`, select text with a mouse, a finger or a pen, and read the highlights back as JSON. Each highlight keeps its rectangles and the text it covers. They're saved per page in the page's own units, so zooming doesn't move them.
 
 ## Key takeaways
@@ -25,7 +27,7 @@ For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/
 Install the PDF packages and call `configureDefaultPdfWorker()` once before you render. It points PDF.js at a version-pinned worker on the jsDelivr CDN, which means your page fetches from jsDelivr. To host the worker yourself, set `pdfjs.GlobalWorkerOptions.workerSrc` before the helper runs; it leaves a value you set alone.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 From 26.12.0, doodl works with two pairs: `react-pdf` 10 with `pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6. The command above installs the first pair with `pdfjs-dist` 5.4.296, the version `react-pdf` 10 pins. For the second pair, install `react-pdf@11` and `pdfjs-dist` 6.2.108 or newer, the same version your `react-pdf` pins (versions from 5.6.83 up to 6.2.107 have a pdf.js security advisory). Keep one `pdfjs-dist` copy, because the worker version has to match.

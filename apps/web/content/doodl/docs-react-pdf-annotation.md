@@ -12,6 +12,8 @@
 
 ## Intro
 
+This page is for version 26.12.1. Version 27.1.0 has a new API; see the changelog of each package until this page is updated.
+
 React PDF annotation with doodl means drawing rectangles, ellipses, polygons, freehand lines and highlights over a page that react-pdf renders, and keeping the marks as JSON, one list per page. It's PDF annotation in JavaScript with the marks kept outside the PDF file, so saving and reloading them is up to you.
 
 ## Key takeaways
@@ -24,7 +26,7 @@ React PDF annotation with doodl means drawing rectangles, ellipses, polygons, fr
 ## Set up
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 From 26.12.0, doodl works with two pairs: `react-pdf` 10 with `pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6. The command above installs the first pair with `pdfjs-dist` 5.4.296, the version `react-pdf` 10 pins. For the second pair, install `react-pdf@11` and `pdfjs-dist` 6.2.108 or newer, the same version your `react-pdf` pins. Versions of pdf.js from 5.6.83 up to 6.2.107 have a security advisory: a crafted PDF could run JavaScript where scripting is enabled, which `react-pdf` does not enable. Keep one `pdfjs-dist` copy, because the worker version has to match.

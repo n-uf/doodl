@@ -11,6 +11,8 @@
 
 ## Intro
 
+This page is for version 26.12.1. Version 27.1.0 has a new API; see the changelog of each package until this page is updated.
+
 To save a canvas drawing as JSON with doodl, turn the shapes into a string with `serializeState` and store it. `setState(deserializeState(json))` checks the string and puts the shapes back. For a quick look at the document, `exportJSON()` on the instance returns it too. It's a `DrawingState`: a format name, a `version` number, a `shapeVersion`, a list of shapes and optional metadata. The API is not final and a release can change the format, but every release opens files saved by earlier ones and refuses files saved by a newer one.
 
 ## Key takeaways
