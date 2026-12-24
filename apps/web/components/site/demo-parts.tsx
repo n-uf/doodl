@@ -5,37 +5,30 @@
  * the toolbar, a size hook, the Doodl canvas over a sample text, a truncated JSON view with a Copy button.
  */
 
-import {
-  DEFAULT_SHAPE_STYLE,
-  DEFAULT_TEXT_HIGHLIGHT_STYLE,
-  resolveBehavior,
-  type DrawShape,
-  type DrawTool,
-  type ShapeStyle,
-} from "@n-uf/doodl";
-import { Doodl, type DoodlRef } from "@n-uf/doodl-react";
+import { DEFAULT_STYLE, HIGHLIGHT_STYLE, type ShapeStyle } from "@n-uf/doodl";
+import { createAnnotationDocument, DoodlCanvas, useDocument, type AnnotationToolId } from "@n-uf/doodl-react";
+import { serializeState } from "@n-uf/doodl/state";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { MARKER_RENDER_CONFIG } from "@/lib/marker";
 import { Icon, type IconName } from "../studio/icons";
 import { useScrollFade } from "./scroll-fade";
 import "./demo.css";
 
 /** The default look of the studio: blue ink with a light fill. */
-export const BASE_STYLE: ShapeStyle = { ...DEFAULT_SHAPE_STYLE, stroke: "#2f6df6", fill: "#2f6df6", fillOpacity: 0.18, strokeWidth: 2 };
+export const BASE_STYLE: ShapeStyle = { ...DEFAULT_STYLE, stroke: "#2f6df6", fill: "#2f6df6", fillOpacity: 0.18, strokeWidth: 2 };
 
 /** The style a tool draws with: the marker has its own, the others share the blue ink. */
-export function styleForTool(tool: DrawTool): ShapeStyle {
-  return tool === "text-highlight" ? { ...DEFAULT_TEXT_HIGHLIGHT_STYLE } : { ...BASE_STYLE };
+export function styleForTool(tool: AnnotationToolId): ShapeStyle {
+  return tool === "text-highlight" ? { ...HIGHLIGHT_STYLE, fillOpacity: 0.4 } : { ...BASE_STYLE };
 }
 
-/** Keep only the shapes that are part of the drawing (not the transient ones, like a ping). */
-export function persistedOnly(shapes: DrawShape[]): DrawShape[] {
-  return shapes.filter((s) => resolveBehavior(s.behavior).persisted);
-}
+/** The keys of a demo's canvas: the arrows stay the page's. */
+export const DEMO_KEYS = { commands: ["undo", "redo", "delete", "escape"] as const };
 
 // ── toolbar ───────────────────────────────────────────────────────────────
 
 export interface ToolDef {
-  id: DrawTool;
+  id: AnnotationToolId;
   icon: IconName;
   label: string;
 }
@@ -46,14 +39,14 @@ export const TOOLS = {
   ellipse: { id: "ellipse", icon: "ellipse", label: "Ellipse" },
   freehand: { id: "freehand", icon: "freehand", label: "Freehand" },
   marker: { id: "text-highlight", icon: "marker", label: "Highlight text" },
-  eraser: { id: "text-unhighlight", icon: "unmarker", label: "Erase highlight" },
+  eraser: { id: "text-erase", icon: "unmarker", label: "Erase highlight" },
 } as const satisfies Record<string, ToolDef>;
 
 export interface ToolbarProps {
   label: string;
   tools: readonly ToolDef[];
-  tool: DrawTool;
-  onTool: (tool: DrawTool) => void;
+  tool: AnnotationToolId;
+  onTool: (tool: AnnotationToolId) => void;
   canUndo: boolean;
   canRedo: boolean;
   canClear: boolean;
@@ -162,85 +155,56 @@ function SampleText(): ReactElement {
 }
 
 /**
- * The toolbar and a real `<Doodl>` over a sample paragraph. The canvas is as big as its stage (it follows the
- * container). `onState` gets the instance's own `exportJSON()` string whenever the shapes change.
+ * The toolbar and a real `<DoodlCanvas>` over a sample paragraph. The canvas is as big as its stage (it follows the
+ * container). `onState` gets the document as JSON (the format of `@n-uf/doodl/state`) whenever it changes.
  */
 export function DoodlBoard({ onState, className }: { onState?: (json: string) => void; className?: string }): ReactElement {
-  const doodlRef = useRef<DoodlRef | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const box = useBox(stageRef);
-  const [tool, setToolState] = useState<DrawTool>("select");
-  const [shapes, setShapes] = useState<DrawShape[]>([]);
-  const [hist, setHist] = useState({ canUndo: false, canRedo: false });
+  // the marker and the other tools draw in the style the toolbar gives them
+  const [doc] = useState(() => createAnnotationDocument({ tool: "select", style: BASE_STYLE, toolColors: "document", renderConfig: MARKER_RENDER_CONFIG }));
+  const { pages, tool } = useDocument(doc);
+  const shapes = pages.get("main") ?? [];
   const onStateRef = useRef(onState);
   useEffect(() => {
     onStateRef.current = onState;
   });
+  useEffect(() => onStateRef.current?.(JSON.stringify(serializeState(doc), null, 2)), [doc, pages]);
 
-  const setTool = useCallback((t: DrawTool) => {
-    setToolState(t);
-    doodlRef.current?.setTool(t);
-    doodlRef.current?.setStyle(styleForTool(t));
-  }, []);
-
-  // The Doodl component never sizes its canvas buffer (it keeps the element's 300x150 default), so the buffer is
-  // sized here whenever the stage changes. The instance shows up on the ref after the component's first re-render,
-  // hence the retry (the empty style update triggers that re-render).
-  const w = box?.w;
-  const h = box?.h;
-  useEffect(() => {
-    if (!w || !h) return;
-    let tries = 0;
-    let raf = 0;
-    const apply = () => {
-      const d = doodlRef.current?.doodl;
-      if (d) {
-        d.setDimensions(w, h);
-        onStateRef.current?.(doodlRef.current?.exportJSON() ?? "");
-      } else {
-        doodlRef.current?.setStyle({});
-        if (tries++ < 60) raf = requestAnimationFrame(apply);
-      }
-    };
-    apply();
-    return () => cancelAnimationFrame(raf);
-  }, [w, h]);
-
-  const onShapesChange = useCallback((next: DrawShape[]) => {
-    setShapes(persistedOnly(next));
-    // the instance has applied the change by now; read its own JSON after this render
-    requestAnimationFrame(() => onStateRef.current?.(doodlRef.current?.exportJSON() ?? ""));
-  }, []);
+  const setTool = (t: AnnotationToolId) => {
+    doc.setTool(t);
+    doc.setStyle(styleForTool(t));
+  };
+  const clear = () => {
+    doc.transact("Clear", (tx) => shapes.forEach((shape) => tx.remove(shape.id)), { origin: "user" });
+  };
 
   return (
     <div className={"ds-demo-board" + (className ? " " + className : "")}>
       <Toolbar
         label="Drawing tools"
         tools={[TOOLS.select, TOOLS.rect, TOOLS.ellipse, TOOLS.freehand, TOOLS.marker]}
-        tool={tool}
+        tool={tool as AnnotationToolId}
         onTool={setTool}
-        canUndo={hist.canUndo}
-        canRedo={hist.canRedo}
+        canUndo={doc.canUndo()}
+        canRedo={doc.canRedo()}
         canClear={shapes.length > 0}
-        onUndo={() => doodlRef.current?.undo()}
-        onRedo={() => doodlRef.current?.redo()}
-        onClear={() => doodlRef.current?.clear()}
+        onUndo={() => doc.undo()}
+        onRedo={() => doc.redo()}
+        onClear={clear}
       />
       <div ref={stageRef} className="ds-demo-stage ds-demo-paper" role="group" aria-label="Drawing area. Draw with a mouse, a finger or a pen.">
         {box && (
-          <Doodl
-            ref={doodlRef}
+          <DoodlCanvas
+            doc={doc}
             width={box.w}
             height={box.h}
-            initialTool="select"
-            initialStyle={BASE_STYLE}
+            keyboard={DEMO_KEYS}
             backgroundColor="transparent"
             className="ds-demo-cv"
             withTextLayer
             textLayerClassName="ds-demo-layer"
             textLayerContent={<SampleText />}
-            onShapesChange={onShapesChange}
-            onHistoryChange={setHist}
           />
         )}
       </div>

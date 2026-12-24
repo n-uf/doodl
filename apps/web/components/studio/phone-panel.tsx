@@ -9,6 +9,7 @@
  * while a mark is selected, with the same opened part over it. It is one component in both, so a turn keeps what is open.
  */
 
+import { getAnnotationType } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { afterDelete, stepMark } from "./mark-nav";
@@ -297,7 +298,7 @@ export function PhonePanel({ api, mark, sideways, styles, tools }: PhonePanelPro
                       }}
                     >
                       <span className="k">{i + 1}</span>
-                      <Icon name={GROUP_ICONS[item.shape.type] ?? "marks"} />
+                      <Icon name={GROUP_ICONS[getAnnotationType(item.shape)] ?? "marks"} />
                       <span className="sr">{api.shapeLabel(item.shape)}:</span>
                       <span className={cx("x", !item.text && "no")}>{item.text === null ? "Not loaded yet" : item.text || "No text"}</span>
                       {item.page !== undefined && <span className="pg">p. {item.page}</span>}

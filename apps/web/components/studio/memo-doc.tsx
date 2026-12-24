@@ -6,14 +6,22 @@
  * Internally still called the memo (doc kind "memo", element id "memo"): it is the studio's text document.
  */
 
-import { getShapeBounds } from "@n-uf/doodl";
-import { Doodl } from "@n-uf/doodl-react";
+import type { Bounds } from "@n-uf/doodl";
+import { annotationSchema, DoodlCanvas } from "@n-uf/doodl-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StudioApi } from "./types";
 import type { StudioInternal } from "./use-studio";
 
 /** The most pixels one canvas gets on a touch screen (a phone's limit is about 16.7 million; the rest is margin). */
 const TOUCH_CANVAS_PIXELS = 14_000_000;
+/** The canvas hears Escape; undo, redo and delete are the studio's, and the arrows stay the page's. */
+const KEYS = { commands: ["escape"] as const };
+/** How near a mark the pointer counts as over it, and above and below a selection, where its turning handle is. */
+const NEAR = 10;
+const HANDLE_REACH = 40;
+
+const holds = (b: Bounds, x: number, y: number, reachY = NEAR) =>
+  x >= b.x - NEAR && x <= b.x + b.width + NEAR && y >= b.y - reachY && y <= b.y + b.height + reachY;
 
 /** The link, button or disclosure of the page's own text under a point (the canvas above it does not count). */
 function controlUnder(x: number, y: number): HTMLElement | null {
@@ -70,15 +78,15 @@ export function MemoDoc({
 
   const { w, h } = box;
 
-  // <Doodl width height> sizes the canvas buffer (bindings-sizing), so the page box measured above is passed down.
-  const doodlRef = internal.doodlRef;
+  // <DoodlCanvas width height> sizes the canvas buffer, so the page box measured above is passed down.
+  const marks = internal.memoDoc;
   const maxRatio = touch ? Math.min(2, Math.sqrt(TOUCH_CANVAS_PIXELS / (w * h))) : undefined;
 
   // A click goes through the canvas to a link or button of the page only when it was a plain click: the pointer
   // stayed put and the selection did not change (a drag that moves a shape, a marquee, or a click that selects a
   // mark must not follow the link under the release point).
   const press = useRef<{ x: number; y: number; sel: string } | null>(null);
-  const selection = () => (doodlRef.current?.selectedIds ?? []).join(",");
+  const selection = () => marks.getSelection().ids.join(",");
 
   return (
     <article
@@ -91,9 +99,7 @@ export function MemoDoc({
         press.current = { x: e.clientX, y: e.clientY, sel: selection() };
         // the canvas lets the pointer through where no mark lies, so a press there must still deselect (as a click on
         // an empty canvas does)
-        if (pageRef.current?.hasAttribute("data-pass") && (doodlRef.current?.selectedIds.length ?? 0) > 0) {
-          doodlRef.current?.doodl?.select([]);
-        }
+        if (pageRef.current?.hasAttribute("data-pass")) marks.clearSelection();
       }}
       data-tool={api.tool}
       onPointerMove={(e) => {
@@ -108,10 +114,10 @@ export function MemoDoc({
           const r = cv.getBoundingClientRect();
           const x = e.clientX - r.left;
           const y = e.clientY - r.top;
-          overMark = (doodlRef.current?.shapes ?? []).some((sh) => {
-            const b = getShapeBounds(sh);
-            return x >= b.x - 10 && x <= b.x + b.width + 10 && y >= b.y - 10 && y <= b.y + b.height + 10;
-          });
+          const shapes = marks.getPageSnapshot("main");
+          const picked = marks.getSelection().ids;
+          const frame = annotationSchema.combinedBounds(shapes.filter((sh) => picked.includes(sh.id)));
+          overMark = shapes.some((sh) => holds(annotationSchema.bounds(sh), x, y)) || (!!frame && holds(frame, x, y, HANDLE_REACH));
         }
         page.toggleAttribute("data-pass", select && !overMark);
         // the canvas covers the text, so links and buttons under it get a pointer cursor with the select tool
@@ -135,14 +141,15 @@ export function MemoDoc({
         control.click();
       }}
     >
-      <Doodl
+      <DoodlCanvas
         ref={internal.doodlRef}
+        doc={marks}
         width={w}
         height={h}
-        performanceConfig={maxRatio === undefined ? undefined : { rendering: { maxDevicePixelRatio: maxRatio } }}
-        initialTool="select"
-        textStyle={{ fontFamily: api.textStyle.family, fontSize: api.textStyle.size }}
-        initialStyle={api.style}
+        maxDpr={maxRatio}
+        // a canvas of its own: the pool's would have the full pixel ratio first, too large for a phone here
+        usePool={false}
+        keyboard={KEYS}
         backgroundColor="transparent"
         className="dlcv"
         withTextLayer
@@ -151,11 +158,6 @@ export function MemoDoc({
             {siteDoc}
           </div>
         }
-        onShapesChange={internal.onMemoShapes}
-        onSelectionChange={internal.onMemoSelection}
-        onToolChange={internal.onMemoTool}
-        onStyleChange={internal.onMemoStyle}
-        onHistoryChange={internal.onMemoHistory}
       />
     </article>
   );
