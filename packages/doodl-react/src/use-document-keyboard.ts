@@ -35,6 +35,13 @@ let lastPressed: Element | null = null;
 
 const isElement = (node: EventTarget): node is Element => "matches" in node;
 
+/** Whether one node is around another, also from outside of the shadow root that one is in, as `contains` does not say. */
+function isAround(outer: Node, inner: Node): boolean {
+  if (outer.contains(inner)) return true;
+  const top = inner.getRootNode();
+  return top instanceof ShadowRoot && isAround(outer, top.host);
+}
+
 /** Whether an event is on such an element. The path leads out of shadow roots, as `closest` does not. */
 function isOn(event: Event, matcher: OutsideMatcher | undefined): boolean {
   if (!matcher) return false;
@@ -86,7 +93,7 @@ export function useDocumentKeyboard<TShape extends BaseShape>(
         target === document.documentElement ||
         target === document ||
         target === window ||
-        (target instanceof Node && target !== root && target.contains(root));
+        (target instanceof Node && target !== root && isAround(target, root));
       return isAimedAtNothing && (scope.current === "inside" || (scope.current === null && !lastPressed?.isConnected));
     };
 
@@ -104,8 +111,9 @@ export function useDocumentKeyboard<TShape extends BaseShape>(
       if (!root) return;
       scope.current = isInside(event, root) ? "inside" : "outside";
       if (scope.current === "inside") lastPressed = root;
-      // (a second finger: the two zoom or scroll)
-      press = !press && isInGap(event) ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+      // (Whatever was there: the page may not have seen its release. And a second finger is not in the gap for `isInGap`,
+      // so it ends the press of the first: the two zoom or scroll.)
+      press = isInGap(event) ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
     };
     const onMove = (event: PointerEvent): void => {
       if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > DRAG_SLOP) press = null;

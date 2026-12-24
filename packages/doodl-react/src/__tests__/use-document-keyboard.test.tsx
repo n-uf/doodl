@@ -126,6 +126,28 @@ describe("a key that is aimed at nothing", () => {
     expect([hears(), press("ArrowRight", {}, inner).defaultPrevented]).toEqual([true, true]);
   });
 
+  it("may be aimed at an element around the shadow root the drawing is in, however deep", () => {
+    const main = document.createElement("main");
+    main.tabIndex = -1;
+    const beside = document.createElement("div");
+    beside.tabIndex = -1;
+    const outer = document.createElement("div");
+    const inner = document.createElement("div");
+    main.append(outer);
+    document.body.append(main, beside);
+    strays.push(main, beside);
+    outer.attachShadow({ mode: "open" }).append(inner);
+    const shadow = inner.attachShadow({ mode: "open" });
+    render(createPortal(<Viewer />, shadow));
+    send(shadow.querySelector("#one-canvas")!, "pointerdown", 5, 5, { composed: true });
+    // the page around it, what holds each shadow root, and the element around it in its own
+    for (const target of [main, outer, inner, shadow.querySelector("main")!]) expect(hears(target)).toBe(true);
+    // one that is not around it is none
+    expect([hears(beside), hears(shadow.querySelector("#beside")!)]).toEqual([false, false]);
+    pointAt(beside);
+    expect(hears(main)).toBe(false);
+  });
+
   it("keeps where the last press was when its options change", () => {
     render(<Viewer options={{ outside: ".panel" }} />);
     pointAt(at("in-panel"));
@@ -218,6 +240,31 @@ describe("a click in the gap", () => {
     send(at("gutter"), "pointerdown", 5, 5);
     send(at("gutter"), "pointercancel", 5, 5);
     send(at("gutter"), "pointerup", 5, 5);
+    expect(told).toEqual([]);
+  });
+
+  it("is one also after a press whose release the page did not see", () => {
+    render(<Viewer options={options} />);
+    // let go outside of the window, and never moved: by the same pointer, and by one that does not come back
+    send(at("gutter"), "pointerdown", 5, 5);
+    expect(clears(at("gutter"))).toBe(true);
+    send(at("gutter"), "pointerdown", 5, 5, { pointerType: "touch", pointerId: 7 });
+    expect(clears(at("gutter"), [5, 5], { pointerType: "touch", pointerId: 8 })).toBe(true);
+    // what counts is the last press: the release of the one before is no click
+    send(at("gutter"), "pointerdown", 5, 5, { pointerId: 7 });
+    send(at("gutter"), "pointerdown", 5, 5, { pointerId: 8 });
+    told.length = 0;
+    send(at("gutter"), "pointerup", 5, 5, { pointerId: 7 });
+    expect(told).toEqual([]);
+  });
+
+  it("is none when a second finger comes to the first", () => {
+    render(<Viewer options={options} />);
+    const [first, second] = [{ pointerType: "touch", pointerId: 7 }, { pointerType: "touch", pointerId: 8, isPrimary: false }];
+    send(at("gutter"), "pointerdown", 5, 5, first);
+    send(at("gutter"), "pointerdown", 50, 50, second);
+    send(at("gutter"), "pointerup", 50, 50, second);
+    send(at("gutter"), "pointerup", 5, 5, first);
     expect(told).toEqual([]);
   });
 
