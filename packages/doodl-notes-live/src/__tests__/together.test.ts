@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BEAT_MS, GESTURE_MS, HANDOVER_MS, IDLE_MS } from "../activity";
 import { live } from "../index";
 import { readInvite } from "../memory";
-import { VIEW_MS } from "../views";
+import { VIEW_MS, createFollower, differenceOf } from "../views";
 import { Network, Tab, note } from "./page";
 
 vi.mock("../pointers", async () => (await import("./page")).madeUpPointers);
@@ -118,6 +118,23 @@ describe("a gesture", () => {
     expect(bob.gestures.get("ann")!.cursor!.x).toBe(1000);
   });
 
+  it("that is done stays as it was in the end, also when the last one went out a moment before", async () => {
+    ann.draw("start");
+    await vi.advanceTimersByTimeAsync(GESTURE_MS / 2);
+    ann.draw("move", { cursor: { x: 50, y: 0 } });
+    expect(bob.gestures.get("ann")!.cursor!.x).toBe(3);
+    ann.draw("commit", { cursor: { x: 70, y: 0 } });
+    expect(bob.gestures.get("ann")!.cursor!.x).toBe(70);
+    await settle(HANDOVER_MS - 1);
+    expect(bob.gestures.get("ann")!.cursor!.x).toBe(70);
+    await settle(BEAT_MS * 2);
+    // (The start, the end, and that it is over: nothing goes out after that.)
+    expect(gestures().map((one) => one?.cursor.x)).toEqual([3, 70, undefined]);
+    // The next one begins at once.
+    ann.draw("start", { cursor: { x: 90, y: 0 } });
+    expect(bob.gestures.get("ann")!.cursor!.x).toBe(90);
+  });
+
   it("that is given up goes at once, and what still waited is not sent", async () => {
     ann.draw("start");
     ann.draw("move");
@@ -219,6 +236,25 @@ describe("a part of the page that is not shown here", () => {
     expect(cues(bob)).toEqual([]);
   });
 
+  it("someone goes from one such place straight to the next: the line has the words of the new one", async () => {
+    const eve = await stranger();
+    const at = (selector: string, words?: string) => eve.say({ v: 1, gesture: { kind: "draw", tool: "rect", noteIds: [], anchor: { selector, width: 5, height: 5 }, shapes: [], cursor: { x: 1, y: 1 }, words } });
+    at("#none", "Prices");
+    expect(cues(bob)).toEqual([expect.stringContaining("“Prices”")]);
+    at("#nothing", "Opening hours");
+    expect(cues(bob)).toEqual([expect.stringContaining("“Opening hours”")]);
+    at("#nowhere");
+    expect(cues(bob)).toEqual([expect.stringMatching(/not shown here\.$/)]);
+    eve.say({ v: 1, gesture: null });
+    // What is typed too.
+    const on = (id: string) => ({ ...note(id, ""), target: { selectors: [{ type: "CssSelector", value: `#no-${id}` }] } }) as never;
+    bob.notes.set("/a", [on("a"), on("b")]);
+    eve.say({ v: 1, draft: { noteId: "a", text: "x", words: "Prices" } });
+    expect(cues(bob)).toEqual([expect.stringContaining("“Prices”")]);
+    eve.say({ v: 1, draft: { noteId: "b", text: "x", words: "Opening hours" } });
+    expect(cues(bob)).toEqual([expect.stringContaining("“Opening hours”")]);
+  });
+
   it("whatever the words are, they are never markup", async () => {
     const eve = await stranger();
     eve.say({ v: 1, gesture: { kind: "draw", tool: "rect", noteIds: [], anchor: { selector: "#none", width: 5, height: 5 }, shapes: [], cursor: { x: 1, y: 1 }, words: "<img src=x onerror=alert(1)>" } });
@@ -243,6 +279,17 @@ describe("what each has on the screen", () => {
     window.dispatchEvent(new Event("resize"));
     await settle();
     expect(says(bob, "ann")).toBe("Host");
+  });
+
+  it("a section that only one of the two pages has counts when it is open, whichever page that is", () => {
+    const view = (disclosures?: { selector: string; open: boolean }[]) => ({ width: 1280, height: 800, scrollY: 0, ...(disclosures ? { disclosures } : {}) });
+    const [open, shut] = [[{ selector: "#a", open: true }], [{ selector: "#a", open: false }]];
+    const one = "One section or tab is not as here.";
+    expect(differenceOf("Ann", view([]), view(open))).toBe(one);
+    expect(differenceOf("Ann", view(open), view([]))).toBe(one);
+    expect(differenceOf("Ann", view(open), view(shut))).toBe(one);
+    expect(differenceOf("Ann", view(open), view([{ selector: "#b", open: true }]))).toBe("2 sections or tabs are not as here.");
+    for (const [mine, theirs] of [[open, open], [shut, []], [[], shut], [open, undefined]] as const) expect(differenceOf("Ann", view(mine as never), view(theirs as never))).toBeUndefined();
   });
 
   it("is told a few times a second at most, only when it changed, and the sections only when one of them did", async () => {
@@ -358,6 +405,78 @@ describe("following someone", () => {
     await settle(1000);
     expect(bob.panel!.content.textContent).toContain("ann looks at a part of the page that is not shown here.");
     expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  describe("a tab that is filled in a moment after it was chosen", () => {
+    const NOT_HERE = "ann looks at a part of the page that is not shown here.";
+    const said: string[] = [];
+    /** Bob follows Ann to `#late`, which is on his page `ms` after its tab was chosen. What the card says is kept in `said`. */
+    async function followedTo(ms: number): Promise<void> {
+      ann.view = { ...ann.view, scrollY: 1700, centre: { selector: "#late", y: 0.5 }, disclosures: [{ selector: "#tab", open: true }] };
+      bob.view.disclosures = [{ selector: "#tab", open: false }];
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      scrolled.mockClear();
+      bob.run(() => row(bob, "ann").click());
+      window.setTimeout(() => put("late", { top: 2000 }), ms);
+      said.length = 0;
+      const line = bob.panel!.content.querySelector("p")!;
+      new MutationObserver(() => said.push(line.textContent!)).observe(line, { childList: true, characterData: true, subtree: true });
+    }
+
+    it.each([50, 150])("is not said to be not shown here (%i ms), and is scrolled to", async (ms) => {
+      await followedTo(ms);
+      expect(bob.opened).toEqual([["#tab", true]]);
+      expect(scrolled).not.toHaveBeenCalled();
+      await settle(1000);
+      expect(scrolled).toHaveBeenLastCalledWith({ top: middle, behavior: "smooth" });
+      // (A real tab says that it is chosen now, and the page is looked at again.)
+      window.dispatchEvent(new Event("scroll"));
+      await settle(1000);
+      expect(said).not.toContain(NOT_HERE);
+      expect(bob.panel!.content.textContent).toContain("You see the same part of the page.");
+    });
+
+    it("that stays empty is said to be not shown here", async () => {
+      await followedTo(60_000);
+      await settle(1000);
+      expect(bob.panel!.content.textContent).toContain(NOT_HERE);
+    });
+  });
+
+  describe("the follower's second look", () => {
+    const view = { width: 1280, height: 800, scrollY: 0, centre: { selector: "#late", y: 0.5 }, disclosures: [{ selector: "#tab", open: true }] };
+    const settled = vi.fn<(found: boolean) => void>();
+    const follower = (onPress: () => void = () => undefined) =>
+      createFollower({ getViewportState: () => ({ ...view, dpr: 1, scrollX: 0, hidden: [], disclosures: [{ selector: "#tab", open: false }] }), applySafeDisclosure: () => (onPress(), true) }, () => false, () => undefined, settled);
+    beforeEach(() => settled.mockClear());
+
+    it("is once, a moment after something was opened, for where they are then", async () => {
+      const made = follower();
+      expect(made.go(view)).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      // (They scrolled on: the sections are the same.)
+      expect(made.go({ ...view, centre: { selector: "#later", y: 0.5 } })).toBe(false);
+      put("later", { top: 900 });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(settled.mock.calls).toEqual([[true]]);
+      expect(made.go({ ...view, scrollY: 5 })).toBe(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(settled).toHaveBeenCalledOnce();
+      made.stop();
+    });
+
+    it("is not after the following ended, also when the press itself ended it", async () => {
+      const one = follower();
+      one.go(view);
+      one.stop();
+      const two = follower(() => two.stop());
+      expect(two.go(view)).toBe(false);
+      put("late");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(settled).not.toHaveBeenCalled();
+      expect(scrolled).not.toHaveBeenCalled();
+    });
   });
 
   it("ends when they leave, and when either goes to another path", async () => {

@@ -32,9 +32,15 @@ function card({ lead, fine, name, yes, no, onYes, onNo }: CardOptions): HTMLElem
   const form = make(
     "form",
     { className: "live" },
-    make("p", { className: "live-lead", textContent: lead }),
-    make("label", { className: "live-field" }, "Your name", input),
-    make("p", { className: "live-fine", textContent: fine }),
+    // (In a low window this scrolls, and the buttons stay.)
+    make(
+      "div",
+      { className: "live-says" },
+      make("p", { className: "live-lead", textContent: lead }),
+      make("label", { className: "live-field" }, "Your name", input),
+      make("p", { className: "live-fine", textContent: SHARED }),
+      make("p", { className: "live-fine", textContent: fine }),
+    ),
     make("div", { className: "live-actions" }, button(no, "quiet", onNo), button(yes, "primary live-yes")),
   );
   form.addEventListener("submit", (event) => {
@@ -43,6 +49,10 @@ function card({ lead, fine, name, yes, no, onYes, onNo }: CardOptions): HTMLElem
   });
   return form;
 }
+
+/** What of the page goes to the others, on both cards, whatever the site says of the connection. (The README says the same: "Who can see and change what".) */
+const SHARED =
+  "The others also get which sections and tabs you have open, the CSS selectors of those and of the place you look at or draw on (they can have IDs of the page in them), and up to 80 characters of the page's text where you draw or type.";
 
 /** For the connection of `room.ts`, with the public relays or a site's own. */
 export const DIRECT = "No account, and the notes are on no server. The people in the session, and the servers that connect you to them, see your IP address.";

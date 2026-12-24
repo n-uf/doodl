@@ -39,7 +39,7 @@ export const MOVE_GRACE_MS = 30_000;
 const TELL_AGAIN_MS = 1500;
 /** After someone's connection is gone, the others get everything once more after this long. */
 const SAY_AGAIN_MS = 1000;
-/** How the view of someone who is followed differs is said this long after the last change. (Longer than `VIEW_MS`.) */
+/** How the view of someone who is followed differs is said this long after the last change. (Longer than `VIEW_MS`, and than a follower takes to settle.) */
 const SAY_MS = 400;
 /** "Ann joined" waits this long: someone who gave no name gets their number first. */
 const JOINED_MS = 500;
@@ -348,7 +348,10 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       peer,
       panel: panel!,
       found: true,
-      follower: createFollower(host, (event) => event.composedPath().includes(frame), unfollow),
+      // (Settled before `say` says it: `SAY_MS` is the longer of the two.)
+      follower: createFollower(host, (event) => event.composedPath().includes(frame), unfollow, (found) => {
+        if (following === it) it.found = found;
+      }),
       say() {
         window.clearTimeout(it.timer);
         it.timer = window.setTimeout(() => {

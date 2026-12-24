@@ -117,8 +117,8 @@ If you had notes on the page before you joined, they stay yours. Only what you a
   the session gets that text.
 - **Pointers say where, not what.** They carry a place on the page, and no text from it. They do show which button is clicked,
   also on a keypad on the screen.
-- **What you draw and type shows before it is saved**, also what you then take back. With a mark go the first words of the place
-  it is on, 80 characters at most.
+- **What you draw and type shows before it is saved**, also what you then take back. With a mark or a comment go the first words
+  of the place it is on, 80 characters at most.
 - **The others know which part of the page you look at**: the size of your window, how far you scrolled, and which sections and
   tabs are open. These are named by their CSS selectors, which can have an id of the page in them.
 - **People in a session can see each other's IP addresses.** A direct connection works that way.
@@ -225,7 +225,7 @@ that joins announces itself on the relays, under a name made from the room, in a
 read. Two browsers that find each other open a WebRTC connection and swap what they have. From then on every change goes to
 everyone, with a count that tells which version of a note is the newer one, so all browsers come to the same result.
 
-The part of Live that loads with the page is about 19 kB (gzip). The part that connects is about 59 kB, and is loaded when
+The part of Live that loads with the page is about 20 kB (gzip). The part that connects is about 59 kB, and is loaded when
 a session is started or joined. It uses [Trystero](https://github.com/dmotz/trystero).
 
 **What stays in the browser.** The tab remembers the session and its key, for a reload. The site's `localStorage` remembers

@@ -45,8 +45,9 @@ function isSafe(element: Element): boolean {
   if (element.matches("input,select,textarea,:disabled,[aria-disabled=true],[contenteditable]:not([contenteditable=false])")) return false;
   // (A link goes somewhere, and these open what lies over the page and takes the focus.)
   if (element.closest("a[href],area[href],[inert]") || element.matches("[aria-haspopup]:not([aria-haspopup=false]),[popovertarget],[commandfor],[role=combobox]")) return false;
-  const { form, type } = element as HTMLButtonElement;
-  return !(element.localName === "button" && form && type !== "button");
+  const { form, type, click } = element as HTMLButtonElement;
+  // (What is drawn in an `<svg>` has no `click` to call.)
+  return typeof click === "function" && !(element.localName === "button" && form && type !== "button");
 }
 
 /** The disclosures of the page (at most `max`), with how each is now. */

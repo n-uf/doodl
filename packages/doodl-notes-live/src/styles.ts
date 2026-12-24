@@ -1,7 +1,9 @@
-/** The styles of the cards and the list, on the overlay's own colours (so light and dark come with them). Every class begins with `live-`. */
+/** The styles of the cards and the list, on the overlay's own colours (so light and dark come with them). Every class begins with `live-`. (`live-says`: 300 px are the card's title and buttons, and the dock with its first hint.) */
 export const LIVE_CSS = `
 .live{display:flex;flex-direction:column;gap:12px;margin:0}
 .live p{margin:0}
+.live-says{display:flex;flex-direction:column;gap:12px;max-height:max(120px,calc(100vh - 300px));margin:0 -12px;padding:0 12px 1px;overflow:auto;overscroll-behavior:contain}
+.live-says>*{flex:none}
 .live-lead{font-size:14px;line-height:1.45}
 .live-fine{font-size:12px;line-height:1.45;color:var(--doodl-notes-quiet)}
 .live-field{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--doodl-notes-quiet)}

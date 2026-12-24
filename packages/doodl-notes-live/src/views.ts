@@ -64,14 +64,16 @@ export function differenceOf(name: string, mine: View, theirs: View): string | u
   const widths = [mine.width, theirs.width];
   if (Math.max(...widths) / Math.min(...widths) >= WIDER) said.push(`${name}'s window is ${theirs.width} px wide, yours ${mine.width} px.`);
   const here = openIn(mine.disclosures ?? []);
-  // (One that is not on this page at all counts when it is open there: a panel that came with a press.)
-  const others = (theirs.disclosures ?? []).filter(({ selector, open }) => open !== (here.get(selector) ?? false)).length;
+  // (Not known, from an older version: then there is nothing to compare.)
+  const there = theirs.disclosures && openIn(theirs.disclosures);
+  // (One that is on one of the two pages only counts when it is open there: a panel that came with a press.)
+  const others = there ? [...new Set([...here.keys(), ...there.keys()])].filter((selector) => (here.get(selector) ?? false) !== (there.get(selector) ?? false)).length : 0;
   if (others > 0) said.push(`${others === 1 ? "One section or tab is" : `${others} sections or tabs are`} not as here.`);
   return said.join(" ") || undefined;
 }
 
 export interface Follower {
-  /** They see this now. False: the place is not to be seen on this page. */
+  /** They see this now. False: the place is not to be seen on this page, or not yet (see `onSettled`). */
   go(view: View): boolean;
   /** Only where they point is known (an older version of this add-on). */
   point(at: { y: number } | undefined): void;
@@ -81,12 +83,23 @@ export interface Follower {
 /** Things a person does with the page. Any of them ends the following. */
 const ACTS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
 
-/** `spares`: is this press one of the controls of the following itself? */
-export function createFollower(host: Pick<AddonHost, "getViewportState" | "applySafeDisclosure">, spares: (event: Event) => boolean, ended: () => void): Follower {
+/**
+ * `spares`: is this press one of the controls of the following itself? `onSettled`: what `go` would say now, a moment after it
+ * opened or closed something (a tab may be filled in, or a section unfold, after the press). Not called after `stop`.
+ */
+export function createFollower(
+  host: Pick<AddonHost, "getViewportState" | "applySafeDisclosure">,
+  spares: (event: Event) => boolean,
+  ended: () => void,
+  onSettled: (found: boolean) => void,
+): Follower {
   /** What the other had open when this was last looked at: only what they open and close is, not what the person here did. */
   let had = new Map<string, boolean>();
   let known: View["disclosures"];
   let again: number | undefined;
+  /** Something was opened or closed here, and the page was not looked at since. */
+  let settling = false;
+  let stopped = false;
   const act = (event: Event): void => {
     if ((event as KeyboardEvent).repeat || (event.type === "pointerdown" && spares(event))) return;
     ended();
@@ -120,7 +133,16 @@ export function createFollower(host: Pick<AddonHost, "getViewportState" | "apply
       window.clearTimeout(again);
       if (view.disclosures && view.disclosures !== known) {
         known = view.disclosures;
-        if (open(known)) again = window.setTimeout(() => scroll(view), SETTLE_MS);
+        if (open(known)) settling = true;
+        // (The press led the page to another path, which ends the following.)
+        if (stopped) return false;
+      }
+      // (Also when they only scrolled on meanwhile: the page is looked at once more, for where they are now.)
+      if (settling) {
+        again = window.setTimeout(() => {
+          settling = false;
+          onSettled(scroll(view));
+        }, SETTLE_MS);
       }
       return scroll(view);
     },
@@ -130,6 +152,7 @@ export function createFollower(host: Pick<AddonHost, "getViewportState" | "apply
       if (from !== undefined && Math.abs(from) > window.innerHeight * 0.3) window.scrollTo({ top: window.scrollY + from, behavior: glide() });
     },
     stop() {
+      stopped = true;
       window.clearTimeout(again);
       for (const type of ACTS) window.removeEventListener(type, act, passive);
     },

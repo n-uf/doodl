@@ -131,4 +131,10 @@ describe("setDisclosure", () => {
     expect(pressed).toEqual(["plain"]);
     expect(disclosuresOf(page.doc, 10).map(({ element }) => element.id)).toEqual(["plain"]);
   });
+
+  it("leaves alone what cannot be pressed: a part of a drawing that says it opens something", () => {
+    page = openPage(`<svg id="more" aria-expanded="false"><g id="tab" role="tab" aria-selected="false"></g></svg><button id="b" aria-expanded="false">More</button>`);
+    for (const id of ["more", "tab"]) expect(setDisclosure(page.get(`#${id}`), true), id).toBe(false);
+    expect(disclosuresOf(page.doc, 10).map(({ element }) => element.id)).toEqual(["b"]);
+  });
 });

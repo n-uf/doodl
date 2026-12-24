@@ -280,6 +280,8 @@ const MAX_SELECTOR = 1000;
 const MAX_LABEL = 40;
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 const NO_COLOR = "#687076";
+/** (`"5" > 0` and `[5] > 0` too.) */
+const isSize = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
 /** A gesture from another person's browser, or undefined when it does not read. */
 export function readPeerEphemeral(raw: unknown): PeerEphemeral | undefined {
@@ -287,8 +289,8 @@ export function readPeerEphemeral(raw: unknown): PeerEphemeral | undefined {
     const text = JSON.stringify(raw);
     if (text === undefined || text.length > MAX_ADDON_NOTE_CHARS) return undefined;
     const { kind, tool, color, noteIds, anchor, shapes, cursor, label } = JSON.parse(text) as Record<keyof PeerEphemeral, unknown>;
-    const { selector, width, height } = anchor as PeerEphemeral["anchor"];
-    if (typeof selector !== "string" || selector.length > MAX_SELECTOR || !(width > 0) || !(height > 0)) return undefined;
+    const { selector, width, height } = anchor as Record<keyof PeerEphemeral["anchor"], unknown>;
+    if (typeof selector !== "string" || selector === "" || selector.length > MAX_SELECTOR || !isSize(width) || !isSize(height)) return undefined;
     const sound = Array.isArray(shapes) && shapes.every((shape: NoteShape | null) => typeof shape?.id === "string" && typeof shape.style === "object" && shape.style !== null) && drawable(shapes);
     const { x, y } = (cursor ?? {}) as { x?: unknown; y?: unknown };
     const hasCursor = Number.isFinite(x) && Number.isFinite(y);
@@ -310,7 +312,9 @@ export function readPeerEphemeral(raw: unknown): PeerEphemeral | undefined {
 
 /** What someone types, from another person's browser, or undefined when it does not read. */
 export function readDraft(raw: unknown): (DraftComment & { author: string; color: string }) | undefined {
-  const { noteId, text, author, color } = (raw ?? {}) as Record<keyof DraftComment, unknown>;
+  /** A field of the thing itself, never one it inherits. */
+  const own = (key: keyof DraftComment): unknown => (raw != null && Object.hasOwn(raw, key) ? (raw as DraftComment)[key] : undefined);
+  const [noteId, text, author, color] = [own("noteId"), own("text"), own("author"), own("color")];
   if (typeof noteId !== "string" || typeof text !== "string") return undefined;
   const name = typeof author === "string" ? author.trim().slice(0, MAX_LABEL) : "";
   return { noteId, text: text.slice(0, MAX_COMMENT_CHARS), author: name || "Someone", color: isColor(color) ? color : NO_COLOR };

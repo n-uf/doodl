@@ -574,7 +574,8 @@ describe("live, through createAddons", () => {
       { ...entry, shapes: [{ id: "s", type: "rect", x: "1", y: 0, width: 1, height: 1, style: {} }] },
       { ...entry, anchor: { selector: 5, width: 1, height: 1 } },
       { ...entry, anchor: { selector: "p".repeat(2000), width: 1, height: 1 } },
-      { ...entry, anchor: { selector: "p", width: 0, height: 1 } },
+      { ...entry, anchor: { selector: "", width: 1, height: 1 } },
+      ...[0, -1, "5", [5], true, null, Infinity, NaN].flatMap((size) => [{ ...entry, anchor: { selector: "p", width: size, height: 1 } }, { ...entry, anchor: { selector: "p", width: 1, height: size } }]),
       { ...entry, label: "x".repeat(200_000) },
     ];
     for (const raw of bad) expect(readPeerEphemeral(raw), JSON.stringify(raw)?.slice(0, 80)).toBeUndefined();
@@ -587,7 +588,10 @@ describe("live, through createAddons", () => {
   it("reads a draft from another browser with care", () => {
     expect(readDraft({ noteId: "a", text: "hi", author: " Cy ", color: "#30a46c" })).toEqual({ noteId: "a", text: "hi", author: "Cy", color: "#30a46c" });
     expect(readDraft({ noteId: "a", text: "x".repeat(9000) })).toMatchObject({ text: "x".repeat(2000), author: "Someone" });
-    for (const raw of [undefined, "a", { noteId: 1, text: "a" }, { noteId: "a" }]) expect(readDraft(raw)).toBeUndefined();
+    for (const raw of [undefined, null, 7, "a", { noteId: 1, text: "a" }, { noteId: "a" }]) expect(readDraft(raw)).toBeUndefined();
+    // Only its own fields count, not what it inherits.
+    expect(readDraft(Object.create({ noteId: "a", text: "hi" }))).toBeUndefined();
+    expect(readDraft(Object.assign(Object.create({ author: "Cy", color: "#30a46c" }) as object, { noteId: "a", text: "hi" }))).toMatchObject({ author: "Someone", color: "#687076" });
   });
 });
 

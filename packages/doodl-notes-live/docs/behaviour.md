@@ -32,9 +32,13 @@ notes and never saved. An older version leaves them out, and one that does not s
   top of the window says who works on something else, with the first words of the place (80 characters at most) as plain text.
 - A view is the size of the window, the element in its middle, and which sections and tabs are open. It goes out when it changed, four
   times a second at most, and less often on a page where looking it up takes long. "Different view" is a window 1.25 times as wide
-  or more, or another section open.
-- Following scrolls to that element, and opens and closes what the other did since, only through `applySafeDisclosure`. The wheel, a
-  finger, a press or a key ends it, and so does closing its card. Someone with an older version is followed by their pointer.
+  or more, or another section open on either page.
+- Following scrolls to that element, and opens and closes what the other did since, only through `applySafeDisclosure`. A page may
+  take a moment to fill in what was opened, so it is looked at once more 200 ms later, before the card says that the place is not
+  shown here. The wheel, a finger, a press or a key ends it, and so does closing its card. Someone with an older version is
+  followed by their pointer.
+- Both cards say what of the page goes to the others: which sections and tabs are open, CSS selectors, and up to 80 characters of
+  the text at a mark or a comment.
 
 **Removing someone.** Whoever started the session sees **Remove** next to each of the others. The rest move to a new
 session with a new link, which takes a second or two, and the one who was removed is not told that link. Send the new one
@@ -121,7 +125,7 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (19.2 kB gzip as `doodl-notes-live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (19.8 kB gzip as `doodl-notes-live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
 | `src/pointers.ts` | where each one points, and the others' arrows | with it |
 | `src/activity.ts` | gestures and typing, out and in, and the line for what is not shown here | with it |

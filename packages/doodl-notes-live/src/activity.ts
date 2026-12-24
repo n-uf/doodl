@@ -81,6 +81,10 @@ export function createTeller(host: Pick<AddonHost, "getNotes">, listened: () => 
     gesture(entry) {
       if (entry.phase === "cancel") return end();
       if (entry.phase === "commit") {
+        // (The mark as it is in the end, also when the last one went out a moment ago: it is what stays until the note is there.)
+        window.clearTimeout(rest);
+        next = entry;
+        flush();
         quiet();
         if (telling) over = window.setTimeout(end, HANDOVER_MS);
         return;
@@ -172,6 +176,8 @@ export function createActivity(host: Pick<AddonHost, "getNotes" | "setPeerEpheme
     const element = elementOf(selector);
     return element !== undefined && isSeen(element);
   }
+  /** Is the line at the top another one now? (Also when they go from one place that is not to be seen here straight to the next.) */
+  const saysElse = (was: Doing | undefined, now: Doing): boolean => was?.seen !== now.seen || (!now.seen && was.words !== now.words);
   /** They still do it, at the same place (`was`) or another. Returns what is known of it. */
   function goesOn(what: What, peer: string, was: Doing | undefined, place: () => string | undefined, words: string | undefined): Doing {
     window.clearTimeout(doing[what].get(peer)?.timer);
@@ -192,7 +198,7 @@ export function createActivity(host: Pick<AddonHost, "getNotes" | "setPeerEpheme
       doing.gesture.set(peer, now);
       // (Their pointer keeps their own colour, so that it is the same person's as the arrow was. The marks have theirs.)
       host.setPeerEphemeral(peer, now.seen ? { ...entry, ...person } : null);
-      if (was?.seen !== now.seen) sync(peer);
+      if (saysElse(was, now)) sync(peer);
     },
     draft(peer, raw) {
       const person = who(peer);
@@ -203,7 +209,7 @@ export function createActivity(host: Pick<AddonHost, "getNotes" | "setPeerEpheme
       const now = goesOn("draft", peer, was?.noteId === noteId ? was : undefined, () => placeOf(host, noteId), words);
       doing.draft.set(peer, { ...now, noteId });
       host.setPeerDraftComment(peer, { noteId, text, author: person.label, color: person.color });
-      if (was?.seen !== now.seen) sync(peer);
+      if (saysElse(was, now)) sync(peer);
     },
     drawn: (peer) => doing.gesture.get(peer)?.seen === true,
     elsewhere: (peer) => doing.gesture.get(peer)?.seen === false || doing.draft.get(peer)?.seen === false,
