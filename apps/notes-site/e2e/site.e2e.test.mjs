@@ -57,7 +57,8 @@ const bar = (page) =>
     const box = dock.getBoundingClientRect();
     return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, window: document.documentElement.clientWidth };
   });
-const atTheRight = (box) => box && box.right <= box.window + 0.5 && box.window - box.right <= 40 && box.left > box.window / 2;
+/** Against the right edge: upright there, or lying in that corner. */
+const atTheRight = (box) => box && box.right <= box.window + 0.5 && box.window - box.right <= 40 && (box.left + box.right) / 2 > box.window / 2;
 
 async function copies(page, button, text) {
   await button.click();
