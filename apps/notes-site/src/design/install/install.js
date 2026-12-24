@@ -82,14 +82,14 @@
   /* ---------- the real dock ---------- */
   // It is put on the page the way the reader's tag would do it. A place or a look the visitor chose for this site would win over the tag, so
   // it is out of the way for the moment in which the tool reads its settings, and back at once.
-  const SETTINGS = "doodl-notes:settings", FILE = new URL("/doodl-notes.js", document.baseURI).href, link = /[#&]doodl=[^&]*/.exec(location.hash)?.[0], source = {}, addon = {};
-  const text = (src) => (source[src] ??= fetch(src).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${src}: ${r.status}`)))));
-  const now = (code, data = {}) => { const s = document.createElement("script"); Object.assign(s.dataset, data); s.textContent = code; document.body.append(s); s.remove(); };
+  const SETTINGS = "doodl-notes:settings", FILE = new URL("/doodl-notes.js", document.baseURI).href, link = /[#&]doodl=[^&]*/.exec(location.hash)?.[0], addon = {};
+  // (By its address, never as inline text: a page with a strict Content-Security-Policy allows the one and not the other.)
+  const load = (src, data = {}) => new Promise((ok, no) => { const s = document.createElement("script"); Object.assign(s.dataset, data); s.onload = () => { s.remove(); ok(); }; s.onerror = () => { s.remove(); no(new Error(src)); }; s.src = src; document.body.append(s); });
   /** An add-on, taken from its own file: what it would give to the tool is kept, and given to each new one. */
   async function fetchAddon(name) {
     if (addon[name]) return; const catcher = { use: (a) => ((addon[name] = a), () => undefined) }; let hold = true;
-    const code = name === "anywhere" ? await text("/doodl-notes-anywhere.js") : undefined, was = window.doodlNotes; window.doodlNotes = catcher;
-    try { if (code) now(code, { script: FILE }); else await new Promise((ok, no) => { const s = document.createElement("script"); s.type = "module"; s.src = "/doodl-notes-live.js"; s.onload = ok; s.onerror = () => no(new Error("doodl-notes-live.js")); document.body.append(s); hold = false; }); } finally { if (window.doodlNotes === catcher) window.doodlNotes = was; }
+    const was = window.doodlNotes; window.doodlNotes = catcher;
+    try { if (name === "anywhere") await load("/doodl-notes-anywhere.js", { script: FILE }); else await new Promise((ok, no) => { const s = document.createElement("script"); s.type = "module"; s.src = "/doodl-notes-live.js"; s.onload = ok; s.onerror = () => no(new Error("doodl-notes-live.js")); document.body.append(s); hold = false; }); } finally { if (window.doodlNotes === catcher) window.doodlNotes = was; }
     if (name === "live") addon.live = quiet(addon.live);
   }
   /** Live with its own button and card, but no way to begin: a choice here takes the dock off and would end the session. */
@@ -100,18 +100,18 @@
     return host.openPanel({ ...o, styles: `${o.styles ?? ""}.live .live-here{margin:0;font-weight:600}.live .live-here span{display:block}.live .live-here a{color:inherit;text-underline-offset:3px}.live :disabled{opacity:.5;cursor:default}` });
   } } })) });
 
-  function mount() {
+  async function mount() {
     const old = window.doodlNotes, reads = old?.host?.shadowRoot.querySelector(".shared")?.offsetParent; old?.unmount(); delete window.doodlNotes;
     if (reads && link) history.replaceState(history.state, "", location.href + (location.hash ? link.replace("#", "&") : link)); // (the notes of a link stay on the page, too)
     // (The stand-in: 346 px tall, and 40 for each add-on. With no room to stand it lies in that side's bottom corner, as the option does.)
     const long = 346 + 40 * (choice.live + anywhere()), aside = side() && !SIDES, stand = aside && innerWidth >= 460 && innerHeight >= long + 16; let had = null, mine = {}; try { had = localStorage.getItem(SETTINGS); mine = JSON.parse(had ?? "{}") ?? {}; } catch {}
     try { localStorage.setItem(SETTINGS, JSON.stringify({ hint: true, ...(mine.text ? { text: true } : {}), ...(stand ? { dock: { corner: `bottom-${choice.position}`, dx: 16, dy: Math.max(8, (innerHeight - long) / 2), up: true } } : {}) })); } catch {}
-    try { now(engine, { theme: choice.theme, key: choice.key || "off", ...(choice.keys ? {} : { keys: "off" }), ...(stand ? {} : { position: aside ? `bottom-${choice.position}` : choice.position }) }); for (const n of ["live", "anywhere"]) if ((n === "live" ? choice.live : anywhere()) && addon[n]) window.doodlNotes.use(addon[n]); }
+    try { await load(FILE, { theme: choice.theme, key: choice.key || "off", ...(choice.keys ? {} : { keys: "off" }), ...(stand ? {} : { position: aside ? `bottom-${choice.position}` : choice.position }) }); for (const n of ["live", "anywhere"]) if ((n === "live" ? choice.live : anywhere()) && addon[n]) window.doodlNotes.use(addon[n]); }
     finally { try { if (had === null) localStorage.removeItem(SETTINGS); else localStorage.setItem(SETTINGS, had); } catch {} }
   }
-  const dockNow = () => window.doodlNotes?.host.shadowRoot.querySelector(".dock"); let engine, busy = false, again = false;
+  const dockNow = () => window.doodlNotes?.host.shadowRoot.querySelector(".dock"); let busy = false, again = false;
   async function change(move) {
-    engine ??= await text(FILE); const want = [choice.live && "live", anywhere() && "anywhere"].filter(Boolean); await Promise.all(want.map((n) => fetchAddon(n).catch((e) => console.error(e))));
+    const want = [choice.live && "live", anywhere() && "anywhere"].filter(Boolean); await Promise.all(want.map((n) => fetchAddon(n).catch((e) => console.error(e))));
     const tool = window.doodlNotes; let on;
     if (tool && dockNow()) {
       // What is open is closed first, and gently. (What was typed in it is kept: the tool saves it.)
@@ -119,7 +119,7 @@
       const open = all(".card,.comment,.list,.menu,.import,.toast,.panel,.stack>*", tool.host.shadowRoot).filter((e) => e.offsetWidth); if (open.length && !calm()) { for (const e of open) e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: "forwards", easing: "ease-out" }); await wait(150); }
       if (move && !calm()) on = window.travel.start(tool, () => again);
     }
-    try { mount(); if (on) await on.to(window.doodlNotes); } catch (e) { on?.drop(); throw e; }
+    try { await mount(); if (on) await on.to(window.doodlNotes); } catch (e) { on?.drop(); throw e; }
   }
   /** One at a time: what is chosen on the way comes right after, and the way gets shorter. */
   async function follow(move) { if (busy) { again = true; return; } busy = true; delete root.dataset.dock; try { do { again = false; await change(move); } while (again); } catch (e) { console.error("The notes bar on this page could not follow.", e); } busy = false; root.dataset.dock = "on"; }

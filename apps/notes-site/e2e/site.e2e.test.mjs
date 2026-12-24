@@ -327,9 +327,28 @@ describe("/install/", () => {
       });
       assert.ok(atTheRight(await bar(page)), JSON.stringify(await bar(page)));
       await copies(page, page.locator("#pane-tag .get-copy"), '<script src="/doodl-notes.js"\n  data-position="right"></script>');
-      await page.locator("input[name=live]").check({ force: true });
+      // No choice moves a control, and the bar comes by the tool's address, never as inline text (a strict
+      // Content-Security-Policy allows the one and not the other).
+      await page.evaluate(() => {
+        window.__inline = 0;
+        new MutationObserver((list) => {
+          for (const change of list) for (const node of change.addedNodes) if (node.localName === "script" && !node.src) window.__inline++;
+        }).observe(document.documentElement, { childList: true, subtree: true });
+      });
+      const places = () =>
+        page.evaluate(() => [...document.querySelectorAll("label.up.r, label.br, #theme label, #key button, .switch, #pane-tag .get-copy")].map((e) => [e.getBoundingClientRect()].map((r) => [r.x, r.y + scrollY, r.width, r.height])[0]));
+      const before = await places();
+      const follows = () => page.waitForFunction(() => document.documentElement.dataset.dock === "on", undefined, { timeout: 15_000 });
+      for (const choice of ["input[name=live]", "input[name=anywhere]", "#theme input[value=dark]", "#theme input[value=auto]", "input[name=keys]", "input[name=keys]"]) {
+        await page.locator(choice).click({ force: true });
+        await page.waitForTimeout(100);
+        await follows();
+        const moved = (await places()).filter((box, i) => box.some((value, side) => Math.abs(value - before[i][side]) > 0.5));
+        assert.deepEqual(moved, [], `${choice} moved a control`);
+      }
+      assert.equal(await page.evaluate(() => window.__inline), 0);
       const room = await page.locator(".files li[data-for=live] code").nth(1).textContent();
-      for (const file of ["doodl-notes.js", "doodl-notes-live.js", room]) await downloads(page, page.getByRole("link", { name: `Download ${file}` }), file);
+      for (const file of ["doodl-notes.js", "doodl-notes-live.js", "doodl-notes-anywhere.js", room]) await downloads(page, page.getByRole("link", { name: `Download ${file}` }), file);
       await check();
       await context.close();
     });
