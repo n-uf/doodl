@@ -11,7 +11,7 @@ export {
   type PdfAnnotationViewerHandle,
   type PdfAnnotationViewerProps,
 } from "./pdf-annotation-viewer";
-export { ZoomControls, type ZoomControlsProps } from "./zoom-controls";
+export { PdfZoomControls, type PdfZoomControlsProps } from "./pdf-zoom-controls";
 export {
   FindBar,
   FIND_BAR_CASE_SENSITIVE_TOGGLE_ACCENT_ON_CLASS,

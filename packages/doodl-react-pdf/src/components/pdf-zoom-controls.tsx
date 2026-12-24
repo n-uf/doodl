@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ZoomControls - Optional default UI for `usePdfViewportScale`
+ * PdfZoomControls - Optional default UI for `usePdfViewportScale`
  *
  * A minimal, unopinionated zoom/fit control strip. Consumers who want fully
  * custom chrome (matching their own design tokens) should use
@@ -36,7 +36,7 @@ import {
 } from "../hooks/use-cycling-fit-mode";
 import type { UsePdfViewportScaleReturn } from "../hooks/use-pdf-viewport-scale";
 
-export interface ZoomControlsProps {
+export interface PdfZoomControlsProps {
   /** Return value of `usePdfViewportScale` */
   viewport: UsePdfViewportScaleReturn;
   /** Additional className for the root container */
@@ -53,7 +53,7 @@ export interface ZoomControlsProps {
    */
   initialFitMode?: PdfFitMode;
   /**
-   * When true, apply {@link ZoomControlsProps.initialFitMode} once the
+   * When true, apply {@link PdfZoomControlsProps.initialFitMode} once the
    * viewport can measure a fit (page size + container size). Default: false.
    */
   applyInitialFit?: boolean;
@@ -62,7 +62,7 @@ export interface ZoomControlsProps {
 const DEFAULT_BUTTON_CLASS =
   "inline-flex h-7 items-center justify-center px-2 text-xs border border-current/20 rounded-md hover:bg-current/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors";
 
-export function ZoomControls({
+export function PdfZoomControls({
   viewport,
   className = "",
   buttonClassName = "",
@@ -70,7 +70,7 @@ export function ZoomControls({
   showFit = true,
   initialFitMode = "width",
   applyInitialFit = false,
-}: ZoomControlsProps): ReactElement {
+}: PdfZoomControlsProps): ReactElement {
   const { scale, zoomIn, zoomOut, resetZoom, atMinZoom, atMaxZoom } = viewport;
   const fit = useCyclingFitMode(viewport, {
     initialMode: initialFitMode,
@@ -140,4 +140,4 @@ export function ZoomControls({
   );
 }
 
-export default ZoomControls;
+export default PdfZoomControls;

@@ -2,7 +2,7 @@
  * Hooks for PDF annotation functionality
  */
 
-export { usePdfAnnotations } from "./use-pdf-annotations";
+export { usePdfAnnotations, type UsePdfAnnotationsOptions } from "./use-pdf-annotations";
 export { usePdfTextLayer, usePdfTextLayerAuto } from "./use-pdf-text-layer";
 export {
   usePdfViewportScale,
