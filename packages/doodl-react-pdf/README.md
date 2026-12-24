@@ -40,6 +40,12 @@ makes every tool always draw. Every page takes it, and a change is applied in pl
 list on a page until that page is made anew (a page turn in single view, a page size
 change); then the default applies.
 
+## Cursors
+
+Every tool has a cursor of its own, over the page and over its words. `cursors` on
+`PdfAnnotationViewer` and `PdfAnnotationPage` replaces them (see `@n-uf/doodl-react`);
+`cursors={false}` is the browser's own.
+
 ## Styles
 
 `PdfAnnotationPage` needs no Tailwind: the annotation layer is placed with
