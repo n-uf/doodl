@@ -4,7 +4,7 @@ A website annotation tool you embed with one script tag.
 
 Real-time collaboration. No backend.
 
-![A web page with three doodl-notes notes on it: a red oval around a button, a yellow text highlight and a blue box, each with a number, one note open with its comment, and the notes bar in the corner](https://doodl-notes.n-uf.com/img/readme-notes.png)
+![A web page for balloon rides with three doodl-notes on it: a red arrow, a green box around the balloon with its comment “Bigger.” open, and the highlighted word “Sunrise”; the notes panel stands at the right.](https://doodl-notes.n-uf.com/img/readme-notes.png)
 
 You draw on a live page, write what should change, and hand the notes to an AI coding agent or to a colleague. The
 agent gets text it can act on: your comment, the element it is about, a selector for it, and the words on it.
@@ -34,7 +34,8 @@ Put this in the `<head>` of your page, before your other scripts:
 <script src="https://unpkg.com/@n-uf/doodl-notes/dist/doodl-notes.js"></script>
 ```
 
-Reload the page. A small bar appears at the bottom right. Press **+** and draw.
+Reload the page. A small bar appears at the bottom right. Press **+** and draw. (In the picture above the bar stands at the
+right side, and has the button of the Live add-on. Both are [options](#options).)
 
 This address always gives the newest release. To stay on one, put its version after the name, as in
 `@n-uf/doodl-notes@YY.M.R/dist/doodl-notes.js`.
