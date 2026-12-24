@@ -93,6 +93,7 @@ const SAMPLE: Required<Pick<UseDoodlOptions, Forwarded>> &
   readOnly: true,
   history: false,
   selectionAdjustingTools: ["rect", "text"],
+  cursors: { rect: "cell" },
   keyboard: false,
   touch: false,
   onBeforePress: () => {},

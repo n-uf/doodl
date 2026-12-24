@@ -1,20 +1,22 @@
 /**
- * The pointer each drawing tool shows over `<Doodl>`'s canvas (real Chromium): what the browser computes for the canvas,
- * not what the config says. The Pen (`freehand`) is a small ring, an SVG `url(...)` cursor with its hotspot at the
- * centre and the crosshair as its fallback; Rectangle, Ellipse, Polygon and Highlight keep the crosshair; Select the
- * arrow. A tool change back to the Pen puts the ring back.
+ * The pointer each tool shows over `<Doodl>` and `PageAnnotationLayer` (real Chromium): what the browser computes for
+ * the element that is on top, not what the config says. Every tool has doodl's own cursor (the core's `getToolCursor`)
+ * in the colour in use: on the canvas, on the text layer for the marker and its eraser, on the overlay of the Text tool.
  */
 
-import { registerBuiltinShapes, type DrawTool } from "@n-uf/doodl";
+import { getToolColor, getToolCursor, registerBuiltinShapes, TOOL_CONFIGS, type DrawTool } from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Doodl, type DoodlRef } from "../doodl";
+import type { PageAnnotationController } from "../page-annotation-controller";
+import { PageAnnotationLayer } from "../page-annotation-layer";
 
 registerBuiltinShapes();
 
-const RING = /^url\("data:image\/svg\+xml,.*"\) 8 8, crosshair$/;
+const STYLE = { stroke: "#e5484d", fill: "#3e63dd" };
+const TOOLS = Object.keys(TOOL_CONFIGS) as DrawTool[];
 
 const nextFrames = async (n = 3): Promise<void> => {
   for (let i = 0; i < n; i++) {
@@ -31,7 +33,6 @@ beforeEach(() => {
   host.style.cssText = "position:absolute;left:0;top:0;width:400px;height:300px";
   document.body.appendChild(host);
   root = createRoot(host);
-  flushSync(() => root.render(<Doodl ref={doodlRef} width={400} height={300} initialTool="select" />));
 });
 
 afterEach(() => {
@@ -39,43 +40,107 @@ afterEach(() => {
   host.remove();
 });
 
-const cursorOf = async (tool: DrawTool): Promise<string> => {
-  doodlRef.current!.setTool(tool);
+const show = async (element: React.ReactElement): Promise<void> => {
+  flushSync(() => root.render(element));
   await nextFrames();
-  return getComputedStyle(host.querySelector("canvas")!).cursor;
 };
+const mount = (props: React.ComponentProps<typeof Doodl> = {}): Promise<void> =>
+  show(<Doodl ref={doodlRef} width={400} height={300} initialStyle={STYLE} {...props} />);
+
+/** The cursor the pointer has at a point of the page. */
+const cursorAt = (x: number, y: number): string => getComputedStyle(document.elementFromPoint(x, y)!).cursor;
+
+/** A cursor as the browser reads it back. */
+const asRead = (cursor: string): string => {
+  const probe = document.createElement("i");
+  probe.style.cursor = cursor;
+  return probe.style.cursor;
+};
+const own = (tool: DrawTool, style: { stroke: string; fill: string } = STYLE): string =>
+  asRead(getToolCursor(tool, getToolColor(tool, style)));
 
 describe("the cursor of each tool on <Doodl>", () => {
-  it("Pen (freehand): the ring, an SVG cursor with its hotspot at the centre and the crosshair as fallback", async () => {
+  it.each(TOOLS)("%s: its own, over the drawing and over the words of the text layer", async (tool) => {
+    await mount({ withTextLayer: true, textLayerContent: <p style={{ margin: 0, font: "40px serif" }}>Words to mark</p> });
+    doodlRef.current!.setTool(tool);
     await nextFrames();
-    expect(await cursorOf("freehand")).toMatch(RING);
+    expect(own(tool)).toMatch(/^url\("data:image\/svg\+xml,.*"\) \d+ \d+, (default|crosshair|text)$/);
+    expect(cursorAt(60, 20)).toBe(own(tool)); // on a word
+    expect(cursorAt(300, 250)).toBe(own(tool)); // on nothing
   });
 
-  it.each(["rect", "ellipse", "polygon", "highlight"] as const)("%s: the crosshair", async (tool) => {
-    await nextFrames();
-    expect(await cursorOf(tool)).toBe("crosshair");
+  it("Select has its arrow from the start, and so has any tool chosen at creation", async () => {
+    await mount();
+    expect(cursorAt(200, 150)).toBe(own("select"));
+    await show(<p />);
+    await mount({ initialTool: "freehand" });
+    expect(cursorAt(200, 150)).toBe(own("freehand"));
   });
 
-  it("Select: the arrow", async () => {
+  it("a new colour is on it at once, on the canvas and on the overlay of the Text tool", async () => {
+    await mount({ initialTool: "rect" });
+    doodlRef.current!.setStyle({ stroke: "#30a46c", fill: "#ffc53d" });
+    expect(cursorAt(200, 150)).toBe(own("rect", { stroke: "#30a46c", fill: "#ffc53d" }));
+    doodlRef.current!.setTool("text");
     await nextFrames();
-    // (The core sets the cursor on a tool change, so leave Select first.)
-    await cursorOf("rect");
-    expect(await cursorOf("select")).toBe("default");
+    expect(cursorAt(200, 150)).toBe(asRead(getToolCursor("text", "#ffc53d")));
+    doodlRef.current!.setTextStyle({ color: "#8e4ec6" });
+    await nextFrames();
+    expect(cursorAt(200, 150)).toBe(asRead(getToolCursor("text", "#8e4ec6")));
   });
 
-  it("a tool chosen at creation (initialTool) has its cursor from the start", async () => {
-    root.unmount();
-    root = createRoot(host);
-    flushSync(() => root.render(<Doodl ref={doodlRef} width={400} height={300} initialTool="freehand" />));
-    await nextFrames();
-    expect(getComputedStyle(host.querySelector("canvas")!).cursor).toMatch(RING);
+  it("the `cursors` prop replaces them, on the canvas, the text layer and the Text tool's overlay", async () => {
+    await mount({
+      withTextLayer: true,
+      cursors: { rect: "cell", text: "copy", "text-highlight": "help" },
+    });
+    for (const [tool, cursor] of [["rect", "cell"], ["text", "copy"], ["text-highlight", "help"], ["ellipse", own("ellipse")]] as const) {
+      doodlRef.current!.setTool(tool);
+      await nextFrames();
+      expect(cursorAt(200, 150), tool).toBe(cursor);
+    }
   });
 
-  it("going from another tool back to the Pen puts the ring back", async () => {
+  it("`cursors={false}`: the browser's own", async () => {
+    await mount({ withTextLayer: true, cursors: false });
+    expect(cursorAt(200, 150)).toBe("default");
+    for (const [tool, cursor] of [["rect", "crosshair"], ["text", "text"], ["text-highlight", "text"]] as const) {
+      doodlRef.current!.setTool(tool);
+      await nextFrames();
+      expect(cursorAt(200, 150), tool).toBe(cursor);
+    }
+  });
+
+  it("a cursor of the page around the canvas stays under Select, until a tool is chosen", async () => {
+    host.style.cursor = "grab";
+    await mount();
+    expect(cursorAt(200, 150)).toBe("grab");
+    doodlRef.current!.setTool("rect");
+    expect(cursorAt(200, 150)).toBe(own("rect"));
+  });
+});
+
+describe("the cursor of each tool on PageAnnotationLayer", () => {
+  const controllerRef: React.MutableRefObject<PageAnnotationController | null> = { current: null };
+  const layer = (props: Partial<React.ComponentProps<typeof PageAnnotationLayer>>): Promise<void> =>
+    show(<PageAnnotationLayer pageWidth={400} pageHeight={300} scale={1} style={STYLE} controllerRef={controllerRef} {...props} />);
+
+  it("its own, in the colour of the style, whether a prop or the controller sets it", async () => {
+    await layer({ tool: "rect" });
+    expect(cursorAt(200, 150)).toBe(own("rect"));
+    await layer({ tool: "text" });
+    expect(cursorAt(200, 150)).toBe(own("text"));
+    await layer({ tool: "text", style: { ...STYLE, fill: "#30a46c" } });
+    expect(cursorAt(200, 150)).toBe(asRead(getToolCursor("text", "#30a46c")));
+    controllerRef.current!.setTextStyle({ color: "#8e4ec6" });
     await nextFrames();
-    expect(await cursorOf("rect")).toBe("crosshair");
-    expect(await cursorOf("freehand")).toMatch(RING);
-    expect(await cursorOf("select")).toBe("default");
-    expect(await cursorOf("freehand")).toMatch(RING);
+    expect(cursorAt(200, 150)).toBe(asRead(getToolCursor("text", "#8e4ec6")));
+  });
+
+  it("the `cursors` prop replaces them", async () => {
+    await layer({ tool: "rect", cursors: { rect: "cell", text: "copy" } });
+    expect(cursorAt(200, 150)).toBe("cell");
+    await layer({ tool: "text", cursors: { rect: "cell", text: "copy" } });
+    expect(cursorAt(200, 150)).toBe("copy");
   });
 });

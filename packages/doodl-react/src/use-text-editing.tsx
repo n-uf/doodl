@@ -126,6 +126,8 @@ export interface UseTextEditingOptions {
    * replaced meanwhile: the text is dropped, and a commit changes nothing.
    */
   showShape: (hidden: HiddenShape) => boolean;
+  /** The text tool's cursor, shown by its overlay (the core's `getToolCursor`) */
+  cursor: string;
   /** Extra style of the text tool's overlay (for example `pointerEvents`) */
   overlayStyle?: React.CSSProperties;
   /** No editing at all (a read-only page): no overlay, and a double-click does nothing */
@@ -154,7 +156,7 @@ export interface UseTextEditingReturn {
 export function useTextEditing(
   options: UseTextEditingOptions
 ): UseTextEditingReturn {
-  const { tool, scale, overlayStyle, disabled = false } = options;
+  const { tool, scale, cursor, overlayStyle, disabled = false } = options;
 
   // The latest options, read by the handlers: the callbacks below are stable
   const optionsRef = useRef(options);
@@ -403,7 +405,7 @@ export function useTextEditing(
           position: "absolute",
           inset: 0,
           zIndex: 15,
-          cursor: "text",
+          cursor,
           background: "transparent",
           // Pan and pinch work; a tap is not held back for a double-tap zoom
           touchAction: "manipulation",
