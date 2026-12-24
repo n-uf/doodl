@@ -9,7 +9,12 @@ export const textTool: ToolDef<"text"> = /* @__PURE__ */ defineTool({
   cursor: "text",
   shapeType: "text",
   adjustsSelection: true,
-  begin: () => {
-    throw new Error("v2 stub: implemented in Stage 1");
-  },
+  begin: (ctx, { point }) => ({
+    // (at the release: at the press the browser would take the focus away from the editor again)
+    up() {
+      ctx.editText(point);
+      return "done";
+    },
+    cancel() {},
+  }),
 });

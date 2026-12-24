@@ -1,5 +1,8 @@
 import type { ToolDef } from "../../contracts";
 import { defineTool } from "../../kernel/define";
+import { generateShapeId } from "../../kernel/ids";
+import { createRect } from "../rect";
+import { dragBounds, dragGesture } from "./gesture";
 
 /** Draws a rectangle. */
 export const rectTool: ToolDef<"rect"> = /* @__PURE__ */ defineTool({
@@ -9,7 +12,11 @@ export const rectTool: ToolDef<"rect"> = /* @__PURE__ */ defineTool({
   cursor: "rect",
   shapeType: "rect",
   adjustsSelection: true,
-  begin: () => {
-    throw new Error("v2 stub: implemented in Stage 1");
+  begin(ctx, { point }) {
+    const id = generateShapeId();
+    return dragGesture(ctx, "Draw rectangle", (event) => {
+      const bounds = dragBounds(ctx, point, event.point, event.modifiers);
+      return bounds && createRect({ id, ...bounds, style: ctx.style });
+    });
   },
 });
