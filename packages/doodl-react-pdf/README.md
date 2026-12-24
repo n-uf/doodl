@@ -15,17 +15,16 @@ PDF annotation components and hooks for React.
 ## Install
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
-For 26.11.1, pin the pair it supports: `react-pdf@10 pdfjs-dist@5.4.296` (`pdfjs-dist` 5.4.296 is the one
-`react-pdf` 10.2 to 10.5 pin; 5.6.83 up to 6.2.107 are in a security advisory). Without them `react-pdf` 11 with
-`pdfjs-dist` 6 is installed, which 26.11.1 does not support: `npm` says nothing and `pnpm` prints a peer warning.
+`react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438 is the pair to use. The peer ranges also accept `react-pdf` 10 with
+`pdfjs-dist` 5, but do not use `react-pdf` 10 with `pdfjs-dist` 5.4.296 to highlight text: that `pdfjs-dist` does not
+set a size that `text-layer.css` reads, so the highlights land beside the words. A fix of `text-layer.css` has not
+shipped yet.
 
-From 26.12.0 two pairs of `react-pdf` and `pdfjs-dist` work: `react-pdf` 10 with
-`pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6; 26.11.1 takes only the first.
-The peer ranges also accept versions inside the advisory, so use `pdfjs-dist` 6.2.108 or newer, or
-5.4.296. Install the same `pdfjs-dist` that your `react-pdf` pins (with
+The peer ranges also accept versions inside a security advisory (`pdfjs-dist` 5.6.83 up to 6.2.107), so with another
+pair take `pdfjs-dist` 6.2.108 or newer. Install the same `pdfjs-dist` that your `react-pdf` pins (with
 pnpm, an `overrides` entry keeps one copy), as the worker version has to match the API version.
 
 Import browser-only components via dynamic import to avoid SSR issues.
@@ -40,12 +39,15 @@ import { PdfAnnotationViewer } from "@n-uf/doodl-react-pdf/components";
 
 export function Contract() {
   const { doc, annotations, exportAnnotations, importAnnotations } = usePdfAnnotations();
-  return <PdfAnnotationViewer source="/contract.pdf" scale={1.5} viewMode="scroll" doc={doc} tool="text-highlight" />;
+  return <PdfAnnotationViewer source="/contract.pdf" scale={1.5} viewMode="scroll" doc={doc} keyboard tool="text-highlight" />;
 }
 ```
 
 - One `DoodlDocument` holds the annotations of the whole PDF. A page has the id `pdfPageId(number)`, and an undo of
   its own. A page that is scrolled or turned away keeps both.
+- With a `doc`, `keyboard` is off unless you set it, so that several views of one document do not each answer a key.
+  Pass `keyboard` to one viewer. Or, if a popover or a toolbar of yours belongs to it, call `useDocumentKeyboard` (of
+  `@n-uf/doodl-react`) once instead, on a wrapper that holds the viewer and that popover or toolbar.
 - `exportAnnotations()` gives JSON of the format of `@n-uf/doodl/state`; `importAnnotations(json)` reads it, and what
   26.x saved. `parsePdfAnnotations` reads both without a component.
 - To keep the shapes yourself, pass `annotations` (a map by page number) and `onAnnotationsChange` instead of `doc`.
