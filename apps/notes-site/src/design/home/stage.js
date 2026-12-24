@@ -70,7 +70,7 @@
   // Springs that never run past their end: they are damped so that they only arrive.
   function tick(t) {
     let dt = last ? Math.min((t - last) / 1000, 0.05) : 1 / 60, busy = true; last = t;
-    for (; dt > 1e-6; dt -= 1 / 240) { busy = false; const h = Math.min(dt, 1 / 240); for (const [s, to, k, fine] of [[at, at.goal, 110, 0.0005], [yaw, yaw.to, 160, 0.02], [moved, moved.to, 60, 0.0005], [dock, dock.to, 42, 0.004]]) { s.v += (k * (to - s.x) - 2.05 * Math.sqrt(k) * s.v) * h; s.x += s.v * h; if (Math.abs(to - s.x) < fine && Math.abs(s.v) < fine * 20) { s.x = to; s.v = 0; } else busy = true; } }
+    for (; dt > 1e-6; dt -= 1 / 240) { busy = false; const h = Math.min(dt, 1 / 240); for (const [s, to, k, fine] of [[at, at.goal, 110, 0.0005], [yaw, yaw.to, 160, 0.02], [moved, moved.to, 210, 0.0005], [dock, dock.to, 42, 0.004]]) { s.v += (k * (to - s.x) - 2.05 * Math.sqrt(k) * s.v) * h; s.x += s.v * h; if (Math.abs(to - s.x) < fine && Math.abs(s.v) < fine * 20) { s.x = to; s.v = 0; } else busy = true; } }
     paint(); if (busy) raf = requestAnimationFrame(tick); else { raf = last = 0; if (at.x === 0) wall.go("draw"); }
   }
 
@@ -155,7 +155,7 @@ let leaves; function address(text) {
     if (old && text && i < 0 && !calm) { old.dataset.gone = ""; leaves = setTimeout(set, 480); } else set();
   }
   function paint() {
-    const x = at.x, flat = x < 0.0006 || (x >= 2.42 && x <= 3.0005), state = flat ? "flat" : x < 2.42 ? "apart" : "cut", m = ease(part(x, 2.42, 3)) * moved.x;
+    const x = at.x, flat = x < 0.0006 || (x >= 2.42 && x <= 3.0005), state = flat ? "flat" : x < 2.42 ? "apart" : "cut", m = ease(part(x, 2.42, 2.92)) * moved.x;
     if (!P.home) places3(); if (x <= 3.0005 && stand(site, between(P.home, P.again, x < 2.42 ? 0 : m)) && x >= 2.42) wall.follow(140);
     if (state !== shown) { // the live page, its layers, or its picture: they look the same in the moment they change places
       if (shown === "flat" || (!shown && state !== "flat")) { copy(); if (x > 2.42 && x <= 3.0005) stand(site, between(P.home, P.again, m)); } shown = state; box.toggleAttribute("data-flat", state === "flat"); box.toggleAttribute("data-apart", state === "apart"); live.classList.toggle("live-flat", flat);

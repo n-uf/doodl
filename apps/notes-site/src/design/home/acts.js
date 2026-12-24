@@ -64,7 +64,7 @@
      `PLAN`: the way to a scene, the time before its steps, its steps, or how long it stands. What plays tells where it is (`mark`); the time runs on evenly and
      makes up what that differs, never slower than three fifths of its pace. By itself the page goes on from scene to scene (`auto`) until the visitor takes over;
      from then on the scroll leads, and the time follows it both ways. ---------- */
-  const GO = 1.9, PLAN = [{ go: 0, pre: 0.6, steps: [4, 3.9, 4.6, 2.2, 1.1] }, { go: GO, pre: 4.6 }, { go: GO, pre: 4.8 }, { go: GO, pre: 4.6 }, { go: GO, pre: 0.2, steps: [1.7, 2.9, 1.8] }, { go: GO, pre: 1, steps: [2.7, 1.7, 2.6, 7.2] }, { go: GO, pre: 0.1, steps: [2.9, 1.65, 3.15, 2] }];
+  const GO = 1.9, PLAN = [{ go: 0, pre: 0.6, steps: [4, 3.9, 4.6, 2.2, 1.1] }, { go: GO, pre: 4.6 }, { go: GO, pre: 4.8 }, { go: 1.5, pre: 4.6 }, { go: GO, pre: 0.2, steps: [1.7, 2.9, 1.8] }, { go: GO, pre: 1, steps: [2.7, 1.7, 2.6, 7.2] }, { go: GO, pre: 0.1, steps: [2.9, 1.65, 3.15, 2] }];
   const sum = (l = []) => l.reduce((p, q) => p + q, 0), AT = []; { let t = 0; for (const p of PLAN) { AT.push((t += p.go)); t += p.pre + sum(p.steps); } AT.push(t); } // when each scene stands, and the end
   const ALL = AT.at(-1), stay = (n) => AT[n] + PLAN[n].pre + sum(PLAN[n].steps), offset = (n, i) => AT[n] + PLAN[n].pre + sum(PLAN[n].steps?.slice(0, i));
   let now = 0, ref = 0, cap = 0, auto = false, off = 0, vel = 0, fly = 0, then = 0, there = -1, playing = -1, px = 0, told2 = 0, seg, passed = -1, rail = [], still = 0, going;
@@ -89,7 +89,7 @@
   /** On to a scene: the page itself scrolls, softly. One frame after the visitor has touched anything it doesn't any more. */
   let want; function glide(n) {
     if (going || !auto) return; const from = scrollY; let t = 0, was; going = n; mark(stay(n - 1), AT[n]); trail();
-    requestAnimationFrame(function f(s) { if (!auto || going !== n) return; t += Math.min(50, s - (was ?? s)); was = s; const k = Math.min(1, t / 1750), to = wall.stage.place(n); scrollTo({ top: (want = from + (to - from) * (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)), behavior: "instant" }); if (k < 1) requestAnimationFrame(f); else { want = undefined; going = undefined; } });
+    requestAnimationFrame(function f(s) { if (!auto || going !== n) return; t += Math.min(50, s - (was ?? s)); was = s; const k = Math.min(1, t / (PLAN[n].go * 1000 - 150)), to = wall.stage.place(n); scrollTo({ top: (want = from + (to - from) * (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)), behavior: "instant" }); if (k < 1) requestAnimationFrame(f); else { want = undefined; going = undefined; } });
   }
   /** The visitor is there: from here on the page moves only with them. */
   function take() { if (!auto) return; auto = false; going = want = undefined; seg = undefined; signs(); wake(); }
