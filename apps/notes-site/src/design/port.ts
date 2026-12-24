@@ -62,11 +62,14 @@ const PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v13M3.
 const asked = (faq: readonly Question[]): string =>
   faq.map(({ q, a }) => `<details><summary><span>${whole(escape(q))}</span>${PLUS}</summary><div class="answer"><p>${whole(escape(a))}</p></div></details>`).join("");
 
-/** The page's own scripts, in their order, deferred and from the folder the site serves them in. */
-const deferred = (html: string, folder: string): string => {
+/** Where the site serves a file of the design: `home/home.js` under a name that carries its hash. */
+export type Address = (key: string) => string;
+
+/** The page's own scripts, in their order, deferred and from where the site serves them. */
+const deferred = (html: string, folder: string, address: Address): string => {
   const count = html.match(/<script src="[\w-]+\.js"><\/script>/g)?.length ?? 0;
   if (!count) throw new Error("design: the page has no script");
-  return edit(html, /<script src="([\w-]+\.js)"><\/script>/, (_, name) => `<script defer src="${folder}${name}"></script>`, count);
+  return edit(html, /<script src="([\w-]+\.js)"><\/script>/, (_, name) => `<script defer src="${address(`${folder}/${name}`)}"></script>`, count);
 };
 
 /** Without the packages on npm, the card shows the script tag alone: no one-item choice, nothing that stands for a package. */
@@ -90,7 +93,7 @@ export interface Home {
   body: string;
 }
 
-export function homePage(source: string, { packages, faq }: { packages: boolean; faq: readonly Question[] }): Home {
+export function homePage(source: string, { packages, faq, address }: { packages: boolean; faq: readonly Question[]; address: Address }): Home {
   let body = take(source, /<body>([\s\S]*)<\/body>/);
   body = fill(body, /<div class="asked">/, asked(faq));
   body = edit(body, /href="\.\/tool\/doodl-notes\.js"/, 'href="/doodl-notes.js"');
@@ -101,11 +104,11 @@ export function homePage(source: string, { packages, faq }: { packages: boolean;
   return {
     head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/) + HINT_SEEN,
     siteCss: take(source, /<style id="site-css">([\s\S]*?)<\/style>/),
-    body: deferred(body, "/"),
+    body: deferred(body, "home", address),
   };
 }
 
-export function installPage(source: string, { packages, room }: { packages: boolean; room: string }): Omit<Home, "siteCss"> {
+export function installPage(source: string, { packages, room, address }: { packages: boolean; room: string; address: Address }): Omit<Home, "siteCss"> {
   let body = take(source, /<body>([\s\S]*)<\/body>/);
   body = edit(body, /(href=")\.\/tool\/(doodl-notes(?:-live|-anywhere)?\.js")/, (_, href, file) => `${href}/${file}`, 3);
   // Live's room file is named after what is in it: the sketch has the name of the day it was built.
@@ -121,5 +124,5 @@ export function installPage(source: string, { packages, room }: { packages: bool
       "<p>These imports use the planned npm names, and will work once the packages are published.</p>",
     );
   }
-  return { head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/), body: deferred(body, "/install/") };
+  return { head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/), body: deferred(body, "install", address) };
 }

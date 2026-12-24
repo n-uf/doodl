@@ -1,19 +1,16 @@
 ---
 // /install/ is the design in src/design/install/ (the sketch's own files); src/design/port.ts says what is changed in
 // it. The words are the SEO hub's final ones (texts-final.md of the install page).
-import { readdirSync } from "node:fs";
 import Page from "../layouts/Page.astro";
 import { INSTALL } from "../data/pages";
 import { pageSchema } from "../data/schema";
 import { PACKAGES_ON_NPM } from "../data/site.mjs";
+import { address, roomFile } from "../design/built";
 import { installPage } from "../design/port";
 import source from "../design/install/index.html?raw";
 import css from "../design/install/install.css?inline";
 
-// Live's room file is named after what is in it (scripts/build-design.mjs puts the one of this build into public/).
-const room = readdirSync("public").find((name) => /^doodl-notes-room-[A-Z0-9]+\.js$/.test(name));
-if (!room) throw new Error("install: public/ has no doodl-notes-room-*.js (run scripts/build-design.mjs)");
-const { head, body } = installPage(source, { packages: PACKAGES_ON_NPM, room });
+const { head, body } = installPage(source, { packages: PACKAGES_ON_NPM, room: roomFile(), address });
 const schema = pageSchema(INSTALL, "Add notes to a website with doodl-notes");
 ---
 

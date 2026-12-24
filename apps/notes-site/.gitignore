@@ -3,5 +3,4 @@
 .env*.local
 # written at build time (scripts/build-design.mjs)
 public/*.js
-public/pane.html
-public/install/
+public/_design/

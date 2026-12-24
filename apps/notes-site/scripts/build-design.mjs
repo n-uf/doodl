@@ -1,8 +1,13 @@
 // What the site serves besides Astro's pages, written into public/ (none of it is committed; .gitignore lists it):
-// - the two designs' scripts (src/design/), minified one by one: they are classic scripts that share their globals;
-// - local.js, the Live add-on of this workspace over a wire inside the page, for the home's demonstration;
-// - the tool's own built files, as the page loads them and as Download gives them.
+// - public/_design/: the two designs' scripts (src/design/), minified one by one (they are classic scripts that share
+//   their globals), local.js (the Live add-on of this workspace over a wire inside the page, for the home's
+//   demonstration) and the drawn browsers' page. Each name carries a hash of what is in the file, so a new page can
+//   never run an old script out of a browser's cache; vercel.json lets these be kept for good. manifest.json says
+//   which name each got, for the pages.
+// - public/: the tool's own built files, as the page loads them and as Download gives them, under their own names
+//   (vercel.json has them revalidated each time).
 // The packages have to be built first (package.json, `prebuild`).
+import { createHash } from "node:crypto";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,19 +32,24 @@ async function toolFiles() {
   ];
 }
 
-async function minify(from, to) {
-  const { code } = await transform(await readFile(from, "utf8"), { loader: "js", minify: true, charset: "utf8" });
-  await writeFile(to, code);
+const minify = async (file) => (await transform(await readFile(file, "utf8"), { loader: "js", minify: true, charset: "utf8" })).code;
+
+/** `from`, exactly `times` times, is `to`: an address that a script or page gives by a name that has a hash now. */
+function point(text, what, from, to, times = 1) {
+  const parts = text.split(from);
+  if (parts.length - 1 !== times) throw new Error(`build-design: ${what} should name ${from} ${times} times, it does ${parts.length - 1}`);
+  return parts.join(to);
 }
 
 /** The sources of local.js are the sketch's (src/design/home/local.*); the add-on is this workspace's own. */
-async function local(to) {
+async function local() {
   const source = join(packages, "doodl-notes-live/src");
-  await build({
+  const made = await build({
     entryPoints: [join(design, "home/local.src.js")],
-    outfile: to,
+    write: false,
     bundle: true,
     minify: true,
+    charset: "utf8",
     format: "esm",
     target: "es2022",
     logLevel: "warning",
@@ -48,23 +58,48 @@ async function local(to) {
     inject: [join(design, "home/local.store.js")],
     define: { sessionStorage: "nowhere", localStorage: "nowhere" },
   });
-  const code = await readFile(to, "utf8");
+  const code = made.outputFiles[0].text;
   const found = /wss:\/\/|stun:|RTCPeer|sessionStorage|localStorage/.exec(code);
   if (found) throw new Error(`build-design: local.js asks for the network or storage: ${found[0]}`);
+  return code;
 }
 
 const scripts = async (folder) => (await readdir(folder)).filter((name) => name.endsWith(".js") && !name.startsWith("local."));
 
 export async function buildDesign() {
   const tool = await toolFiles();
-  // A newer room file has another name: the old one goes.
+  // What an earlier build left goes: a newer room file, and every hashed name, is another name.
   for (const name of await readdir(out)) if (name.endsWith(".js") || name === "pane.html") await rm(join(out, name));
-  await rm(join(out, "install"), { recursive: true, force: true });
-  await mkdir(join(out, "install"), { recursive: true });
-  for (const name of await scripts(join(design, "home"))) await minify(join(design, "home", name), join(out, name));
-  for (const name of await scripts(join(design, "install"))) await minify(join(design, "install", name), join(out, "install", name));
-  await local(join(out, "local.js"));
-  await copyFile(join(design, "home/pane.html"), join(out, "pane.html"));
+  for (const folder of ["install", "_design"]) await rm(join(out, folder), { recursive: true, force: true });
+  await mkdir(join(out, "_design"));
+
+  const manifest = {};
+  async function add(key, text) {
+    const dot = key.lastIndexOf(".");
+    const hash = createHash("sha256").update(text).digest("hex").slice(0, 10);
+    const name = `${key.slice(0, dot).replace("/", "-")}.${hash}${key.slice(dot)}`;
+    await writeFile(join(out, "_design", name), text);
+    manifest[key] = `/_design/${name}`;
+    return name;
+  }
+
+  // The leaves first: a file's hash covers the names it gives.
+  const wire = await add("home/local.js", await local());
+  // (The drawn browser's page stands in _design/, so it asks for the tool from the root.)
+  let pane = await minify(join(design, "home/pane.js"));
+  pane = point(point(pane, "pane.js", "./local.js", `./${wire}`), "pane.js", "./doodl-notes.js", "/doodl-notes.js");
+  const paneScript = await add("home/pane.js", pane);
+  const panePage = await add("home/pane.html", point(await readFile(join(design, "home/pane.html"), "utf8"), "pane.html", 'src="pane.js"', `src="${paneScript}"`));
+  for (const name of await scripts(join(design, "home"))) {
+    if (name === "pane.js") continue;
+    let code = await minify(join(design, "home", name));
+    if (name === "home.js") code = point(code, name, "./local.js", `./${wire}`);
+    if (name === "sim.js") code = point(code, name, "./pane.html", `/_design/${panePage}`, 2);
+    await add(`home/${name}`, code);
+  }
+  for (const name of await scripts(join(design, "install"))) await add(`install/${name}`, await minify(join(design, "install", name)));
+  await writeFile(join(out, "_design/manifest.json"), `${JSON.stringify(manifest, null, 1)}\n`);
+
   for (const file of tool) await copyFile(file, join(out, file.slice(file.lastIndexOf("/") + 1)));
 }
 

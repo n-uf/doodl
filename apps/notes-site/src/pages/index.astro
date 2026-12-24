@@ -6,12 +6,13 @@ import { HOME_FAQ } from "../data/faq";
 import { HOME } from "../data/pages";
 import { homeSchema } from "../data/schema";
 import { PACKAGES_ON_NPM } from "../data/site.mjs";
+import { address } from "../design/built";
 import { homePage } from "../design/port";
 import source from "../design/home/index.html?raw";
 import css from "../design/home/home.css?inline";
 import real from "../design/real.css?inline";
 
-const { head, siteCss, body } = homePage(source, { packages: PACKAGES_ON_NPM, faq: HOME_FAQ });
+const { head, siteCss, body } = homePage(source, { packages: PACKAGES_ON_NPM, faq: HOME_FAQ, address });
 ---
 
 <Page title={HOME.title} description={HOME.description} path={HOME.path} schema={homeSchema(HOME_FAQ)} head={head} css={css + real} siteCss={siteCss} body={body} />

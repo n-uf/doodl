@@ -1,6 +1,8 @@
 // What the built site (dist/) must be, and what src/design/port.ts does with the designs. Build first:
 // `pnpm --filter doodl-notes-site build`, then `pnpm --filter doodl-notes-site test`.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,6 +23,8 @@ const install = await read("install/index.html");
 const notFound = await read("404.html");
 const llms = await read("llms.txt");
 const PAGES = { "/": home, "/install/": install, "/404.html": notFound };
+/** What the build made of the designs' files, and where each is served. */
+const built = JSON.parse(await read("_design/manifest.json"));
 
 const decode = (text) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 /** A page as markup only: what is inside its scripts and styles left out. */
@@ -36,7 +40,7 @@ const nodesOf = (html) => jsonLdOf(html).flatMap((data) => data["@graph"] ?? [da
 const meta = (html, key) => new RegExp(`<meta (?:name|property)="${key}" content="([^"]*)"`).exec(html)?.[1];
 
 test("the site has its pages, and no longer /live/ or /demo/", () => {
-  for (const file of ["index.html", "install/index.html", "404.html", "pane.html", "llms.txt", "sitemap.xml", "robots.txt", "og.png"]) assert.ok(existsSync(join(dist, file)), `dist/${file} is missing`);
+  for (const file of ["index.html", "install/index.html", "404.html", "llms.txt", "sitemap.xml", "robots.txt", "og.png", ...Object.values(built)]) assert.ok(existsSync(join(dist, file)), `dist/${file} is missing`);
   for (const gone of ["live", "demo"]) assert.ok(!existsSync(join(dist, gone)), `dist/${gone} is still there`);
 });
 
@@ -52,7 +56,7 @@ test("each page has one h1 and its own head; only the home and /install/ are ind
   }
   assert.equal(meta(notFound, "robots"), "noindex");
   assert.doesNotMatch(notFound, /rel="canonical"/);
-  assert.match(await read("pane.html"), /<meta name="robots" content="noindex">/);
+  assert.match(await read(built["home/pane.html"]), /<meta name="robots" content="noindex">/);
   assert.deepEqual([...(await read("sitemap.xml")).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [`${SITE_URL}/`, `${SITE_URL}/install/`]);
 });
 
@@ -140,7 +144,7 @@ test("words the site never says", () => {
 });
 
 test("local.js asks no network and keeps nothing", async () => {
-  assert.doesNotMatch(await read("local.js"), /wss:\/\/|stun:|RTCPeer|sessionStorage|localStorage/);
+  assert.doesNotMatch(await read(built["home/local.js"]), /wss:\/\/|stun:|RTCPeer|sessionStorage|localStorage/);
 });
 
 test("the tool's files are the packages' own, byte for byte", async () => {
@@ -166,23 +170,24 @@ test("while the packages are not on npm, nothing offers them", { skip: PACKAGES_
 test("the switch for the packages works both ways", async () => {
   const source = (name) => readFile(join(app, "src/design", name, "index.html"), "utf8");
   const [a, b] = [await source("home"), await source("install")];
-  const on = homePage(a, { packages: true, faq: HOME_FAQ }).body;
-  const off = homePage(a, { packages: false, faq: HOME_FAQ }).body;
+  const address = (key) => `/_design/${key}`;
+  const on = homePage(a, { packages: true, faq: HOME_FAQ, address }).body;
+  const off = homePage(a, { packages: false, faq: HOME_FAQ, address }).body;
   assert.equal(on.match(/data-way="(?:tag|npm|pnpm|yarn|bun)"/g).length, 5);
   assert.equal(on.match(/data-code=/g).length, 5);
   assert.ok(!off.includes("get-ways"));
   assert.equal(off.match(/data-code=/g).length, 1);
   assert.ok(!on.includes("one-way") && off.includes('class="get-card one-way"'));
   const room = "doodl-notes-room-TEST.js";
-  const all = installPage(b, { packages: true, room }).body;
-  const tag = installPage(b, { packages: false, room }).body;
+  const all = installPage(b, { packages: true, room, address }).body;
+  const tag = installPage(b, { packages: false, room, address }).body;
   for (const part of ["get-ways", 'id="pane-code"', 'id="next-code"', "from a package manager instead of a file"]) assert.ok(all.includes(part) && !tag.includes(part), part);
   assert.ok(tag.includes("These imports use the planned npm names"));
   assert.ok(tag.includes(`href="/${room}"`));
 });
 
 test("the home tells the tool that its hint was seen, only where nothing is stored", () => {
-  assert.ok(home.indexOf(HINT_SEEN) > 0 && home.indexOf(HINT_SEEN) < home.indexOf('src="/home.js"'), "before the script that loads the tool");
+  assert.ok(home.indexOf(HINT_SEEN) > 0 && home.indexOf(HINT_SEEN) < home.indexOf(`src="${built["home/home.js"]}"`), "before the script that loads the tool");
   const run = (stored) => {
     const kept = new Map(stored === null ? [] : [["doodl-notes:settings", stored]]);
     new Function("localStorage", HINT_SEEN.replace(/<\/?script>/g, ""))({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) });
@@ -195,7 +200,29 @@ test("the home tells the tool that its hint was seen, only where nothing is stor
 test("an edit that no longer finds its place fails", () => {
   assert.throws(() => edit("<a></a>", /<b>/, ""), /expected 1 times, found 0/);
   assert.throws(() => edit("<b><b>", /<b>/, ""), /found 2/);
-  assert.throws(() => homePage("<body></body>", { packages: false, faq: [] }), /design:/);
+  assert.throws(() => homePage("<body></body>", { packages: false, faq: [], address: (key) => key }), /design:/);
+});
+
+test("no cache can pair a new page with an old file of its own: hashed names for good, fixed names revalidated", async () => {
+  for (const [key, at] of Object.entries(built)) {
+    assert.match(at, /^\/_design\/[\w-]+\.[0-9a-f]{10}\.(js|html)$/, key);
+    const name = at.slice(at.lastIndexOf("/") + 1);
+    assert.equal(createHash("sha256").update(await read(at)).digest("hex").slice(0, 10), name.split(".")[1], `${name} is not what its name says`);
+  }
+  // Every script of a page is one of them (the analytics script is Vercel's own), and every style is in its page.
+  for (const html of Object.values(PAGES)) {
+    for (const [, src] of html.matchAll(/<script\b[^>]*?\ssrc="([^"]*)"/g)) assert.ok(src.startsWith("/_design/") || src === "/_vercel/insights/script.js", src);
+    assert.doesNotMatch(html, /<link rel="stylesheet"/);
+  }
+  const { headers } = JSON.parse(await readFile(join(app, "vercel.json"), "utf8"));
+  assert.deepEqual(headers, [
+    { source: "/_design/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+    { source: "/(doodl-notes.*)", headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }] },
+  ]);
+});
+
+test("doodl-notes.js is under the 100 KB gzipped that the home says", async () => {
+  assert.ok(gzipSync(await readFile(join(dist, "doodl-notes.js")), { level: 9 }).length <= 100_000);
 });
 
 test("analytics never sends the query or the fragment, which can carry notes or a session's key", () => {
