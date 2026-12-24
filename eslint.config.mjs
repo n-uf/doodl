@@ -8,7 +8,10 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default defineConfig([
-  globalIgnores(["**/dist/**", "**/node_modules/**", "**/.next/**", "**/.turbo/**", "**/coverage/**", "**/next-env.d.ts", "**/.astro/**", "apps/notes-site/public/demo/**"]),
+  globalIgnores(["**/dist/**", "**/node_modules/**", "**/.next/**", "**/.turbo/**", "**/coverage/**", "**/next-env.d.ts", "**/.astro/**",
+    // doodl-notes-site: the two pages' scripts as their design sketches have them (kept close, so a later copy is cheap),
+    // and what its build writes into public/.
+    "apps/notes-site/src/design/*/*.js", "apps/notes-site/public/**"]),
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   js.configs.recommended,
 

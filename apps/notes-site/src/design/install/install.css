@@ -1,0 +1,159 @@
+/* The install page. Its tokens are the home's (notes-room/e/home.css); --u is one px of the drawing at 1440 x 900. */
+:root {
+  color-scheme: light; --text: #14161f; --soft: #434a5b; --sh: 36 48 92; --blue: #3e63dd; --plum: #3a0f2e; --rim-of-sun: #c05c38; --sun: linear-gradient(140deg, #ffb45e, #ff8f6b); --sun-soft: linear-gradient(140deg, #ffdcaa, #ffc4a8); --deep: #213a94; --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sans: ui-sans-serif, -apple-system, "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --u: clamp(0.62px, min(100vw / 1440, 100svh / 900), 1.4px); --pad: max(22px, 5.83vw); --col: clamp(490px, 37.5vw, 660px); --gap: 48px;
+  /* Corners inside corners: the inner radius is the outer one less what lies between the two edges. */
+  --r: max(20px, calc(34 * var(--u))); --rim: max(9px, calc(15 * var(--u))); --r-in: calc(var(--r) - var(--rim));
+  --field-r: 11px; --field-gap: 4px;
+  --line: rgb(var(--sh) / 0.13); --recess: linear-gradient(150deg, #dfe5ef, #e9eef6 60%); --raised: 0 1px 1px rgb(var(--sh) / 0.14), 1px 2px 5px rgb(var(--sh) / 0.16);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: #f8f9fc; overscroll-behavior: none; scrollbar-gutter: stable; scroll-padding-top: 76px; /* (clear of a dock at the top) */ }
+html:not(.calm) { scroll-behavior: smooth; }
+body { margin: 0; color: var(--text); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; background: linear-gradient(164deg, #fff, #f9fafc 420px, #f3f5fa 1100px, #f8f9fc 1700px); }
+h1, h2, h3, p, ul, dl, dd, fieldset, legend, pre { margin: 0; padding: 0; } ul { list-style: none; } fieldset { border: 0; min-width: 0; } button { font: inherit; color: inherit; cursor: pointer; }
+a { color: var(--text); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.nb { white-space: nowrap; } kbd, code { font-family: var(--mono); font-size: 0.93em; } kbd { color: var(--text); white-space: nowrap; } p code, li code, td code { white-space: nowrap; }
+:where(a, button, input, [tabindex]):focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+[hidden] { display: none !important; } .touch { display: none; } @media (hover: none) and (pointer: coarse) { .touch { display: inline; } .mouse { display: none; } }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.wrap { padding: 0 var(--pad); }
+
+header.wrap { display: flex; align-items: baseline; justify-content: space-between; height: max(48px, calc(64 * var(--u))); padding-top: calc(max(48px, 64 * var(--u)) / 2 - 22.5px); font-size: 15px; } header a { padding: 9px 0; color: var(--soft); text-decoration: none; } header a:hover, header [aria-current] { color: var(--text); } header [aria-current] { font-weight: 600; }
+header a:focus-visible { position: relative; z-index: 2147483600; border-radius: 6px; background: #fff; box-shadow: 0 0 0 4px #fff; } /* (over a dock at the top) */
+header .brand { color: var(--text); font-size: 18px; font-weight: 680; letter-spacing: -0.015em; } header nav { display: flex; gap: 26px; }
+
+/* ---------- the words above ---------- */
+.two { display: grid; grid-template-columns: minmax(0, 1fr) var(--col); column-gap: var(--gap); }
+.band { padding-top: calc(9 * var(--u)); }
+h1 { font-weight: 680; line-height: 1.05; letter-spacing: -0.036em; font-size: max(30px, calc(46 * var(--u))); }
+h2.key { font-size: max(21px, calc(26 * var(--u))); font-weight: 660; letter-spacing: -0.026em; }
+.side { padding-top: calc(8 * var(--u) - 5.5px); color: var(--soft); font-size: max(15px, calc(16 * var(--u))); line-height: 1.48; text-wrap: pretty; } .side p + p { margin-top: 8px; }
+
+/* ---------- the tag: the choices and what they make ---------- */
+.make { padding-top: calc(28 * var(--u)); row-gap: 26px; } .make > h2 { grid-column: 1 / -1; }
+.cap { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; height: 30px; font-size: 15px; font-weight: 620; line-height: 20px; }
+.cap em, .cap span { color: var(--soft); font-size: 13.5px; font-weight: 400; font-style: normal; white-space: nowrap; }
+.pane { --h: calc(296 * var(--u)); --row: clamp(20px, calc(26 * var(--u)), 27px); height: max(284px, var(--h)); }
+
+/* The window is the page in small. Six places for the dock; one mini dock that goes from one to the other. */
+.win { position: relative; padding: var(--rim); border-radius: var(--r); background: linear-gradient(#cbd3e2, #e8ecf4 16%, #fbfcfe 62%, #fff); box-shadow: inset 7px 9px 16px -5px rgb(var(--sh) / 0.34), inset -2px -3px 4px #fff, 2px 2px 2px #fff, -1px -1px 2px rgb(var(--sh) / 0.12); }
+.scene { position: relative; height: 100%; border-radius: var(--r-in); overflow: hidden; background: #363aa4; isolation: isolate; } .scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scene::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 12px 16px 28px -6px rgb(24 8 50 / 0.46), inset 2px 3px 5px rgb(24 8 50 / 0.28), inset -1px -1px 0 rgb(255 255 255 / 0.4); }
+.spots { --long: 112px; --thin: 18px; --in: 13px; position: absolute; inset: 0; z-index: 1; }
+.spots label { position: absolute; display: grid; place-items: center; width: calc(var(--long) + 2 * var(--in)); height: calc(var(--thin) + 2 * var(--in)); cursor: pointer; } .spots label.up { width: calc(var(--thin) + 2 * var(--in)); height: calc(var(--long) + 2 * var(--in)); }
+.spots input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.spots i { width: var(--long); height: var(--thin); border-radius: 6px; border: 1.5px solid rgb(255 255 255 / 0.9); background: rgb(24 8 50 / 0.34); transition: background-color 0.2s ease, border-color 0.2s ease; } .spots .up i { width: var(--thin); height: var(--long); }
+.spots label:hover i { background: rgb(24 8 50 / 0.16); border-color: #fff; } .spots input:focus-visible + i { outline: 2px solid #fff; outline-offset: 3px; }
+.tl { left: 0; top: 0; } .tr-c { right: 0; top: 0; } .bl { left: 0; bottom: 0; } .br { right: 0; bottom: 0; } .up.l { left: 0; top: 50%; translate: 0 -50%; } .up.r { right: 0; top: 50%; translate: 0 -50%; }
+.mini { position: absolute; z-index: 2; left: 0; top: 0; display: flex; align-items: center; justify-content: space-between; width: 112px; height: 18px; padding: 2.5px 7px 2.5px 2.5px; border-radius: 6px; background: #fff; box-shadow: 0 1px 2px rgb(20 4 50 / 0.34), 0 5px 12px rgb(20 4 50 / 0.34); pointer-events: none; transition: background-color 0.3s ease; }
+.mini b { flex: none; width: 13px; height: 13px; border-radius: 4px; background: var(--blue); } .mini u { flex: none; width: 5px; height: 5px; border-radius: 50%; background: #5b6377; transition: background-color 0.3s ease; } .mini[data-up] { flex-direction: column; padding: 2.5px 2.5px 7px; } .mini[data-dark] { background: #1d212b; outline: 1.5px solid #fff; } .mini[data-dark] u { background: #b3bccd; }
+
+/* ---------- the other choices ---------- */
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 44px; align-items: start; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); } .choice { height: 84px; } .choice .cap { height: 28px; }
+.seg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); height: 44px; padding: var(--field-gap); border-radius: var(--field-r); background: var(--recess); }
+/* What is chosen lies on a piece of the sunrise's paper, plum on it: in full colour the way to get it, lighter the settings below. The paper is one
+   layer over the row, with the row's words once more in plum, and is cut to the chosen one, so that every letter can be read while the cut glides. (--x, --w: where the chosen one stands, install.js.) */
+.ink { --ink-r: calc(var(--field-r) - var(--field-gap)); --ink-y: var(--field-gap); position: absolute; inset: 0; z-index: 2; display: grid; grid-template-columns: inherit; padding: inherit; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgb(var(--sh) / 0.34)); }
+.ink i { position: absolute; inset: 0; display: grid; grid-template-columns: inherit; padding: inherit; font-style: normal; background: var(--paper-of, var(--sun-soft)); color: var(--plum); user-select: none; -webkit-user-select: none; clip-path: inset(calc(var(--ink-y) + var(--in, 0px)) calc(100% - var(--x, 0px) - var(--w, 0px) + var(--in, 0px)) calc(var(--ink-y) + var(--in, 0px)) calc(var(--x, 0px) + var(--in, 0px)) round calc(var(--ink-r) - var(--in, 0px))); transition: clip-path 0.36s var(--ease); } .ink .edge { background: var(--rim-of-sun); } .ink .cut { --in: 1px; } /* (the edge is the same cut 1 px larger, so it stays whole on the way) */ .ink[data-still] i { transition: none; } .ink i > span { display: grid; place-items: center; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; } .ink kbd { color: inherit; }
+.get-ways .ink { --paper-of: var(--sun); --ink-r: calc(var(--get-r) - var(--get-m)); --ink-y: 0px; padding: 0; } .get-ways .ink i { display: flex; } .get-ways .ink i > span { display: block; flex: none; height: var(--get-row); padding: 0 var(--get-x); font-size: 13.5px; line-height: var(--get-row); white-space: nowrap; } .get-ways .ink i > span + span { padding: 0 calc(var(--get-x) - 1.5px); }
+.seg label, .seg button { position: relative; display: grid; place-items: center; border: 0; padding: 0; background: none; border-radius: calc(var(--field-r) - var(--field-gap)); color: var(--soft); font-size: 14px; font-weight: 600; cursor: pointer; transition: color 0.2s ease; } .seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } .seg :is(label:has(:checked), [aria-pressed="true"], label:hover, button:hover) { color: var(--text); } .seg :is(label:has(:focus-visible), button:focus-visible) { outline: 2px solid var(--blue); outline-offset: 1px; }
+.seg.keyed { grid-template-columns: minmax(0, 1fr) 84px; } [data-dim] { opacity: 0.5; } [data-dim], [data-dim] * { cursor: default !important; } .seg, .switch { transition: opacity 0.25s ease; } #record { overflow: hidden; } .keyed:has([data-hearing]) kbd { font-family: var(--sans); font-weight: 600; } :is(.head-long, .file-short) { display: none; } .seg kbd { font-size: 14px; font-weight: 500; } .seg kbd.long { font-size: 12px; }
+.switch { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 48px; column-gap: 16px; align-items: start; height: 59px; cursor: pointer; }
+.switch b { display: block; font-size: 15px; font-weight: 620; line-height: 20px; } .switch small { display: block; color: var(--soft); font-size: 13.5px; line-height: 18px; white-space: nowrap; }
+.switch input { position: absolute; z-index: 1; right: 0; top: 5px; width: 48px; height: 28px; margin: 0; opacity: 0; cursor: pointer; } .switch i { position: relative; margin-top: 5px; width: 48px; height: 28px; border-radius: 14px; background: var(--recess); box-shadow: inset 0 0 0 1px rgb(var(--sh) / 0.6); transition: background-color 0.25s ease; }
+.switch i::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--sun); box-shadow: inset 0 0 0 1px var(--rim-of-sun); opacity: 0; transition: opacity 0.25s ease; } .switch i::after { content: ""; position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(var(--sh) / 0.5); transition: translate 0.32s var(--ease); }
+.switch input:checked + i::before { opacity: 1; } .switch input:checked + i::after { translate: 20px 0; } .switch input:focus-visible + i { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+.btn { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 9px; color: var(--text); font-size: 13.5px; font-weight: 640; text-decoration: none; } .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .btn:hover { background: rgb(var(--sh) / 0.09); } .btn:active { background: rgb(var(--sh) / 0.17); }
+
+/* ---------- the finished tag: the home's install card, copied as it is ---------- */
+/* ==================== the install card (the home and /install/ share it; script: "How one gets it" in home.js) ====================
+   One card: the choices and a hint on top, below them a recessed field with the code, Download and Copy. Everything in it keeps its place
+   and size, whatever is chosen. Markup: .get-group > .get-card > .get-ways + .get-next + .get-field. It uses --text, --soft, --blue, --sh
+   (a shadow colour as "r g b"), --mono and --ease of the page. */
+.get-group { --get-r: 16px; --get-m: 5px; --get-in: 4px; --get-row: 30px; --get-h: 44px; --get-x: 9px; /* corner, margin, the field's own margin, the top row, the field, from an edge to its words */ container-type: inline-size; }
+.get-card { position: relative; display: grid; grid-template: "ways next" var(--get-row) "field field" var(--get-h) / auto minmax(0, 1fr); gap: var(--get-m) 0; padding: var(--get-m); border-radius: var(--get-r); background: linear-gradient(150deg, #f9fbfd, #eff3f9); box-shadow: inset 1px 1px 0 #fff, 0 0 0 1px rgb(var(--sh) / 0.07), 0 1px 2px rgb(var(--sh) / 0.1), 4px 8px 20px -4px rgb(var(--sh) / 0.17); }
+/* the choices, on a pill that glides to the chosen one */
+.get-ways { grid-area: ways; position: relative; display: flex; } .get-ways button { position: relative; height: var(--get-row); padding: 0 var(--get-x); border: 0; border-radius: calc(var(--get-r) - var(--get-m)); background: none; color: var(--soft); font-size: 13.5px; font-weight: 600; line-height: var(--get-row); white-space: nowrap; transition: color 0.2s ease; } .get-ways button + button { padding: 0 calc(var(--get-x) - 1.5px); } .get-ways button:hover, .get-ways [aria-checked="true"] { color: var(--text); } .get-ways button:active { color: #000; }
+.get-pill { position: absolute; left: 0; top: 0; width: var(--w, 0); height: 100%; border-radius: calc(var(--get-r) - var(--get-m)); background: #fff; outline: 1px solid rgb(var(--sh) / 0.08); transform: translateX(var(--x, 0)); transition: transform 0.36s var(--ease), width 0.36s var(--ease); } .get-pill[data-still] { transition: none; }
+/* what comes next, in one line */
+.get-next { grid-area: next; display: grid; justify-items: end; padding-right: calc(var(--get-x) + var(--get-in)); } .get-next > p { grid-area: 1 / 1; margin: 0; color: var(--soft); font-size: 12.5px; line-height: var(--get-row); white-space: nowrap; } .get-next a { color: var(--text); text-underline-offset: 3px; text-decoration-thickness: 1px; border-radius: 4px; }
+/* the field: recessed, its corners concentric with the card's */
+.get-field { grid-area: field; position: relative; border-radius: calc(var(--get-r) - var(--get-m)); background: linear-gradient(150deg, #dfe5ef, #e9eef6 60%); }
+.get-codes { position: absolute; left: 0; top: 0; bottom: 0; right: calc(78px + 2 * var(--get-in)); display: grid; padding-left: var(--get-x); overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; border-radius: inherit; } [data-kind="tag"] .get-codes { right: calc(78px + 101px + 2 * var(--get-in)); }
+.get-codes code { grid-area: 1 / 1; align-self: center; color: #535c70; font-family: var(--mono); font-size: 12.25px; line-height: 20px; white-space: nowrap; } .get-codes b { color: var(--text); font-weight: 600; }
+.get-codes code, .get-down, .get-next > p { opacity: 0; visibility: hidden; transition: opacity 0.09s ease, visibility 0s 0.09s, background-color 0.18s ease; } .get-codes code[data-on], [data-kind="tag"] .get-down, .get-next > p[data-on] { opacity: 1; visibility: inherit; transition: opacity 0.22s ease 0.1s, visibility 0s 0.1s, background-color 0.18s ease; }
+.get-down, .get-copy { position: absolute; bottom: var(--get-in); display: grid; align-items: center; justify-content: center; height: 36px; padding: 0; border: 0; border-radius: calc(var(--get-r) - var(--get-m) - var(--get-in)); color: var(--text); font-size: 13.5px; font-weight: 640; line-height: 1; text-decoration: none; }
+.get-down { right: calc(78px + 2 * var(--get-in)); width: 101px; } .get-down:hover { background: rgb(var(--sh) / 0.09); } .get-down:active { background: rgb(var(--sh) / 0.17); }
+.get-copy { right: var(--get-in); width: 78px; background: #fff; box-shadow: 0 1px 1px rgb(var(--sh) / 0.14), 1px 2px 5px rgb(var(--sh) / 0.16); transition: background-color 0.18s ease, box-shadow 0.18s ease; } .get-copy:hover { box-shadow: 0 1px 1px rgb(var(--sh) / 0.18), 2px 3px 9px rgb(var(--sh) / 0.24); } .get-copy:active { background: #f1f4f9; box-shadow: 0 0 0 1px rgb(var(--sh) / 0.12); }
+.get-face { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 5px; transition: opacity 0.2s ease; } .get-face svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .get-two { gap: 3px; } .get-two svg { width: 13px; stroke: #18794e; stroke-width: 2.1; } .get-copy .get-two, .get-copy[data-done] .get-one { opacity: 0; } .get-copy[data-done] .get-two { opacity: 1; }
+.get-card :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; } .get-ways button:focus-visible { outline-offset: -2px; } .get-codes:focus-visible { outline-offset: -2px; }
+@container (min-width: 530px) { .get-codes code { font-size: 13.25px; } .get-next > p { font-size: 13px; } } @container (min-width: 610px) { .get-codes code { font-size: 14.5px; } }
+/* less than its full width: the hint goes under the field, Download is its arrow */
+@container (max-width: 497px) { .get-card { grid-template: "ways" var(--get-row) "field" var(--get-h) "next" 20px / minmax(0, 1fr); } .get-next { justify-items: start; padding: 0 0 0 var(--get-x); } .get-next > p { line-height: 19px; } .get-down { width: 40px; } .get-down .get-face { font-size: 0; gap: 0; } [data-kind="tag"] .get-codes { right: calc(78px + 40px + 2 * var(--get-in)); } }
+/* a phone: the code on the field's first line, both buttons on its second */
+@container (max-width: 400px) { .get-card { --get-h: 80px; } .get-codes, [data-kind="tag"] .get-codes { right: 0; bottom: 38px; } .get-down { width: 101px; } .get-down .get-face { font-size: inherit; gap: 5px; } }
+@container (max-width: 330px) { .get-ways button, .get-ways button + button { padding: 0 7px; font-size: 13px; } .get-codes code { font-size: 12px; } }
+/* ==================== end of the install card ==================== */
+/* What is this page's own: the field is as tall as the window beside it, several lines stand in it, and what was chosen is blue. The hint stays
+   in the top row down to 470 px. */
+.card { align-self: start; } .card .get-card { height: 100%; grid-template-rows: var(--get-row) minmax(0, 1fr); } .card .get-group { height: 100%; }
+.card .get-field { display: grid; grid-template-columns: minmax(0, 1fr); background: none; } .card :is(.one, .pack) { grid-area: 1 / 1; min-width: 0; min-height: 0; } .pack { display: grid; grid-template: 44px minmax(0, 1fr) / minmax(0, 1fr); gap: var(--get-m); }
+.field { --get-r: 16px; --get-m: 5px; --get-in: 4px; --get-x: 9px; position: relative; border-radius: 11px; background: linear-gradient(150deg, #dfe5ef, #e9eef6 60%); }
+.field pre { overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; border-radius: inherit; } .field code { display: block; width: max-content; font-size: 13.25px; line-height: 24px; white-space: pre; } .field code i { font-style: normal; white-space: nowrap; } .field code b { color: var(--text); font-weight: 600; } .ln { display: block; } .field mark { background: none; color: var(--deep); font-weight: 600; } .field mark b { color: inherit; }
+.card .field code { color: #535c70; font-size: 12.25px; } .one pre { height: calc(100% - 42px); padding: 10px var(--get-x) 0; } .one code { line-height: var(--row); } .pack pre { height: 100%; padding: 10px 0 0 var(--get-x); } .pack .field:first-child pre { margin-right: 84px; } .pack code { line-height: 22px; } .pack .field:first-child code { line-height: 24px; }
+@container (min-width: 530px) { .card .field code { font-size: 13.25px; } } @container (min-width: 610px) { .card .field code { font-size: 14.5px; } }
+@container (min-width: 470px) and (max-width: 529px) { .card .pack .field:first-child code { font-size: 12px; } .card .get-next { padding-right: var(--get-x); } .get-next code { font-size: 0.9em; } }
+@container (min-width: 470px) and (max-width: 497px) { .get-card { grid-template: "ways next" var(--get-row) "field field" minmax(0, 1fr) / auto minmax(0, 1fr); } .get-next { justify-items: end; padding: 0 calc(var(--get-x) + var(--get-in)) 0 0; } .get-next > p { line-height: var(--get-row); } }
+@container (min-width: 620px) or (max-width: 469px) { .head-long { display: inline; } .head-short { display: none; } } @container (max-width: 469px) { .card .get-card { grid-template-rows: var(--get-row) minmax(0, 1fr) 20px; } }
+.get-ways button:focus-visible { outline-offset: 1px !important; } .get-ways button:is(:hover, [aria-checked="true"]) { color: var(--text); }
+.get-card:not(:has(.get-ways)) .get-next { grid-column: 1 / -1; justify-items: start; padding-left: var(--get-x); }
+
+/* The two ways to get it lie in one place; so do what follows them. */
+.next { display: grid; } .next > * { grid-area: 1 / 1; min-width: 0; } .js :is(#pane-code, #next-code), [data-packaged] :is(#pane-tag, #next-tag) { opacity: 0; visibility: hidden; transition: opacity 0.12s ease, visibility 0s 0.12s; } .js:not([data-packaged]) :is(#pane-tag, #next-tag), [data-packaged] :is(#pane-code, #next-code) { opacity: 1; visibility: visible; transition: opacity 0.22s ease 0.1s, visibility 0s 0.1s; }
+#next-code p { color: var(--soft); font-size: 15px; }
+.files { min-height: 218px; } .files li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: 47px; } .files li + li { box-shadow: 0 -1px var(--line); } .files .btn { height: 32px; padding: 0 10px; margin-right: -10px; border-radius: 9px; }
+.files li > div { font-size: 13.5px; color: var(--soft); line-height: 19px; } .files code { display: block; color: var(--text); font-size: 14px; line-height: 20px; }
+
+/* ---------- look things up ---------- */
+.look { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: calc(var(--pad) * 1.05); padding-top: max(90px, calc(124 * var(--u))); padding-bottom: 120px; }
+.list { position: sticky; top: 76px; align-self: start; } .list p { font-size: 15px; font-weight: 620; line-height: 20px; padding-bottom: 10px; }
+.list a { position: relative; display: block; padding: 6px 0 6px 16px; color: var(--soft); font-size: 14.5px; line-height: 20px; text-decoration: none; } .list a::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--line); } .list a::after { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--text); scale: 1 0; transition: scale 0.28s var(--ease); } .list a:hover, .list [aria-current] { color: var(--text); } .list [aria-current]::after { scale: 1 1; }
+.part + .part { margin-top: 68px; padding-top: 0; } h2 { font-size: max(24px, calc(28 * var(--u))); font-weight: 680; line-height: 1.15; letter-spacing: -0.03em; } h3 { font-size: 16px; font-weight: 640; line-height: 1.4; }
+.part > p, .words { color: var(--soft); text-wrap: pretty; } .part > p { max-width: 50em; margin-top: 10px; } .words p + p, .words p + ul, .words ul + p { margin-top: 12px; } .words h3 { color: var(--text); margin-bottom: 4px; } .words :is(b, code) { color: var(--text); }
+.pair-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--col); column-gap: var(--gap); margin-top: 20px; align-items: start; } .pair-row + .pair-row { margin-top: 28px; }
+.block { min-height: 44px; } .block pre { margin-right: 90px; padding: 10px 0 10px 14px; border-radius: 0; } .block .get-copy { top: 4px; bottom: auto; } .line code { width: auto; white-space: pre-wrap; } /* (one line for a header, broken only to be read) */
+.words li { position: relative; padding-left: 18px; } .words li + li { margin-top: 8px; } .words li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--sh) / 0.34); }
+
+table { width: 100%; margin-top: 18px; border-collapse: collapse; font-size: 15px; line-height: 1.45; } th, td { padding: 13px 24px 13px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; } thead th { padding: 0 24px 8px 0; border: 0; color: var(--soft); font-size: 13.5px; } td { color: var(--soft); text-wrap: pretty; } td code { color: var(--text); } th code, td.code code { white-space: nowrap; } tbody th code { font-weight: 600; } th:last-child, td:last-child { padding-right: 0; }
+.c1 { width: 136px; } .c3 { width: 148px; } .c4 { width: 250px; } .none { color: var(--soft); }
+.limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px var(--gap); margin-top: 20px; } .limits dt { font-weight: 640; } .limits dd { color: var(--soft); text-wrap: pretty; } .limits dd code { color: var(--text); }
+footer.wrap { border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; padding-top: 24px; padding-bottom: 96px; }
+
+/* ---------- narrower ---------- */
+@media (max-width: 1399px) { .block code { font-size: 12.5px; } }
+@media (max-width: 1179px) { .pair-row > .words + .words { margin-top: 14px; } .pair-row { grid-template-columns: minmax(0, 1fr); row-gap: 14px; } .look { grid-template-columns: 172px minmax(0, 1fr); column-gap: 40px; } }
+@media (max-width: 1239px) {
+  .two { grid-template-columns: minmax(0, 1fr); } .band { row-gap: 14px; } .side { max-width: 40em; } .get { order: 2; } .choices { order: 3; } .next { order: 4; } .win { height: 320px; } .make { padding-top: 26px; }
+}
+@media (max-width: 1099px) {
+  /* one option after the other: its name and default on one line, then what it does, then its name in code */
+  table, tbody { display: block; } thead { display: none; } tr { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); } th, td { padding: 0; border: 0; } td:nth-child(3) { grid-area: 1 / 2; text-align: right; } td:nth-child(2), td:nth-child(4) { grid-column: 1 / -1; padding-top: 6px; } td:nth-child(4)::before { content: "In code: "; }
+}
+@media (max-width: 899px) { .look { grid-template-columns: minmax(0, 1fr); padding-top: 64px; } .list { position: static; margin-bottom: 44px; } }
+@media (max-width: 760px) {
+  .file-long { display: none; } .files .file-short { display: inline; }
+  header nav { gap: 18px; } .look { padding-top: 34px; } .choices { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+  .spots { --long: 84px; --thin: 16px; --in: 10px; } .k1 { transform: translate(36px, -6px); } .win { height: 264px; } .k2 { display: none; }
+  /* the code is broken where it has to be, so that all of it is seen; Copy stands below it */
+  .field code { width: auto; white-space: pre-wrap; font-size: 12px !important; } .card .get-field { height: auto; } .get .pane { --row: 24px; height: 352px; } .block pre { margin-right: 12px; padding-bottom: 46px; } .block .get-copy { top: auto; bottom: 4px; } .pack { grid-template-rows: 68px minmax(0, 1fr); } .pack .field:first-child .get-copy { bottom: 16px; } .pack .field:last-child pre { margin-right: 8px; } .pack code { line-height: 21px; }
+  .make { row-gap: 24px; padding-top: 24px; } .limits { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 379px) { .files code { font-size: 11.5px; } }
+html:not(.js) :is(.get-copy, .get-ways, .spots, .choices, .cap.where, .live-hint, .pack, #next-code) { display: none; }
+/* Forced colours: the chosen one keeps its mark. */
+@media (forced-colors: active) { .ink { display: none; } .get-ways [aria-checked="true"], .seg :is(label:has(:checked), [aria-pressed="true"]), .seg [aria-pressed="true"] kbd { forced-color-adjust: none; background: Highlight; color: HighlightText !important; } .seg kbd { background: none !important; } .switch i::before { forced-color-adjust: none; background: Highlight; } .switch i { border: 1px solid ButtonText; } .switch i::after { forced-color-adjust: none; background: ButtonText; } .switch input:checked + i::after { background: HighlightText; } .mini { forced-color-adjust: none; } }
+.calm *, .calm *::before, .calm *::after { transition: none !important; animation: none !important; }
