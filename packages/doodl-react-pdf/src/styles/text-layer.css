@@ -38,6 +38,11 @@
  * TEXT LAYER SPANS - Apply CSS variables from PDF.js
  * ============================================================================= */
 
+/* The layer's cursor (doodl sets the text marker's on it), not the ones react-pdf's CSS gives its parts */
+[data-doodl-page] .textLayer :is(span, br, .endOfContent) {
+  cursor: inherit;
+}
+
 [data-doodl-page] .textLayer :is(span, br) {
   /* Invisible but selectable / hit-testable (find, text-highlight) */
   color: transparent !important;
