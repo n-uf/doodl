@@ -199,6 +199,28 @@ describe("Select from the start", () => {
     doodl.setReadOnly(false);
     expect(canvas.style.cursor).toBe(getToolCursor("select"));
   });
+
+  it("a drawing that is switched to read-only shows no tool's cursor either, but the host's", () => {
+    for (const own of ["", "help"]) {
+      const { canvas, doodl } = make({ initialTool: "rect" }, (el) => (el.style.cursor = own));
+      expect(canvas.style.cursor).toBe(getToolCursor("rect", doodl.getStyle().stroke));
+      doodl.setReadOnly(true);
+      expect(canvas.style.cursor).toBe(own);
+      doodl.setStyle({ stroke: "green" });
+      hover(canvas, 10, 10);
+      expect(canvas.style.cursor).toBe(own);
+      doodl.setReadOnly(false); // with Select, which read-only chose
+      expect(canvas.style.cursor).toBe(own || getToolCursor("select"));
+    }
+  });
+
+  it("a cursor the host sets while it is read-only stays", () => {
+    const { canvas, doodl } = make();
+    doodl.setReadOnly(true);
+    canvas.style.cursor = "wait";
+    doodl.setReadOnly(false);
+    expect(canvas.style.cursor).toBe("wait");
+  });
 });
 
 describe("the text layer", () => {
