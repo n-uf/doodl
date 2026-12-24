@@ -1,6 +1,8 @@
 import { defineConfig, type Options } from "tsup";
+import { signScripts } from "../../scripts/sign-scripts.mjs";
+import manifest from "./package.json";
 
-/** A file for a plain <script> tag: one minified IIFE with everything in it. */
+/** A file for a plain <script> tag: one minified IIFE with everything in it, that says whose it is in its first line. */
 const script = {
   format: ["iife"],
   platform: "browser",
@@ -10,6 +12,7 @@ const script = {
   sourcemap: false,
   minify: true,
   noExternal: ["@n-uf/doodl"],
+  esbuildPlugins: [signScripts(manifest)],
   outExtension: () => ({ js: ".js" }),
 } satisfies Options;
 

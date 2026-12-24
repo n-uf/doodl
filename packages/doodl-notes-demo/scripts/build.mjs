@@ -10,19 +10,22 @@
 //   build, it is split, so the code that connects to the relays is a chunk that loads only when a session starts.
 // Then the page itself, from `site/`, is copied next to them.
 import { existsSync, realpathSync } from "node:fs";
-import { cp, mkdir, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "tsup";
+import { signScripts } from "../../../scripts/sign-scripts.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const packages = join(root, "..");
 export const dist = join(root, "dist");
 const site = join(root, "site");
 
-/** One tsup build with the options the siblings use for a script-tag file. */
-async function bundle(entry, format, extra = {}) {
+/** One tsup build of a sibling's script-tag files, with the options it uses itself (its name in the first line too). */
+async function bundle(sibling, entry, format, extra = {}) {
+  const manifest = JSON.parse(await readFile(join(packages, sibling, "package.json"), "utf8"));
   await build({
+    esbuildPlugins: [signScripts(manifest)],
     entry,
     outDir: dist,
     format: [format],
@@ -49,8 +52,8 @@ export async function buildDemo() {
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist, { recursive: true });
   const notes = { "doodl-notes": join(packages, "doodl-notes/src/doodl-notes.ts"), "doodl-notes-anywhere": join(packages, "doodl-notes/src/doodl-notes-anywhere.ts") };
-  await bundle(notes, "iife", { treeshake: true });
-  await bundle({ "doodl-notes-live": join(packages, "doodl-notes-live/src/doodl-notes-live.ts") }, "esm", { splitting: true });
+  await bundle("doodl-notes", notes, "iife");
+  await bundle("doodl-notes-live", { "doodl-notes-live": join(packages, "doodl-notes-live/src/doodl-notes-live.ts") }, "esm", { splitting: true });
   await cp(site, dist, { recursive: true });
   // Fail loudly rather than leave a folder the site would copy half-empty.
   for (const file of ["index.html", "styles.css", "page.js", "doodl-notes.js", "doodl-notes-live.js", "doodl-notes-anywhere.js", "example-notes.json"]) {
