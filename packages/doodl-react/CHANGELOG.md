@@ -1,5 +1,9 @@
 # @n-uf/doodl-react
 
+## Unreleased
+
+- Fix: importing the package starts no timer. The shared canvas pool started its clean-up timer on import, so a Node script or test that imported `@n-uf/doodl-react` never ended by itself. The timer now runs only while the pool holds a canvas.
+
 ## 26.12.1 — 2026-12-23
 
 - No changes of its own; follows `@n-uf/doodl` 26.12.1 (freehand strokes are clicked along the curve you see, the text marker works on large type in a PDF).
