@@ -1,6 +1,7 @@
+import { CURSORS } from "@n-uf/doodl";
 import { describe, expect, it, vi } from "vitest";
-import { createAddons, readNote } from "../addons";
-import type { AddonHost, AddonsDeps, NotesChange } from "../addons";
+import { createAddons, readDraft, readNote, readPeerEphemeral } from "../addons";
+import type { AddonHost, AddonsDeps, DraftComment, LocalEphemeral, NotesChange, PeerEphemeral } from "../addons";
 import { createHistory, inOrder } from "../history";
 import type { Note } from "../notes";
 
@@ -63,6 +64,11 @@ function setup() {
     showOverPage: vi.fn(() => vi.fn()),
     notify: vi.fn(),
     copy: async () => true,
+    setPeerEphemeral: vi.fn(),
+    setPeerDraft: vi.fn(),
+    cursor: () => CURSORS.select,
+    viewport: () => ({ width: 800, height: 600, dpr: 1, scrollX: 0, scrollY: 0, disclosures: [], hidden: [] }),
+    disclose: vi.fn(() => true),
   };
   const addons = createAddons(deps);
   const use = (name: string) => {
@@ -485,6 +491,103 @@ describe("what an add-on shows", () => {
     expect(panels[0]).toHaveBeenCalledOnce();
     expect(panels[1]).toHaveBeenCalledOnce();
     expect(deps.setButtons).toHaveBeenLastCalledWith([]);
+  });
+});
+
+describe("live, through createAddons", () => {
+  const gesture = (fields: Partial<LocalEphemeral> = {}): LocalEphemeral => ({
+    phase: "move",
+    kind: "draw",
+    tool: "rect",
+    color: "#30a46c",
+    noteIds: [],
+    anchor: { selector: "p", width: 100, height: 50 },
+    shapes: [{ id: "s", type: "rect", x: 1, y: 2, width: 3, height: 4, style: { stroke: "#30a46c", strokeWidth: 3 } } as never],
+    cursor: { x: 4, y: 6 },
+    ...fields,
+  });
+
+  it("tells the person's gestures to those who watch, each a copy, and works nothing out for nobody", () => {
+    const { addons, use } = setup();
+    const [one, two] = [use("one"), use("two")];
+    expect(addons.watched).toBe(false);
+    const heard: LocalEphemeral[] = [];
+    one.host.onEphemeral((entry) => (entry.tool = "changed"));
+    two.host.onEphemeral((entry) => heard.push(entry));
+    expect(addons.watched).toBe(true);
+    addons.gesture(gesture());
+    expect(heard).toEqual([gesture()]);
+    two.off();
+    addons.gesture(gesture());
+    expect(heard).toHaveLength(1);
+  });
+
+  it("tells what is typed, and once that it ended; nothing for another note's end", () => {
+    const { addons, use } = setup();
+    const heard: (DraftComment | null)[] = [];
+    addons.typing("a", "nobody listens");
+    use("one").host.onDraftComment((draft) => heard.push(draft));
+    addons.typing("a", undefined);
+    addons.typing("a", "h");
+    addons.typing("b", undefined);
+    addons.typing("a", "hi");
+    addons.typing("a", undefined);
+    addons.typing("a", undefined);
+    expect(heard).toEqual([{ noteId: "a", text: "h" }, { noteId: "a", text: "hi" }, null]);
+  });
+
+  it("what is shown for a person goes when they are done, when it does not read, and with the add-on", () => {
+    const { deps, use } = setup();
+    const { host, off } = use("one");
+    const { phase: _phase, ...entry } = gesture();
+    const key = JSON.stringify(["one", "cy"]);
+    const shown = vi.mocked(deps.setPeerEphemeral);
+    host.setPeerEphemeral("cy", null);
+    expect(shown).not.toHaveBeenCalled();
+    host.setPeerEphemeral("cy", gesture());
+    expect(shown).toHaveBeenLastCalledWith(key, entry);
+    host.setPeerEphemeral("cy", { ...entry, anchor: null } as never);
+    expect(shown).toHaveBeenLastCalledWith(key, undefined);
+    host.setPeerEphemeral("cy", entry);
+    host.setPeerDraftComment("cy", { noteId: "a", text: "hi" });
+    off();
+    expect(shown).toHaveBeenLastCalledWith(key, undefined);
+    expect(deps.setPeerDraft).toHaveBeenLastCalledWith(key, undefined);
+    shown.mockClear();
+    host.setPeerEphemeral("cy", entry);
+    expect(shown).not.toHaveBeenCalled();
+    expect([host.applySafeDisclosure("#d", true), vi.mocked(deps.disclose).mock.calls]).toEqual([false, []]);
+  });
+
+  it("reads a gesture from another browser with care", () => {
+    const { phase: _phase, ...entry } = gesture();
+    expect(readPeerEphemeral(entry)).toEqual(entry);
+    // (An empty stroke is a pointer alone; with neither there is nothing to show.)
+    expect(readPeerEphemeral({ ...entry, shapes: [] })).toBeDefined();
+    const { cursor: _cursor, ...still } = entry;
+    const bad: unknown[] = [
+      null,
+      7,
+      { ...still, shapes: [] },
+      { ...entry, shapes: "none" },
+      { ...entry, shapes: [null] },
+      { ...entry, shapes: [{ id: "s", type: "rect", x: "1", y: 0, width: 1, height: 1, style: {} }] },
+      { ...entry, anchor: { selector: 5, width: 1, height: 1 } },
+      { ...entry, anchor: { selector: "p".repeat(2000), width: 1, height: 1 } },
+      { ...entry, anchor: { selector: "p", width: 0, height: 1 } },
+      { ...entry, label: "x".repeat(200_000) },
+    ];
+    for (const raw of bad) expect(readPeerEphemeral(raw), JSON.stringify(raw)?.slice(0, 80)).toBeUndefined();
+    const odd = readPeerEphemeral({ ...entry, kind: "?", color: "red;background:url(x)", noteIds: ["a", 5], label: "n".repeat(99), extra: 1 }) as PeerEphemeral;
+    expect(odd).toMatchObject({ kind: "draw", noteIds: ["a"], label: "n".repeat(40) });
+    expect(odd.color).toMatch(/^#[0-9a-f]{6}$/);
+    expect(odd).not.toHaveProperty("extra");
+  });
+
+  it("reads a draft from another browser with care", () => {
+    expect(readDraft({ noteId: "a", text: "hi", author: " Cy ", color: "#30a46c" })).toEqual({ noteId: "a", text: "hi", author: "Cy", color: "#30a46c" });
+    expect(readDraft({ noteId: "a", text: "x".repeat(9000) })).toMatchObject({ text: "x".repeat(2000), author: "Someone" });
+    for (const raw of [undefined, "a", { noteId: 1, text: "a" }, { noteId: "a" }]) expect(readDraft(raw)).toBeUndefined();
   });
 });
 

@@ -59,6 +59,33 @@ export function action(doc: Document, label: string, { kind, hint, keys, type = 
   return button;
 }
 
+/** What someone else is typing in a note now. */
+export interface PeerDraft {
+  text: string;
+  author: string;
+  /** `#rrggbb` */
+  color: string;
+}
+
+/** A line in a note's box for what someone else is typing in that note. With nothing to show it takes no room, and it opens and closes smoothly. */
+export function draftLine(doc: Document): { readonly element: HTMLElement; show(draft: PeerDraft | undefined): void } {
+  const name = el<HTMLElement>(doc, "b");
+  const words = el<HTMLElement>(doc, "span");
+  name.dir = words.dir = "auto";
+  const element = el<HTMLDivElement>(doc, "div", { className: "peer-draft" }, el(doc, "p", {}, name, words));
+  return {
+    element,
+    show(draft) {
+      element.classList.toggle("on", draft !== undefined);
+      // (The words stay while the line closes.)
+      if (!draft) return;
+      element.style.setProperty("--peer", draft.color);
+      name.textContent = draft.author;
+      words.textContent = draft.text || "…";
+    },
+  };
+}
+
 const GAP = 8;
 
 /**

@@ -407,8 +407,8 @@ removed with the last one. A highlight whose anchor is the panel itself, such as
 counts as in it.
 
 In draw mode the drawing canvas covers the page, so the wheel is handed on: over a panel that can still scroll that
-way, the panel scrolls, otherwise the page does. The wheel does nothing during a stroke. A mark records the panel it
-was drawn in and follows it between strokes, so a mark drawn, then a panel scrolled, still lands on the right element.
+way, the panel scrolls, otherwise the page does. The wheel does nothing during a stroke. While a mark is moved or
+resized the page may scroll: the mark stays under the pointer, and lands on what is there when it is let go.
 
 Nothing is ever sent anywhere. The brief and the file are copied or saved when you press the button, and then it is up
 to you what you paste them into.
@@ -442,6 +442,43 @@ Each note is found on the page again when it loads and after every reflow. What 
   it again by itself.
 - When the window is on the other side of 640 px from the one the note was drawn in (1440 px, viewed at 390 px), the
   note carries a "drawn at 1440 px" tag, because its marks are scaled by the anchor's width, clamped to 0.5 to 2.
+
+### Notes in something closed
+
+A note on something that cannot be seen in the state the page is in is not drawn: its marks would lie over what is shown
+in that place now. That is so (`src/visibility.ts`) when what it is on
+
+- is in a closed `<details>` (and not in its summary);
+- is not rendered, has `visibility: hidden` or no opacity, itself or by an element around it;
+- is cut away by an element around it (`overflow` that is `hidden` or `clip`, `clip-path`, a wrapper or a panel with no
+  height), so that less than a tenth is left. Of a drawing the part of the element it was drawn on counts.
+
+What can be reached by scrolling is not hidden: out of the window, scrolled away in a panel, or skipped by
+`content-visibility: auto` until it is near.
+
+The nearest thing around it that can be seen (the summary; the accordion's item; the carousel) has a small button at its
+top right corner: "1 note inside", "3 notes inside". Pressing it opens the section and the first of the notes, as a pick in
+the list does. While you draw, or write a note, it opens the section only. Something as large as the window has no such
+button (a page behind a dialog that is not there): those notes are in the list alone.
+
+To show a note, the overlay opens what HTML itself can open: each `<details>` around it, and `hidden="until-found"` (with
+the `beforematch` event, as a browser's own search does). It presses no button of the page. When the note is still hidden
+then, in a widget the page opens by a script of its own, the list opens, and the note's row says "Hidden in current page
+state" (its box, "Hidden now"). Open the widget, and the note is drawn.
+
+A change is seen at once when it changes a class, `open`, `hidden` or the page's size, and when a transition or an
+animation ends (within 250 ms).
+
+### Drawings over several blocks
+
+A drawing over several blocks (a box from one answer of an FAQ to the third), none of which holds 80 % of it, is tied to
+two: the block under its top left corner (`target`) and the one under its bottom right corner (`endTarget`). Each corner
+keeps to its own block, so the drawing grows and shrinks with what opens and closes between them; its line stays as wide
+as it is. Across, a corner keeps its place in proportion to the block's width; down, it keeps its distance from the nearer
+edge of the block. When the last block is itself in a section that is closed, the drawing ends at what is left of that
+section. When it is not found, or the blocks have changed their order, the drawing is placed by the first one alone, as it
+is in an older doodl-notes, which does not know `endTarget`. The field is optional; one that does not read is left out.
+In the brief it is the line "Reaches to".
 
 ### Files
 
@@ -567,8 +604,8 @@ The notes JSON is attached under it.
 - While idle it costs the page nothing: the host is a zero-size, click-through element, no page style is changed, no
   `history` is patched (a share link's fragment is removed with one `replaceState` at mount), the only key listener on the window is the toggle key's `keydown` (which also reads the undo and redo keys; with
   `toggleKey: false` it exists only while a session is on or there is a step to undo), and nothing runs per frame. The path check is one timer every 500 ms.
-- Marks can't leave the window: they are clamped to the viewport on save. The wheel doesn't scroll during a stroke, a
-  stroke the page scrolled under is cancelled, and marks follow the page between strokes. Marks shown for Select
+- Marks can't leave the window: they are clamped to the viewport on save. The wheel doesn't scroll during a stroke, and a
+  stroke the page scrolled under is cancelled. Marks shown for Select, or beside an open box,
   follow the page as it scrolls or reflows (they are read from where the notes are placed).
 - Input is a mouse or trackpad.
 
@@ -596,6 +633,29 @@ this runs. The types are `NotesAddon` and `AddonHost`. This part of the API is n
 When a comment someone wrote is changed elsewhere, the last one to write wins: the new comment is shown, the message line
 offers to put their own back, and so does Undo. What they are typing at that moment stays.
 
+For an add-on through which people work together at the same time, `host` also has:
+
+- `onEphemeral(listener)`: the person's gesture as it goes on, a mark that is drawn (`draw`) or marks that are moved or
+  resized (`transform`), from `start` over each `move` to `commit` or `cancel`. It has the tool, the colour, the marks as they
+  are at that moment and the pointer, in px from the top left corner of an element of the page (`anchor`), so that it is in
+  the same place in a window of another size. Without a listener none of it is worked out.
+- `setPeerEphemeral(peerId, entry)`: shows such a gesture of someone else, and their pointer with the tool in hand and
+  `label`. It is drawn over the page; no note is made or changed, and nothing of it can be undone. The mark they have in hand
+  is faint where it was. `null` takes it away. An entry from another browser can be given as it is: it is checked, and one
+  that does not read, or is on something that cannot be seen here, is not drawn.
+- `getCursorDescriptor(toolId)`: the pointer of a tool as a drawing, `{ viewBox, hotspot, svg(color) }`.
+- `onDraftComment(listener)`: what the person types in a comment, ten times a second at most, and `null` when they stop (two
+  seconds without a key, or the field closes, after the text is saved).
+- `setPeerDraftComment(peerId, draft)`: shows what someone else is typing in a note, at its pin, or in its box when that is
+  open.
+- `getViewportState()`: the window's size and scroll, the element in the middle of it, the sections, tabs and panels that can
+  be opened with how each is, and the notes that are inside something closed.
+- `applySafeDisclosure(selector, open)`: puts one of those as asked. It opens and closes a `<details>`, and presses a button
+  with `aria-expanded` or a tab, and nothing that could do more: no link, no field, no button that sends a form or opens a
+  menu or a dialog.
+
+What an add-on showed goes with it when it is taken off, and when the page goes to another path.
+
 ## Reading notes without the overlay
 
 `@n-uf/doodl-notes/format` holds the notes format and the agent brief only: `parseNotes`, `serializeNotes`,
@@ -617,15 +677,20 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 63.3 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
-| `doodl-notes.js`, with the drawing engine | 99.7 kB | 100 kB (same decision) |
-| `@n-uf/doodl-notes/format` | 4.7 kB | |
+| The package code, without the drawing engine | 71.5 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
+| `doodl-notes.js`, with the drawing engine | 89.6 kB | 90 kB (it was 100 kB with version 1 of the engine) |
+| `@n-uf/doodl-notes/format` | 4.9 kB | |
 | `@n-uf/doodl-notes/react` in a production build | 0.2 kB | 0.3 kB |
 
 The sizes are computed with pako (a JavaScript port of zlib, level 9) rather than `node:zlib`, so every machine gets
 the same number; Node builds that link different zlibs differ by about 130 bytes on these bundles.
 
-The engine (`@n-uf/doodl`) is imported by name only, so what the overlay does not use is left out of `doodl-notes.js`.
+The engine (`@n-uf/doodl`) is imported by name only, so what the overlay does not use is left out of `doodl-notes.js`. The
+check reads that from the bundler's own list of what is in the file, and fails when a byte of the engine's polygons, text,
+text markup, history, keyboard, effects, search, export or saved state is in it (`size --files` prints the list).
+
+`doodl-notes.js` is minified twice: by esbuild, and then by terser (`scripts/minify-again.mjs`), which gives the names inside
+the file out in a way that gzip packs better (95.0 kB without it). No property is renamed by either.
 
 ## Try the overlay
 
@@ -658,6 +723,7 @@ The functions named here are the package's own (`src/anchor.ts`), not exported: 
   instead, when that is one element (a loose oval around a button anchors to the button, not to its card): pass the
   marks as `shapes` (viewport px). An underline, a note of several marks, a circle around empty space and a circle
   around two buttons keep the 80 % rule;
+- `spanEnds` gives the two blocks of a drawing that is over several of them (see "Drawings over several blocks");
 - for a **highlight**, pass the selection's `range` instead: the anchor is the range's nearest element and the quote
   is the range's own text, read from the page's text (which holds nothing of a field or an editable region, so a
   selection that runs across one never takes its text). `resolveTargets` with `ranges: [true, …]` returns the quote's
@@ -674,8 +740,8 @@ editable region).
 
 ### Known limits of anchoring
 
-Finding a note's anchor again is a best effort, and some cases give a confident wrong answer. They are known and
-covered by tests:
+Finding a note's anchor again is a best effort, and some cases give a confident wrong answer. They are known, and the first
+four are covered by tests:
 
 - **Identical blocks with identical surroundings.** When a note's selector is positional (`:nth-of-type`) and the
   page has several blocks with the same text and the same text around them (four identical cards in a row), a block
@@ -689,6 +755,8 @@ covered by tests:
   second "Read more" link), the note resolves as `text` on that neighbour instead of `lost`. A note is `lost` only
   when its quote occurs nowhere.
 - **Quotes under three characters** are not made: the selector and fingerprint carry such a note alone.
+- **The first block of a drawing over several is gone.** The drawing is listed as not found, although its last block is
+  there: the first one is what its marks are measured from.
 
 ## Known limits
 
@@ -707,7 +775,7 @@ covered by tests:
 - **Panels and fixed bars.** A scroller is an element whose `overflow` is `auto` or `scroll`: one that is `hidden`
   (a carousel) is not, and `html` and `body` never are. A note is cut off at the innermost panel's edge only (a panel
   inside a panel clips to the inner one). A mark in draw mode follows the panel it was drawn in and the page, but not
-  a fixed element: a mark over a fixed header drifts if the page is scrolled between strokes. In draw mode the wheel
+  a fixed element. In draw mode the wheel
   goes to a panel along the axes that are `auto` or `scroll` only: a carousel with `overflow-y: hidden` does not take a
   vertical wheel, the page does. Ctrl and pinch wheels are left to the browser.
 - **Highlights.** A highlight is found again by its words, the way a text note is, with its element as the anchor (the

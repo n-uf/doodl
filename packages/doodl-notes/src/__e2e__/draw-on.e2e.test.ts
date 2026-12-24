@@ -426,8 +426,8 @@ describe("drawing the next mark while a comment box is open", () => {
 
   // ── Picking a tool while a box is open ──
   /** The tools' own cursors, told by their hot spot and the browser's cursor after the comma. */
-  const CROSS = /^url\(.*\) 10 10, crosshair$/;
-  const MARKER = /^url\(.*\) 6 21, text$/;
+  const CROSS = /^url\(.*\) 8 8, crosshair$/;
+  const MARKER = /^url\(.*\) 4 15, text$/;
   const ARROW = /^url\(.*\) 3 3, default$/;
   /** What the pointer shows over this point (the overlay's element, or the page's), after moving it there. */
   const cursorAt = async (page: Page, x: number, y: number) => {
