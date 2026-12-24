@@ -375,6 +375,46 @@ for (const side of ["left", "right"] as const) {
       expect(errors).toEqual([]);
     });
 
+    it("ends cleanly when the browser cancels its growth, and ends a growth that runs before it folds or goes back", async () => {
+      const { page, errors } = await open({ position: side });
+      const [at, bar] = [await places(page), await read(page)];
+      /** Presses + and, while the bar grows, does `then`; what the bar is left with, in the same task. */
+      const whileGrowing = (then: "cancel" | "fold" | "home") =>
+        page.evaluate((what) => {
+          const root = document.querySelector("doodl-notes")!.shadowRoot!;
+          const dock = root.querySelector<HTMLElement>(".dock")!;
+          (root.querySelector(".dock .launcher") as HTMLElement).click();
+          const [growth] = dock.getAnimations();
+          if (what === "cancel") growth!.cancel();
+          if (what === "home") root.querySelector(".dock .grip")!.dispatchEvent(new MouseEvent("dblclick"));
+          return { grew: growth !== undefined, running: dock.getAnimations().filter((each) => each === growth).length };
+        }, then);
+      // (A cancelled animation tells of it a moment later: the bar is then drawn as it is, with nothing held.)
+      expect((await whileGrowing("cancel")).grew).toBe(true);
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock")!.style.overflow === "");
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock")!.style.flexWrap)).toBe("");
+      await END_ADDING(page);
+      await settled(page);
+      unmoved(await places(page), at, "after a cancelled growth");
+      expect(await whileGrowing("home")).toEqual({ grew: true, running: 0 });
+      await END_ADDING(page);
+      await settled(page);
+      near((await read(page)).height, bar.height, 0.5);
+      // Folded while an add-on's button grows it: the strip at once, at its own size.
+      const strip = await page.evaluate(async () => {
+        const overlay = (window as W).overlay!;
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        (root.querySelector(".dock .handoff") as HTMLElement).click();
+        const fold = [...root.querySelectorAll<HTMLElement>(".menu button")].find((button) => button.textContent!.includes("Minimize"))!;
+        overlay.use({ name: "late", setup: (host: { setButton(button: object): void }) => host.setButton({ icon: "globe", label: "Late", run() {} }) });
+        fold.click();
+        const { width, height } = root.querySelector(".dock")!.getBoundingClientRect();
+        return [width, height];
+      });
+      expect(strip).toEqual([12, 44]);
+      expect(errors).toEqual([]);
+    });
+
     it("is centred by its styled length when its styles come a frame late, as in WebKit", async () => {
       // (Without page styles the unstyled bar is as wide as the window; with them it is narrower, as a styled bar is.)
       for (const [css, widest] of [
