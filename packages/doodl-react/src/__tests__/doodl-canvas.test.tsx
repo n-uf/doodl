@@ -3,11 +3,12 @@ import { DEFAULT_STYLE, type PageView } from "@n-uf/doodl";
 import { createLine, createRect } from "@n-uf/doodl/shapes";
 import React, { createRef } from "react";
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 import { createAnnotationDocument, type AnnotationShape } from "../annotation-document";
 import { DoodlDocumentProvider, useDoodlDocument, usePageShapes } from "../document-context";
 import { DoodlCanvas, type DoodlCanvasProps, type DoodlCanvasRef } from "../doodl-canvas";
-import { canvasIn, drag, press, setUpPage } from "./harness";
+import { canvasIn, click, drag, press, setUpPage } from "./harness";
 
 const { host, render } = setUpPage();
 const rect = (id: string): AnnotationShape => createRect({ id, x: 10, y: 10, width: 40, height: 40 });
@@ -174,6 +175,61 @@ describe("keys", () => {
     expect([countOf(a), countOf(b)]).toEqual([1, 0]);
     press("z", { ctrlKey: true });
     expect([countOf(a), countOf(b)]).toEqual([1, 1]);
+  });
+
+  describe("with the focus elsewhere", () => {
+    const Page = ({ a, b }: Record<"a" | "b", React.Ref<DoodlCanvasRef>>) => (
+      <main tabIndex={-1}>
+        <button>Tool</button>
+        <DoodlCanvas ref={a} width={300} height={200} initialTool="polygon" />
+        <DoodlCanvas ref={b} width={300} height={200} initialTool="polygon" />
+        <input />
+      </main>
+    );
+    const refs = { a: createRef<DoodlCanvasRef>(), b: createRef<DoodlCanvasRef>() };
+    const docOf = (name: "a" | "b") => refs[name].current!.doc;
+    const at = (selector: string): Element => host().querySelector(selector)!;
+
+    // (A browser gives it to the nearest element around the canvas that can have it: `<main tabindex="-1">`, for a skip link.)
+    it.each(["main", "button"])("Escape takes a half-drawn polygon away on <%s>, and further clicks begin a new one", (selector) => {
+      render(<Page {...refs} />);
+      const canvas = canvasIn(host());
+      for (const [x, y] of [[40, 40], [160, 40]] as const) click(canvas, x, y);
+      expect(docOf("a").hasGesture).toBe(true);
+      expect(press("Escape", {}, at("input")).defaultPrevented).toBe(false);
+      expect(docOf("a").hasGesture).toBe(true);
+      expect(press("Escape", {}, at(selector)).defaultPrevented).toBe(true);
+      expect([docOf("a").hasGesture, docOf("a").getEphemeralSnapshot("main")]).toEqual([false, []]);
+      // A third corner and a click on the first would finish it, if it were still there.
+      click(canvas, 100, 90);
+      click(canvas, 40, 40);
+      expect(docOf("a").getPageSnapshot("main")).toEqual([]);
+    });
+
+    it("an element around the drawings is as good as none: the one pressed last hears its keys, and a button's stay its own", () => {
+      render(<Page {...refs} />);
+      for (const name of ["a", "b"] as const) act(() => docOf(name).setTool("rect"));
+      drag(canvasIn(host(), 0), [10, 10], [60, 60]);
+      drag(canvasIn(host(), 1), [10, 10], [60, 60]);
+      const counts = (): number[] => [docOf("a"), docOf("b")].map((doc) => doc.getPageSnapshot("main").length);
+      expect(press("Delete", {}, at("button")).defaultPrevented).toBe(false);
+      expect(press("Escape", {}, at("button")).defaultPrevented).toBe(false);
+      expect(counts()).toEqual([1, 1]);
+      expect(press("Delete", {}, at("main")).defaultPrevented).toBe(true);
+      expect(counts()).toEqual([1, 0]);
+    });
+  });
+
+  it("of the page are heard by a drawing in a shadow root too", () => {
+    const ref = createRef<DoodlCanvasRef>();
+    const inside = document.createElement("div");
+    host().append(inside);
+    const shadow = inside.attachShadow({ mode: "open" });
+    render(createPortal(<DoodlCanvas ref={ref} width={300} height={200} initialTool="rect" />, shadow));
+    drag(canvasIn(shadow), [10, 10], [60, 60]);
+    expect(press("Delete").defaultPrevented).toBe(true);
+    expect(ref.current!.doc.getPageSnapshot("main")).toEqual([]);
+    inside.remove();
   });
 
   it("leave Ctrl+A to the page, and are off with keyboard={false}", () => {

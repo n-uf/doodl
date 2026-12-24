@@ -15,6 +15,7 @@ For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to
 - Change: `toImageDocument` writes version 2 of the saved state, with the space in its metadata. `readImageDocument` reads both.
 - Change: `toBoxes` reads `rotation` as radians, as the shapes have it, and gives a line a box.
 - Change: Ctrl+A is left to the page. The arrow keys move the selection.
+- Change: the keys also work when an element around the drawing has the focus, as a press on the canvas gives it to a `<main tabindex="-1">`.
 - Removed: `useDoodl`, `usePageAnnotation`, `PageAnnotationController`, `useDocumentAnnotations`, `DocumentAnnotationManager`, `GlobalHistoryManager`, `PerPageHistoryManager` and their types, `HistoryState` among them. Use `createAnnotationDocument` with `useDocument` and `usePageView`; `history: { mode: "per-page" }` is an undo for each page.
 - Removed: `transformShapeCoords` and its siblings (`schema.transform` of the core scales a shape), `enablePing` and `defaultActivationAnimation` (`effects` of `createAnnotationDocument`), `registerBuiltinShapes` and `performanceConfig`.
 - New: `<DoodlDocumentProvider>` and `useDoodlDocument()`. `<DoodlCanvas>` and `PageAnnotationLayer` show the provider's document where they are given none.

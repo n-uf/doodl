@@ -12,8 +12,9 @@ let lastPressed: Element | null = null;
 
 /**
  * Undo, redo, delete, escape and nudge by keys, for one document. A key counts when it is aimed at something
- * in the element `getRoot` gives, or at nothing on the page; of several drawings on a page the one that was
- * pressed last hears the latter. A key that is typed into a field never counts.
+ * in the element `getRoot` gives, or at nothing on the page (`<body>`, or an element around the drawing); of
+ * several drawings on a page the one that was pressed last hears the latter. Escape also counts from anywhere
+ * else while something is being drawn or dragged. A key that is typed into a field never counts.
  *
  * Call it once for a document, however many layers show it. `accept` of the options is asked after that rule.
  */
@@ -37,7 +38,12 @@ export function useDocumentKeyboard<TShape extends BaseShape>(
       if (!root || isEditableKeyboardTarget(event)) return false;
       const target = event.composedPath()[0];
       if (target instanceof Node && root.contains(target)) return true;
-      const isAimedAtNothing = target === document.body || target === document.documentElement || target === document || target === window;
+      // (what is drawn here is this document's, wherever the focus is: on the button of the tool, say)
+      if (event.key === "Escape" && doc.hasGesture) return true;
+      // An element around the drawing counts as nothing: a press on the canvas gives it the focus, where it can have one
+      // (`<main tabindex="-1">`, for a skip link).
+      const isAimedAtNothing =
+        target === document.body || target === document.documentElement || target === document || target === window || (target instanceof Node && target.contains(root));
       return isAimedAtNothing && (lastPressed === root || !lastPressed?.isConnected);
     };
     const onPress = (event: Event): void => {
