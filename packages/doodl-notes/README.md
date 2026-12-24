@@ -310,8 +310,9 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   about 380) lies flat, and stands again when there is room (the person's choice is kept, so each bar checks its own
   fit: at 500 px high the idle bar can stand while the adding one lies flat). The turn is remembered per site with the
   place, as `up: true` in the `dock` setting; a place stored without it (before the bar could stand) reads flat.
-  A bar that is moved while it lies for want of room is stored as it is dropped, flat; a drop that leaves it where it
-  was (a small drag that snaps back) changes nothing that is stored.
+  A bar the person stood up keeps `up` when it is moved while it lies for want of room; a side start's bar, which nobody
+  stood up, is then stored flat, as it is dropped. A drop that leaves it where and as it was (a small drag that snaps
+  back) changes nothing that is stored.
   Double-clicking the grip, or Home or Enter on it, puts the bar back at its start: flat in the default corner, or
   standing at the default side. The arrow keys on the
   grip follow the same rule (a step that takes the bar to a side edge stands it up; one that ends beyond 200 px from it
