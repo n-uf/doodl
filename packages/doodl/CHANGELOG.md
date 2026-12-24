@@ -1,5 +1,21 @@
 # @n-uf/doodl
 
+## 27.1.0 (unreleased)
+
+Version 2: a new engine and a new API. Code written for 26.x has to be changed; saved drawings open.
+
+- Change: the package has eight entries, and a bundle holds only what you import: `@n-uf/doodl` (schema, document, view), `/shapes`, `/text-layer`, `/history`, `/keyboard`, `/effects`, `/export` and `/state`. No import has side effects, and no list of shapes is shared by the page: `createSchema([rectShape, lineShape])` makes one, and TypeScript knows its shapes from it.
+- Change: one `createDocument` holds the shapes of one or many pages, and `mountView` shows a page on a canvas, as often as you like. They replace the `Doodl` class and its page views. `createDoodl(canvas, options)` stays for one page and gives `{ doc, view, destroy }`.
+- Change: undo is a part you add, `createHistory` from `/history`. Without it a host keeps its own undo, with the patches of the `change` event and `doc.applyPatches`. The order of shapes can be undone.
+- Change: `text-highlight` is `text-markup`, of the kind highlight, underline, strikeout or squiggly. It is drawn as a crisp box; the wavy marker is `organicMarker()`.
+- Change: a text with `maxWidth` wraps its words. It was squeezed into one line.
+- Change: `rotation` is in radians and counts everywhere: in hit tests, bounds, resizing and the handles. It was in degrees, and only drawn.
+- Change: the `region` shape is gone. Make a shape of your own with `defineShape`; `parseState` hands you the saved ones to convert.
+- Change: `/state` reads the files of 26.x and writes version 2. 26.x does not read those.
+- New: `lineShape` with `lineTool` and `arrowTool`, for lines, arrows and curves with one bend.
+- New: `eraserTool`, which deletes the shapes it sweeps over.
+- New: `toSVG` and `toCanvasBlob`, the drawing as an SVG or a picture file.
+
 ## Unreleased
 
 - Change: the default cursors are doodl's own, one for each tool, in place of the browser's arrow, crosshair and text cursor. Select is a blue arrow; Rectangle, Ellipse and Polygon are a cross with the shape beside it; Freehand keeps its ring, now with a pen beside it; Highlight and the text marker are a text beam with a marker, the marker's eraser a beam with an eraser, Text a beam with a T. Each shows the colour a new mark gets and changes with it. They are at most 32 px, with the browser's cursor as the fallback. `move`, `grabbing` and the resize cursors are as before.

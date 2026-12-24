@@ -8,13 +8,18 @@ import { after, describe, it } from "node:test";
 
 import {
   announcedNames,
+  bundleImports,
   checkChangelogText,
+  COLLISION_ALLOWLIST,
+  CORE_SIZE_BUDGETS,
   entriesOf,
   findCollisions,
+  loadEsbuild,
   packageDirOf,
   publicNames,
   publishedPackages,
   staleAllowlistEntries,
+  treeShakeProblems,
 } from "./api-report.mjs";
 
 const section = (...lines) => ["# @n-uf/x", "", "## 26.12.0 — 2026-12-01", "", ...lines, "", "## 26.11.0 — 2026-11-01", "", "- New: `OldThing`."].join("\n");
@@ -229,4 +234,50 @@ describe("stale allowlist entries (finding 8)", () => {
   });
   it("is silent for a package the entry does not list", () =>
     assert.deepEqual(staleAllowlistEntries("@n-uf/c", new Map([["@n-uf/a", new Set()], ["@n-uf/b", new Set()]]), allow), []));
+});
+
+describe("tree-shaking of the budget bundles", () => {
+  const sources = ["src/shapes/rect.ts", "src/shapes/text.ts", "src/shapes/text-markup.ts", "src/shapes/line/render.ts", "src/view", "src/view/a.ts"];
+  const problems = (inputs, excludes) => treeShakeProblems("x", inputs, excludes, sources);
+  it("passes when no excluded part is in the bundle", () => assert.deepEqual(problems(["src/shapes/rect.ts"], ["shapes/text", "shapes/line", "view/"]), []));
+  it("names a file of an excluded folder, and of an excluded module that became a folder", () => {
+    assert.match(problems(["src/view/a.ts"], ["view/"])[0], /holds src\/view\/a\.ts/);
+    assert.match(problems(["src/shapes/line/render.ts"], ["shapes/line"])[0], /holds src\/shapes\/line\/render\.ts/);
+  });
+  it("does not take text-markup for text", () => assert.deepEqual(problems(["src/shapes/text-markup.ts"], ["shapes/text"]), []));
+  it("fails on an exclusion that no source file matches", () => assert.match(problems([], ["shapes/oval"])[0], /src\/shapes\/oval, which does not exist/));
+  it("fails on a file that is not from src/", () => assert.match(problems(["dist/index.mjs"], [])[0], /holds dist\/index\.mjs/));
+
+  // A real bundle of one name of an entry that also exports `other`; `chained` imports it.
+  const leaks = async (name) => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "api-report-")));
+    roots.push(root);
+    fs.mkdirSync(path.join(root, "src"));
+    const write = (file, text) => fs.writeFileSync(path.join(root, file), text);
+    write("package.json", JSON.stringify({ name: "@n-uf/x", type: "module", sideEffects: false, exports: { "./shapes": { "@n-uf/source": "./src/shapes.ts" } } }));
+    write("src/other.ts", "export const other = { type: 'other' };\n");
+    write("src/plain.ts", "export const plain = { type: 'plain' };\n");
+    write("src/chained.ts", "import { other } from './other';\nexport const chained = [other];\n");
+    write("src/shapes.ts", "export { other } from './other';\nexport { plain } from './plain';\nexport { chained } from './chained';\n");
+    const { inputs, gzip } = await bundleImports(loadEsbuild(), { name: "@n-uf/x", root }, { "./shapes": [name] });
+    assert.ok(gzip > 0);
+    return treeShakeProblems(name, inputs, ["other"], ["src/other.ts"]);
+  };
+  it("a bundle leaves out what its entry exports and nobody imports", async () => assert.deepEqual(await leaks("plain"), []));
+  it("a bundle that pulls an excluded file in through another one fails", async () => assert.match((await leaks("chained"))[0], /holds src\/other\.ts/));
+});
+
+describe("the core's budgets", () => {
+  it("are the five v2 profiles", () =>
+    assert.deepEqual(
+      CORE_SIZE_BUDGETS.map((b) => [b.label, b.maxGzipBytes]),
+      [
+        ["single-shape", 2_500],
+        ["render-only", 6_000],
+        ["headless-doc", 6_800],
+        ["lean-interactive", 15_000],
+        ["full-interactive", 26_500],
+      ]
+    ));
+  it("the allowlist has no name of the core", () => assert.deepEqual(COLLISION_ALLOWLIST.filter((e) => e.packages.includes("@n-uf/doodl")), []));
 });

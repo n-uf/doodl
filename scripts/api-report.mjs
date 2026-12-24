@@ -19,7 +19,9 @@
  *   3. A name exported by two packages is the same declaration re-exported, or it is
  *      on COLLISION_ALLOWLIST below with a reason; an allowlist entry that lists this
  *      package but no longer collides is a failure (remove it).
- *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports).
+ *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports),
+ *      and which source files each of those bundles holds (esbuild's metafile): a part
+ *      that a budget excludes must not be in it.
  *
  * A published package is one under packages/ whose package.json is not private, or that
  * waits for its first release (`isWaiting` in release-packages.mjs). Other private
@@ -46,18 +48,6 @@ const SOURCE_CONDITION = "@n-uf/source";
  * that exports the name. Source: round-1 council design Q1b.
  */
 export const COLLISION_ALLOWLIST = [
-  {
-    name: "Doodl",
-    packages: ["@n-uf/doodl", "@n-uf/doodl-react"],
-    reason:
-      "The React component mirrors the engine class under the engine's name. doodl-react must never re-export the core class.",
-  },
-  {
-    name: "HistoryState",
-    packages: ["@n-uf/doodl", "@n-uf/doodl-react"],
-    reason:
-      "Two different types (core history driver, doodl-react document annotations). The design renames doodl-react's to DocumentAnnotationHistoryState; remove this entry then.",
-  },
   {
     name: "PageAnnotations",
     packages: ["@n-uf/doodl-go", "@n-uf/doodl-react", "@n-uf/doodl-react-pdf"],
@@ -96,37 +86,78 @@ export const COLLISION_ALLOWLIST = [
 ];
 
 /**
- * Size budgets of the core, in bytes of gzip. Each set is bundled the way a
- * consumer's bundler sees it: named imports from the entry, minified, tree-shaken.
- * Source: round-1 council design Q1c (render-only 11 kB, createDoodl set 30 kB).
- * The owner raised the createDoodl budget to 32 kB on 2026-12-04, for the erase
- * fix (a partly erased text highlight keeps whole words), the edit API and the
- * planned core stages. The owner raised it again, to 32.5 kB, for touch and pen
- * input (2026-12-05), again, to 33 kB, for touch on the text marker and
- * eraser (2026-12-06), and again, to 33.5 kB, for the engine port's stage 3
- * key driver: one undo/redo matcher, the key arbiter, history: false
- * (2026-12-07). For the engine swap (stage 6b: createDoodl runs on the document)
- * the owner set it to 44.5 kB (2026-12-07, "Clean up, then 44.5 kB"), and to
- * 45.5 kB on 2026-12-12, for the faster redraw, pickable parts, the touch marker
- * and the frame grab. On 2026-12-23 the owner set it to 46.5 kB, and the one of
- * createCoreDoodl to 38.2 kB, for the tools' own cursors: a ceiling, not a target.
+ * What the core may weigh in a consumer's bundle, in bytes of gzip: ceilings, not targets.
+ * `imports` are the names a consumer takes from each subpath; they are bundled the way its
+ * bundler sees them, minified and tree-shaken. Source: v2 architecture council, Q6.
+ *
+ * `excludes` are the parts, below src/, that must not reach that bundle: a folder ends with
+ * a slash, and a module goes without its extension, so "shapes/line" is shapes/line.ts and
+ * also everything in shapes/line/. A size alone would not show a small leak.
  */
-const CORE_SIZE_BUDGETS = [
+export const CORE_SIZE_BUDGETS = [
+  {
+    label: "single-shape",
+    imports: { ".": ["createSchema"], "./shapes": ["rectShape"] },
+    maxGzipBytes: 2_500,
+    excludes: [
+      "shapes/ellipse",
+      "shapes/line",
+      "shapes/freehand",
+      "shapes/polygon",
+      "shapes/text",
+      "shapes/text-markup",
+      "shapes/organic-marker",
+      "shapes/tools/",
+      "view/",
+      "text-layer/",
+      "history/",
+      "keyboard/",
+      "effects/",
+      "export/",
+      "state/",
+    ],
+  },
   {
     label: "render-only",
-    names: ["renderShapes", "clearCanvas", "extractShapeText", "getShapeBounds"],
-    maxGzipBytes: 11_000,
+    imports: { ".": ["createSchema", "paintShapes"], "./shapes": ["standardShapes"] },
+    maxGzipBytes: 6_000,
   },
   {
-    label: "createDoodl",
-    names: ["createDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 46_500,
+    label: "headless-doc",
+    imports: { ".": ["createSchema", "createDocument"], "./shapes": ["drawingShapes"] },
+    maxGzipBytes: 6_800,
   },
-  // Without parts: what the parts and the reader of saved drawings weigh is left out (2 % of room)
   {
-    label: "createCoreDoodl",
-    names: ["createCoreDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 38_200,
+    label: "lean-interactive",
+    imports: { ".": ["createSchema", "createDocument", "mountView", "selectTool"], "./shapes": ["drawingShapes", "drawingTools"] },
+    maxGzipBytes: 15_000,
+    excludes: [
+      "shapes/polygon",
+      "shapes/text",
+      "shapes/text-markup",
+      "shapes/organic-marker",
+      "shapes/tools/polygon-tool",
+      "shapes/tools/text-tool",
+      "history/",
+      "keyboard/",
+      "effects/",
+      "text-layer/",
+      "export/",
+      "state/",
+    ],
+  },
+  {
+    label: "full-interactive",
+    imports: {
+      ".": ["createDoodl"],
+      "./shapes": ["standardShapes", "standardTools", "organicMarker"],
+      "./history": ["createHistory"],
+      "./keyboard": ["bindKeyboard"],
+      "./text-layer": ["bindTextLayer", "findTextInLayer", "textMarkupTool", "textEraseTool"],
+      "./effects": ["effectsPlugin"],
+      "./state": ["serializeState", "parseState", "migrateV1State"],
+    },
+    maxGzipBytes: 26_500,
   },
 ];
 
@@ -476,42 +507,93 @@ export function gzipBytes(bytes) {
   return pakoGzip(bytes, { level: 9 }).length;
 }
 
-async function checkBudgets(pkg, exported) {
+const BUDGET_ENTRY = "budget-entry.ts";
+
+/** The esbuild tsup brings, or null. */
+export function loadEsbuild(pkgRoot = path.join(PACKAGES_DIR, "doodl")) {
+  try {
+    return createRequire(createRequire(path.join(pkgRoot, "package.json")).resolve("tsup/package.json"))("esbuild");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bundles named imports of a package as a consumer would: through its `exports` (with the
+ * source condition, so no build is needed) and its `sideEffects`.
+ * Returns { gzip, inputs }; `inputs` are the files whose code is in the bundle, relative to the package.
+ *
+ * They are the inputs of the output, not the metafile's own `inputs`: that list has every file
+ * esbuild read, and to see that `ellipseShape` is not used it has to read the shapes entry.
+ */
+export async function bundleImports(esbuild, pkg, imports) {
+  const contents = Object.entries(imports)
+    .map(([subpath, names]) => `export { ${names.join(", ")} } from ${JSON.stringify(pkg.name + subpath.slice(1))};`)
+    .join("\n");
+  const result = await esbuild.build({
+    stdin: { contents, resolveDir: pkg.root, sourcefile: BUDGET_ENTRY, loader: "ts" },
+    absWorkingDir: pkg.root,
+    conditions: [SOURCE_CONDITION],
+    bundle: true,
+    minify: true,
+    metafile: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    write: false,
+    logLevel: "silent",
+  });
+  const [output] = Object.values(result.metafile.outputs);
+  return {
+    gzip: gzipBytes(result.outputFiles[0].contents),
+    inputs: Object.keys(output.inputs).filter((file) => file !== BUDGET_ENTRY),
+  };
+}
+
+/** Does `file` (relative to the package) belong to an `excludes` entry of a budget? */
+const isPartOf = (file, part) => file.startsWith(`src/${part}`) && (part.endsWith("/") || /^[./]/.test(file.slice(`src/${part}`.length)));
+
+/**
+ * Files of a bundle that should not be there. A file outside src/ is one too: the core has no
+ * dependencies, and a bundle of dist/ would pass every exclusion without being checked. So
+ * would an exclusion that no file (`sources`: all files of the package) matches any more.
+ */
+export function treeShakeProblems(label, inputs, excludes, sources) {
+  const problems = [];
+  const foreign = inputs.filter((file) => !file.startsWith("src/"));
+  if (foreign.length) problems.push(`bundle "${label}" holds ${foreign.join(", ")}, not from the package's src/.`);
+  for (const part of excludes) {
+    if (!sources.some((file) => isPartOf(file, part))) {
+      problems.push(`bundle "${label}" excludes src/${part}, which does not exist. Correct CORE_SIZE_BUDGETS in scripts/api-report.mjs.`);
+    }
+    const leaked = inputs.filter((file) => isPartOf(file, part));
+    if (leaked.length) problems.push(`bundle "${label}" holds ${leaked.join(", ")}: it must have nothing of src/${part}.`);
+  }
+  return problems;
+}
+
+async function checkBudgets(pkg, sections) {
   if (pkg.name !== CORE) return { problems: [], info: [] };
   const problems = [];
   const info = [];
-  let esbuild;
-  try {
-    const tsupRequire = createRequire(createRequire(path.join(pkg.root, "package.json")).resolve("tsup/package.json"));
-    esbuild = tsupRequire("esbuild");
-  } catch {
-    return { problems: ["esbuild (a dependency of tsup) is not installed; cannot check the size budgets."], info };
-  }
-  for (const budget of CORE_SIZE_BUDGETS) {
-    const missing = budget.names.filter((n) => !exported.has(n));
+  const esbuild = loadEsbuild(pkg.root);
+  if (!esbuild) return { problems: ["esbuild (a dependency of tsup) is not installed; cannot check the size budgets."], info };
+  const values = new Set(sections.flatMap(({ subpath, names }) => names.filter((n) => n.kind === "value").map((n) => `${subpath} ${n.name}`)));
+  const sources = fs.readdirSync(path.join(pkg.root, "src"), { recursive: true }).map((file) => `src/${file.split(path.sep).join("/")}`);
+  for (const { label, imports, maxGzipBytes, excludes = [] } of CORE_SIZE_BUDGETS) {
+    const wanted = Object.entries(imports).flatMap(([subpath, names]) => names.map((name) => `${subpath} ${name}`));
+    const missing = wanted.filter((name) => !values.has(name));
     if (missing.length) {
-      problems.push(`size budget "${budget.label}" names ${missing.join(", ")}, which the entry does not export.`);
+      problems.push(`size budget "${label}" names ${missing.join(", ")}, which the package does not export.`);
       continue;
     }
-    const result = await esbuild.build({
-      stdin: {
-        contents: `export { ${budget.names.join(", ")} } from "./index.ts";`,
-        resolveDir: pkg.root,
-        sourcefile: "budget-entry.ts",
-        loader: "ts",
-      },
-      bundle: true,
-      minify: true,
-      format: "esm",
-      platform: "browser",
-      target: "es2022",
-      write: false,
-      logLevel: "silent",
-    });
-    const gzip = gzipBytes(result.outputFiles[0].contents);
-    const line = `size "${budget.label}" (${budget.names.join(", ")}): ${(gzip / 1000).toFixed(1)} kB gzip, budget ${(budget.maxGzipBytes / 1000).toFixed(1)} kB`;
-    if (gzip > budget.maxGzipBytes) problems.push(`${line}: over budget.`);
+    const { gzip, inputs } = await bundleImports(esbuild, pkg, imports);
+    const line = `size "${label}" (${Object.values(imports).flat().join(", ")}): ${gzip} B gzip, budget ${maxGzipBytes} B`;
+    if (gzip > maxGzipBytes) problems.push(`${line}: over budget.`);
     else info.push(line);
+    const leaks = treeShakeProblems(label, inputs, excludes, sources);
+    problems.push(...leaks);
+    if (excludes.length && !leaks.length) info.push(`tree-shaking "${label}": ${inputs.length} source files, none of the ${excludes.length} excluded parts`);
   }
   return { problems, info };
 }
@@ -578,7 +660,7 @@ async function main() {
     problems.push(...collisions.problems);
     info.push(...collisions.info.map((l) => `allowed collision: ${l}`));
     problems.push(...staleAllowlistEntries(pkg.name, namesByPackage));
-    const budgets = await checkBudgets(pkg, ownOrigins);
+    const budgets = await checkBudgets(pkg, sections);
     problems.push(...budgets.problems);
     info.push(...budgets.info);
 
