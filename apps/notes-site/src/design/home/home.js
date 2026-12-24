@@ -274,18 +274,19 @@
       try { if (last?.key !== key) return theirs(raw); const d = JSON.parse(raw), m = JSON.parse(last.text), deleted = { ...but(d.deleted, false), ...but(m.deleted, true) }; return JSON.stringify({ ...d, notes: [...(d.notes ?? []).filter((n) => !MINE.test(n.id)), ...m.notes.filter((n) => MINE.test(n.id))], deleted: none(deleted) ? undefined : deleted }); } catch { return raw; }
     };
   }
-  let shown = 3; // (without the tool: how many notes stand)
+  let shown = 3, hang; // (without the tool: how many notes stand, and when the next one is hung in)
   let plain = !wants; // the page stands without the tool: on a phone, or when its file does not come
   const without = () => { plain = true; root.classList.add("no-tool"); state(3, true); still(3); if (wall.steps) mark("", SHOWS); };
   if (wants) apart(), load("./doodl-notes.js").then(() => { tool = window.doodlNotes; if (tool) begin(); else without(); }).catch((e) => { if (e instanceof Error) console.error(e); without(); });
-  else { root.classList.add("no-tool"); state(3, true); still(3); let after; addEventListener("DOMContentLoaded", () => mark(""));
+  else { root.classList.add("no-tool"); const plays = !calm && !location.hash && scrollY < 4, start = plays ? 0 : 3; /* (where the story will play, the picture is at its start from the first moment) */ state(start, true); still(start); let after; if (!plays) addEventListener("DOMContentLoaded", () => mark(""));
     wall.halt = () => { clearTimeout(after); if (scene === "draw") { state(3, true); still(3); mark("", SHOWS); } };
     // (No tool on a phone: the marks come one after the other, as they would be drawn.)
-    const roll = (i) => { clearTimeout(after); if (i >= SHOWS.length || calm) { state(3, calm); still(3); return mark("", calm ? [] : SHOWS); } const n = Math.min(3, i + 1), ms = i < 3 ? 1900 : 1100; wall.steps.draw.run(i, ms); if (i < 3) { state(n); still(n); } after = setTimeout(() => (scene === "draw" ? roll(i + 1) : (state(3, true), still(3), mark(""))), ms + 100); };
-    wall.replay = () => { if (!calm) { state(0, true); still(0); } roll(0); }; strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) roll(SHOWS.indexOf(b.dataset.step)); }); addEventListener("load", () => setTimeout(() => wall.story?.auto && wall.replay(), 700)); addEventListener("resize", () => still(shown)); }
+    const roll = (i) => { clearTimeout(after); if (i >= SHOWS.length || calm) { state(3, calm); still(3); return mark("", calm ? [] : SHOWS); } const n = Math.min(3, i + 1), ms = i < 3 ? 1900 : 1100; wall.steps.draw.run(i, ms); if (i < 3) { state(n); still(n, true); } after = setTimeout(() => (scene === "draw" ? roll(i + 1) : (state(3, true), still(3), mark(""))), ms + 100); };
+    wall.replay = () => { if (!calm) { state(0, true); still(0); } roll(0); }; strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) roll(SHOWS.indexOf(b.dataset.step)); }); addEventListener("load", () => setTimeout(() => (plays || wall.story?.auto) && scene === "draw" && !wall.halted && wall.replay(), 700)); addEventListener("resize", () => still(shown)); }
   /** Without the tool (a phone): the marks and their words, drawn once, as the tool would show them. */
   wall.remark = () => plain && wall.stage?.marks(shown);
-  function still(n) { shown = n; setTimeout(() => wall.stage?.marks(n), calm || n === 3 ? 60 : 1950); }
+  /** `moving`: the page is on its way there, so the mark waits for it. */
+  function still(n, moving) { shown = n; clearTimeout(hang); if (n === 0) return void wall.stage?.marks(0); hang = setTimeout(() => wall.stage?.marks(n), calm || (n === 3 && !moving) ? 60 : 1850); }
 
   /* ---------- for the scroll (stage.js) and the simulation (sim.js) ---------- */
   /** Not over what a visitor opened by a link, nor into a live session: the others would get these notes. */

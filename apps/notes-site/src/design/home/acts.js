@@ -22,9 +22,9 @@
 
   /* ---------- 2 the buttons ---------- */
   const copied = (b, ok, what) => { b.toggleAttribute("data-done", ok); told.textContent = ok ? what : "Copying was blocked"; clearTimeout(b.t); b.t = setTimeout(() => { b.removeAttribute("data-done"); told.textContent = ""; }, 2600); };
-  const put = async (text) => { try { await navigator.clipboard.writeText(text); return true; } catch { const a = make("textarea"); a.value = text; a.style.cssText = "position:fixed;opacity:0"; document.body.append(a); a.select(); const ok = document.execCommand("copy"); a.remove(); return ok; } };
+  const put = async (text) => { if (text.then && window.ClipboardItem) try { await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]); return true; } catch {} /* (Safari copies only at once: it is given the promise of the text) */ text = await text; try { await navigator.clipboard.writeText(text); return true; } catch { const a = make("textarea"); a.value = text; a.style.cssText = "position:fixed;opacity:0"; document.body.append(a); a.select(); const ok = document.execCommand("copy"); a.remove(); return ok; } };
   $("take").addEventListener("click", async (e) => { const b = e.currentTarget; copied(b, !!wall.tool && (await put(wall.tool.getBrief())), "Copied the brief"); });
-  $("share").addEventListener("click", async (e) => { const b = e.currentTarget; let link; try { link = await wall.tool.getLink(); } catch {} copied(b, !!link && (await put(link)), "Copied the share link"); });
+  $("share").addEventListener("click", async (e) => { const b = e.currentTarget; let ok = false; try { ok = await put(Promise.resolve(wall.tool.getLink())); } catch {} copied(b, ok, "Copied the share link"); });
   $("arrange").addEventListener("click", (e) => { const on = wall.stage.arrange(); e.currentTarget.setAttribute("aria-pressed", String(!on)); });
 
   /* ---------- 3 who can see what: a sheet that comes up over the windows ---------- */
@@ -211,6 +211,7 @@
   const heart = document.createElementNS(NS, "g"); heart.setAttribute("class", "love"); heart.innerHTML = `<defs><linearGradient id="hf" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="100"><stop stop-color="#ff5a3c"/><stop offset=".5" stop-color="#ee3f4f"/><stop offset="1" stop-color="#f2608f"/></linearGradient><linearGradient id="hl" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="100"><stop offset=".1" stop-color="#fff" stop-opacity=".4"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#2a0a3a" stop-opacity=".16"/></linearGradient></defs><g><path d="${SHAPE}" transform="translate(3 9)" fill="#070430" fill-opacity=".14"/><path d="${SHAPE}" transform="translate(2 4)" fill="#070430" fill-opacity=".2"/><path d="${SHAPE}" fill="url(#hf)"/><path d="${SHAPE}" fill="url(#hl)"/></g><path d="${SHAPE}" fill="none" stroke="#ffc53d" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>`; yours.insertBefore(heart, hand);
   const [, body, trace] = heart.children, girth = trace.getTotalLength(), onHeart = (f) => { const p = trace.getPointAtLength(f * girth); return [love.x + p.x * love.k, love.y + p.y * love.k]; }; trace.setAttribute("stroke-dasharray", `${girth} ${girth + 9}`);
   const thump = (q) => Math.sin(Math.PI * q ** 0.62) * (1 - 0.3 * q), size = () => 1 + 0.13 * thump(part(h, BEAT, BEAT + 420)) + 0.1 * thump(part(h, BEAT + 460, BEAT + 880)) - 0.13 * ease(part(h, BREATH, BLOW));
+  const next = make("div", "st-next"); next.setAttribute("aria-hidden", "true"); yours.after(next); // (what a visitor draws on the half balloon is a note on this, and goes along with it)
   let cover, blown = false, gone; // the sheet over the window, whether it did blow up, and when it was left instead
   /** Nothing of this while somebody does something here. */
   const free = () => !(wall.asking > 0) && !document.hidden && !wall.busy && !wall.tool?.adding && !wall.menu && !(getSelection()?.toString()) && !sheetWho.hasAttribute("data-open");
@@ -268,7 +269,7 @@
   }
   /** Beside the balloon in the free sky; where that is too narrow, the star stands above its words, on a phone at the left. */
   function place(geo) { const narrow = box.clientWidth < 420;
-    const top = Math.max(16, 14 * geo.sk), s = Math.min(1.36 * geo.sk, (geo.hill - top - 12) / 206, narrow ? (box.clientWidth * 0.19) / 80 : 9); at = { x: geo.x - 80 * s, y: geo.y + top - 6 * s, k: s }; all.setAttribute("transform", `translate(${at.x} ${at.y}) scale(${s})`);
+    const top = Math.max(16, 14 * geo.sk), s = Math.min(1.36 * geo.sk, (geo.hill - top - 12) / 206, narrow ? (box.clientWidth * 0.19) / 80 : 9); at = { x: geo.x - 80 * s, y: geo.y + top - 6 * s, k: s }; all.setAttribute("transform", `translate(${at.x} ${at.y}) scale(${s})`); next.style.cssText = `left:${at.x.toFixed(1)}px;top:${at.y.toFixed(1)}px;width:${(160 * s).toFixed(1)}px;height:${(222 * s).toFixed(1)}px;scale:${next.style.scale}`;
     // The signature: in the free sky at the left, below the two small balloons; where the text below has another place (phones), large on the dark hill.
     { const W = box.clientWidth - 2 * geo.y, H = box.clientHeight - 2 * geo.y, low = $("limits").classList.contains("flat"), roof = low ? 0.725 * H : 0.31 * H, foot = low ? H - 0.03 * H : geo.hill - 18, m = Math.min((low ? 0.62 : 0.345) * W / 482, Math.max(20, foot - roof) / 150); mark = { x: geo.y + (low ? (W - 482 * m) / 2 : 0.052 * W), y: geo.y + roof + (foot - roof - 150 * m) * (low ? 0.5 : 0.62), k: m }; signed.setAttribute("transform", `translate(${mark.x.toFixed(1)} ${mark.y.toFixed(1)}) scale(${m.toFixed(4)})`); }
     const pad = geo.y; const right = [geo.x + 80 * s + 12, Math.min(box.clientWidth - pad - 14, geo.x + 430 * geo.sk)], left = [pad + 12, geo.x - 84 * s - 8], [l, r] = geo.hill < 150 ? [pad + 8, box.clientWidth - pad - 8] : right[1] - right[0] > 132 ? right : left, room = r - l, size = geo.hill < 150 ? clamp(geo.hill - 14, 24, 44) : clamp(98 * geo.sk, 44, 118); small = geo.hill < 150; wish.toggleAttribute("data-tall", !small); wish.toggleAttribute("data-left", l === left[0]); box.style.setProperty("--pale", small || l === left[0] ? 0 : 1);
@@ -279,7 +280,7 @@
   }
   wall.end = (seen, geo, start) => {
     if (geo && (seen > 0 || !at.x)) { place(geo); if (!raf && !broke) been || calm ? whole() : none(); } if (start) return play(); if (seen < 1 && raf) { stop(); fold(true); broke = !been; } if (seen === 0 && broke) { broke = false; none(); }
-    for (const e of [yours, wish]) { e.style.opacity = seen; e.style.visibility = seen ? "visible" : "hidden"; } wish.inert = seen < 1;
+    for (const e of [yours, wish]) { e.style.opacity = seen; e.style.visibility = seen ? "visible" : "hidden"; } wish.inert = seen < 1; next.style.scale = seen < 1 || touch ? "0" : "none";
   };
 
   /* ---------- 6 the picture goes along to the questions: with the scroll the window gets smaller and glides into the left column, under the word

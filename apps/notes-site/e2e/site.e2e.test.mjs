@@ -236,6 +236,35 @@ describe("the home", { skip: only("home") }, () => {
     });
   }
 
+  // Where the story plays, a phone's picture is at its start from the first moment: night, no marks, no step done. The
+  // marks come one by one, and the third, the highlight, when the word it lies on reads "Sunrise".
+  for (const [name, how] of [["768", TABLET], ["390", PHONE]]) {
+    test(`${name}, touch: the first scene begins bare and its highlight comes with the sunrise`, { timeout: 60_000, skip: NO_TOUCH }, async () => {
+      const { page, context, check } = await open("/", how, {
+        before: (context) =>
+          context.addInitScript(() => {
+            window.__frames = [];
+            (function look() {
+              const site = document.getElementById("site");
+              // (From when the page's own script has run.)
+              if (site && document.documentElement.classList.contains("no-tool")) {
+                window.__frames.push({ at: performance.now(), dawn: site.hasAttribute("data-dawn"), marks: site.querySelectorAll(".pinned").length, done: document.querySelectorAll("#steps button[data-done]").length });
+              }
+              requestAnimationFrame(look);
+            })();
+          }),
+      });
+      await page.waitForFunction(() => window.__frames.at(-1)?.marks === 3, undefined, { timeout: 30_000 });
+      const frames = await page.evaluate(() => window.__frames);
+      const early = frames.filter((frame) => frame.at - frames[0].at < 1500);
+      assert.deepEqual(early.filter((frame) => frame.dawn || frame.marks || frame.done), [], "the picture does not begin bare");
+      assert.ok(frames.every((frame) => frame.marks < 3 || frame.dawn), "the highlight lies on the night");
+      assert.deepEqual([...new Set(frames.map((frame) => frame.marks))], [0, 1, 2, 3], "the marks do not come one by one");
+      await check();
+      await context.close();
+    });
+  }
+
   // The demonstration's notes stay out of the browser's storage (apart() in the home's home.js), so a second tab with
   // its own demonstration can't mix in; a visitor's own notes are stored and pass between tabs as the tool does it.
   test("two tabs: both shows end right, and the visitor's own notes still pass between them", { timeout: SHOW_TAKES + 60_000 }, async () => {
