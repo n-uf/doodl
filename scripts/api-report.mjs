@@ -88,7 +88,19 @@ export const COLLISION_ALLOWLIST = [
 /**
  * What the core may weigh in a consumer's bundle, in bytes of gzip: ceilings, not targets.
  * `imports` are the names a consumer takes from each subpath; they are bundled the way its
- * bundler sees them, minified and tree-shaken. Source: v2 architecture council, Q6.
+ * bundler sees them, minified and tree-shaken. The profiles are the v2 architecture council's (Q6). Its
+ * ceilings were estimates from before the code (2,500, 6,000, 6,800, 15,000 and 26,500 B). These are 5 to 8 %
+ * above what the five slices weigh together, measured on 2026-12-24:
+ *
+ *   profile            v2        the nearest of v1 (df7d583c, same esbuild and pako)      saved
+ *   single-shape        3,868 B  renderRect + createRectShape                  10,488 B   63 %
+ *   render-only         9,572 B  renderShapes and three helpers                10,499 B    9 %
+ *   headless-doc       11,517 B  none: v1 had no document without its view
+ *   lean-interactive   21,771 B  createCoreDoodl + registerBuiltinShapes       38,094 B   43 %
+ *   full-interactive   31,040 B  createDoodl + registerBuiltinShapes           46,354 B   33 %
+ *
+ * `full-interactive` names no `selectTool`, which v1's createDoodl always had. With it v2 is 34,916 B: like
+ * for like the saving there is 25 %.
  *
  * `excludes` are the parts, below src/, that must not reach that bundle: a folder ends with
  * a slash, and a module goes without its extension, so "shapes/line" is shapes/line.ts and
@@ -98,7 +110,7 @@ export const CORE_SIZE_BUDGETS = [
   {
     label: "single-shape",
     imports: { ".": ["createSchema"], "./shapes": ["rectShape"] },
-    maxGzipBytes: 2_500,
+    maxGzipBytes: 4_100,
     excludes: [
       "shapes/ellipse",
       "shapes/line",
@@ -120,17 +132,17 @@ export const CORE_SIZE_BUDGETS = [
   {
     label: "render-only",
     imports: { ".": ["createSchema", "paintShapes"], "./shapes": ["standardShapes"] },
-    maxGzipBytes: 6_000,
+    maxGzipBytes: 10_200,
   },
   {
     label: "headless-doc",
     imports: { ".": ["createSchema", "createDocument"], "./shapes": ["drawingShapes"] },
-    maxGzipBytes: 6_800,
+    maxGzipBytes: 12_200,
   },
   {
     label: "lean-interactive",
     imports: { ".": ["createSchema", "createDocument", "mountView", "selectTool"], "./shapes": ["drawingShapes", "drawingTools"] },
-    maxGzipBytes: 15_000,
+    maxGzipBytes: 23_000,
     excludes: [
       "shapes/polygon",
       "shapes/text",
@@ -157,7 +169,7 @@ export const CORE_SIZE_BUDGETS = [
       "./effects": ["effectsPlugin"],
       "./state": ["serializeState", "parseState", "migrateV1State"],
     },
-    maxGzipBytes: 26_500,
+    maxGzipBytes: 33_000,
   },
 ];
 

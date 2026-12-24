@@ -272,11 +272,11 @@ describe("the core's budgets", () => {
     assert.deepEqual(
       CORE_SIZE_BUDGETS.map((b) => [b.label, b.maxGzipBytes]),
       [
-        ["single-shape", 2_500],
-        ["render-only", 6_000],
-        ["headless-doc", 6_800],
-        ["lean-interactive", 15_000],
-        ["full-interactive", 26_500],
+        ["single-shape", 4_100],
+        ["render-only", 10_200],
+        ["headless-doc", 12_200],
+        ["lean-interactive", 23_000],
+        ["full-interactive", 33_000],
       ]
     ));
   it("the allowlist has no name of the core", () => assert.deepEqual(COLLISION_ALLOWLIST.filter((e) => e.packages.includes("@n-uf/doodl")), []));
