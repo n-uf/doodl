@@ -114,9 +114,6 @@ export class CanvasPool {
     this._pruneInterval = options.pruneInterval ?? 10000;
     this._enableHighDPI = options.enableHighDPI ?? true;
     this._useGPUOptimizedContext = options.useGPUOptimizedContext ?? true;
-
-    // Start periodic pruning
-    this._startPruning();
   }
 
   // ===========================================================================
@@ -194,6 +191,7 @@ export class CanvasPool {
         physicalHeight,
         dpr,
       });
+      this._startPruning();
 
       return canvas;
     }
@@ -288,6 +286,8 @@ export class CanvasPool {
 
       return true;
     });
+
+    if (this._pool.length === 0) this._stopPruning();
   }
 
   /**
@@ -354,6 +354,7 @@ export class CanvasPool {
       pooled.canvas.height = 0;
     }
     this._pool = [];
+    this._stopPruning();
   }
 
   /**
@@ -368,6 +369,8 @@ export class CanvasPool {
   // PRIVATE
   // ===========================================================================
 
+  // The timer runs only while the pool holds a canvas: the shared pool below is
+  // made on import, and a timer there would keep a Node process from ending.
   private _startPruning(): void {
     if (this._pruneTimer) return;
 
