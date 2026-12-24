@@ -201,8 +201,15 @@ export function getToolCursor(tool: DrawTool, color = getToolColor(tool), cursor
   const cursor = TOOL_CONFIGS[tool]?.cursor ?? "default";
   // (`false`: what is after the last space, the browser's own)
   if (cursors === false) return cursor.replace(/.* /, "");
-  // (A colour that is none makes an image the browser cannot read: its own cursor shows.)
-  return cursors?.[tool] ?? cursor.replace(INK, () => (color ? encodeURIComponent(color) : INK));
+  // The colour goes into the image's markup, and it may come from a saved file: only what a CSS
+  // colour is written with is taken, so that no quote ends the attribute; anything else leaves the
+  // ink. (`none`, or a word that names no colour, is taken: the shape is then empty, in its outline.)
+  return (
+    cursors?.[tool] ??
+    cursor.replace(INK, (ink) =>
+      color && /^[\w#%.,()/\s+-]+$/.test(color) ? encodeURIComponent(color) : ink
+    )
+  );
 }
 
 // =============================================================================
