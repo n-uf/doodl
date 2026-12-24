@@ -598,6 +598,8 @@ for (const side of ["left", "right"] as const) {
 
     it("is left alone by a growth that ends after the unmount", async () => {
       const { page, errors } = await open({ mount: { position: side } });
+      // (`open` reads the bar at each of the first 20 frames: it has to be there for them.)
+      await page.waitForFunction(() => (window as W).frames_!.length >= 20);
       const overflow = await page.evaluate(async () => {
         const dock = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock")!;
         dock.querySelector<HTMLElement>(".launcher")!.click();
