@@ -35,8 +35,8 @@ describe("size budgets (gzip, minified)", () => {
     expect(script.BUDGETS.embedWithCore).toBe(100_000);
     const sizes = await script.measure();
     expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(100_000);
-    // (Measured as it ships: a site copies the file, so its first line says whose it is.)
-    expect(sizes.embed.code.split("\n")[0]).toBe(`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/ */`);
+    // (Measured as it ships: a site copies the file, so its first lines say whose it is.)
+    expect(sizes.embed.code.split("\n").slice(0, 2)).toEqual([`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`, "Required Notice: Copyright (c) 2026 n-uf */"]);
   }, 120_000);
 
   it("signs both script files, and nothing else", () => {

@@ -7,6 +7,7 @@ interface Manifest {
   homepage: string;
 }
 
+export const REQUIRED_NOTICE: string;
 export function bannerOf(manifest: Manifest): string;
 export function packageFolderOf(file: string): string | undefined;
 export function licenceComment(folders: Iterable<string>): string;
