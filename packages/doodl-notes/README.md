@@ -145,7 +145,8 @@ Redo, share and the add-ons' buttons (one that is on, such as a live session, st
    `grabbing` while a mark is moved (a resize keeps its handle's) and the pointer over a pin. Pen: a ring with a pen (the
    ink starts in the ring). Box and Oval: a cross with the shape. Highlight: a thin text beam with a marker, over the page
    itself, as nothing of the overlay covers it; the page's links, buttons and fields keep their own cursor, because a click
-   there does what the page says. It is there only while Highlight is on (not with ⌘ held, nor after Done), from one
+   there does what the page says. (Inside a web component of the page, its shadow root, only what the browser or the component
+   gives a cursor keeps it: a link, a button, a field, but not a `summary` or an element with `role="button"`.) It is there only while Highlight is on (not with ⌘ held, nor after Done), from one
    constructed style sheet that is taken off again, so the page's markup is not touched and a Content-Security-Policy has
    nothing against it. The cursors are `data:` images: where the page's policy allows none (`img-src`), the browser shows its own
    crosshair or text cursor and names the blocked image in the console.
