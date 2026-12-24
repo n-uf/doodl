@@ -196,6 +196,46 @@ describe("CanvasPool", () => {
     });
   });
 
+  describe("prune timer", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test("a new pool starts no timer", () => {
+      const idle = new CanvasPool();
+      expect(vi.getTimerCount()).toBe(0);
+      idle.destroy();
+    });
+
+    test("the timer runs from the first canvas until the pool is empty", () => {
+      const canvas = pool.acquire(100, 100);
+      pool.acquire(200, 200);
+      expect(vi.getTimerCount()).toBe(1);
+
+      pool.release(canvas);
+      vi.advanceTimersByTime(2000);
+      expect(pool.getStats().total).toBe(1);
+      expect(vi.getTimerCount()).toBe(1);
+
+      pool.clear();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("the timer stops itself after the last stale canvas and starts again", () => {
+      pool.release(pool.acquire(100, 100));
+      vi.advanceTimersByTime(2000);
+      expect(pool.getStats().total).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      pool.acquire(100, 100);
+      expect(vi.getTimerCount()).toBe(1);
+    });
+  });
+
   describe("prune", () => {
     test("should remove stale unused canvases", async () => {
       const pool = new CanvasPool({
