@@ -52,6 +52,11 @@ export default defineConfig([
     clean: false,
     sourcemap: false,
     minify: true,
+    esbuildOptions(options) {
+      // The private members of the core's classes (`_view`, `_onStart`, …) get short names: everything that uses them is in
+      // this one file. It takes 1.2 kB off its gzip size. (A name with two underscores, a framework's, is left alone.)
+      options.mangleProps = /^_[a-z]/;
+    },
     noExternal: ["@n-uf/doodl"],
     outExtension: () => ({ js: ".js" }),
   },
