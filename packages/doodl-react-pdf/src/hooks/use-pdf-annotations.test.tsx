@@ -1,5 +1,6 @@
 import { createRect } from "@n-uf/doodl/shapes";
-import type { AnnotationShape } from "@n-uf/doodl-react";
+import { serializeState } from "@n-uf/doodl/state";
+import { createAnnotationDocument, type AnnotationShape } from "@n-uf/doodl-react";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parsePdfAnnotations, pdfPageId, pdfPageNumber } from "../pdf-document";
@@ -85,6 +86,26 @@ describe("usePdfAnnotations", () => {
     }
     expect(warn).toHaveBeenCalledTimes(5);
     expect(hook.current.annotations.size).toBe(1);
+  });
+
+  it("refuses a drawing that is no PDF's, also beside pages of one, and changes nothing", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const hook = setup(new Map([[1, [rect("a")]]]));
+    const { doc } = hook.current;
+    const before = doc.getSnapshot();
+    const drawing = (...pages: string[]) => JSON.stringify(serializeState(createAnnotationDocument({ pages: pages.map((id) => ({ id, shapes: [rect(`on ${id}`)] })) })));
+    for (const json of [drawing("main"), drawing("2", "main"), JSON.stringify({ version: 1, shapes: [rect("old")] })]) {
+      act(() => expect(hook.current.importAnnotations(json)).toBe(false));
+    }
+    expect(doc.getSnapshot()).toBe(before);
+  });
+
+  it("leaves out a page that is no PDF's and is empty", () => {
+    const hook = setup();
+    const json = JSON.stringify(serializeState(createAnnotationDocument({ pages: [{ id: "main" }, { id: "2", shapes: [rect("b")] }] })));
+    act(() => expect(hook.current.importAnnotations(json)).toBe(true));
+    expect(hook.current.doc.pageIds).toEqual(["1", "2"]);
+    expect([...hook.current.annotations.keys()]).toEqual([2]);
   });
 });
 

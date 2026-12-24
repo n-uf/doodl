@@ -75,7 +75,8 @@ function Count({ page }: { page: string }) {
   paints those itself.
 - `createAnnotationDocument` has the seven shapes, all tools, undo and the animations of
   `doc.locate(id, { ping: true })`. `createDocument` of `@n-uf/doodl` makes one with only what you name.
-- A `PageAnnotationLayer` without a document makes its own. With `shapes` and `onShapesChange` you keep the
+- A `PageAnnotationLayer` or a `DoodlCanvas` shows its `doc`, else the provider's, and without either makes its own.
+  `useProvidedDocument()` is the provider's document or `null`, for a component of yours that does the same. With `shapes` and `onShapesChange` you keep the
   shapes: what you pass in is not reported back, and undo does not take it away.
 - `tool`, `style`, `textStyle` and the `on…Change` of a layer are the document's. With several layers use
   `useDocumentSettings` and `useDocumentEvents` once instead, and `useDocumentKeyboard` for the keys.

@@ -45,7 +45,8 @@ export function shapeTextReader(scale: number): (shape: AnnotationShape, layer: 
       }
       // an area over a blank part has no text, which is an answer too
       if (!AREA.has(shape.type)) return stored;
-      return { content: extractTextInShape(indexOf(layer), shape, annotationSchema, { snap: "word" }), source: "dom-intersection" };
+      const content = extractTextInShape(indexOf(layer), shape, annotationSchema, { snap: "word" });
+      return { content, source: content ? "dom-intersection" : "none" };
     } catch {
       return stored; // a layer that cannot be measured
     }
@@ -76,7 +77,8 @@ export function useCaptureText(doc: DoodlDocument<AnnotationShape>, layerOf: Lay
           const place = latest.current(pageId);
           if (!place || !place.layer.textContent?.trim()) return [];
           const { content, source } = shapeTextReader(place.scale)(after, place.layer);
-          return source === "dom-intersection" && content !== (after.text ?? "") ? [{ id, content }] : [];
+          // (`shape-property`: what it has already, as the layer could not be read)
+          return source !== "shape-property" && content !== (after.text ?? "") ? [{ id, content }] : [];
         });
         if (words.length) doc.amendTransaction(transaction, (tx) => words.forEach(({ id, content }) => tx.update(id, (shape) => ({ ...shape, text: content }))));
       }),

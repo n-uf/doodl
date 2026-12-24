@@ -46,6 +46,9 @@ interface Geometry {
   rx: number;
   ry: number;
   points: { x: number; y: number }[];
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  control?: { x: number; y: number };
   closed: boolean;
   rects: { x: number; y: number; width: number; height: number }[];
   text: string;
@@ -69,6 +72,11 @@ function mark(shape: AnnotationShape, line: number): ReactElement | null {
       return <path {...paint} key={shape.id} d={`${path()}Z`} />;
     case "freehand":
       return <path {...paint} key={shape.id} fill="none" strokeWidth={line * 1.2} d={path() + (g.closed ? "Z" : "")} />;
+    // (an arrow's head is too small for the picture)
+    case "line": {
+      const bend = g.control ? `Q${g.control.x} ${g.control.y} ` : "L";
+      return <path {...paint} key={shape.id} fill="none" d={`M${g.start.x} ${g.start.y}${bend}${g.end.x} ${g.end.y}`} />;
+    }
     case "text":
       return (
         <text key={shape.id} x={g.x} y={g.y} dominantBaseline="hanging" fontSize={g.fontSize} fontWeight={600} fill={inside ?? "currentColor"} stroke="none">

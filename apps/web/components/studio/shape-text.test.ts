@@ -4,7 +4,7 @@ import { createAnnotationDocument, type AnnotationShape } from "@n-uf/doodl-reac
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useCaptureText } from "./shape-text";
+import { shapeTextReader, useCaptureText } from "./shape-text";
 
 /** What lies under a mark: by where it is. */
 let under = (x: number) => `words at ${x}`;
@@ -70,5 +70,23 @@ describe("the words under an area mark", () => {
     layer = null;
     add(rect("none"));
     expect(words()).toEqual([undefined, "kept", undefined]);
+  });
+
+  it("say where they come from: the layer, the mark where there is no layer, and nowhere over a blank part", () => {
+    const read = shapeTextReader(1);
+    expect(read(rect("a"), layer)).toEqual({ content: "words at 10", source: "dom-intersection" });
+    expect(read(rect("a", { text: "own" }), null)).toEqual({ content: "own", source: "shape-property" });
+    under = () => "";
+    expect(read(rect("a"), layer)).toEqual({ content: "", source: "none" });
+    expect(read(rect("a", { text: "old" }), layer)).toEqual({ content: "", source: "none" });
+  });
+
+  it("stay with the mark where the layer cannot be measured", () => {
+    add(rect("a"));
+    under = () => {
+      throw new Error("no layout");
+    };
+    doc.transact("Move", (tx) => tx.update("a", (s) => ({ ...s, x: 50 })), { origin: "user" });
+    expect(words()).toEqual(["words at 10"]);
   });
 });

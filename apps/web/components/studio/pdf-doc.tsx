@@ -68,6 +68,7 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
             pageNumber={n}
             scale={pdfScale}
             mergeHighlights={internal.mergeHighlights}
+            textTouch
             onDimensionsChange={n === 1 || !pdfDims ? internal.onPdfDims : undefined}
             onTextLayerChange={internal.onTextLayer}
           />

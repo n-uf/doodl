@@ -17,7 +17,9 @@ For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to
 - Change: Ctrl+A is left to the page. The arrow keys move the selection.
 - Removed: `useDoodl`, `usePageAnnotation`, `PageAnnotationController`, `useDocumentAnnotations`, `DocumentAnnotationManager`, `GlobalHistoryManager`, `PerPageHistoryManager` and their types, `HistoryState` among them. Use `createAnnotationDocument` with `useDocument` and `usePageView`; `history: { mode: "per-page" }` is an undo for each page.
 - Removed: `transformShapeCoords` and its siblings (`schema.transform` of the core scales a shape), `enablePing` and `defaultActivationAnimation` (`effects` of `createAnnotationDocument`), `registerBuiltinShapes` and `performanceConfig`.
-- New: `<DoodlDocumentProvider>` and `useDoodlDocument()`.
+- New: `<DoodlDocumentProvider>` and `useDoodlDocument()`. `<DoodlCanvas>` and `PageAnnotationLayer` show the provider's document where they are given none.
+- New: `useProvidedDocument()`, the provider's document or `null`, for a component of yours that can also make its own.
+- Change: `acquire` of a `CanvasPool` takes a cap on the pixel ratio, and `PageAnnotationLayer` passes its `maxDevicePixelRatio`: a pooled canvas never has the full ratio first, which was too large for a tall page on a phone.
 - New: `useDocument(doc)` and `usePageShapes(doc, pageId)`, for components that show what a document says. Neither renders for what moves with the pointer.
 - New: `usePageView`, a view on a canvas of your own; `useDocumentSettings`, `useDocumentEvents` and `useDocumentKeyboard`, for a document with several layers; `setPageShapes` and `createAnnotationTools`.
 - Change: with a text tool a finger scrolls the page. With `textTouch` it marks and erases text, and two fingers scroll and zoom. A mouse and a pen always mark.

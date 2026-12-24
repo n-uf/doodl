@@ -86,6 +86,7 @@ export default function DemoPdf(): ReactElement {
                   scale={scale}
                   keyboard={DEMO_KEYS}
                   mergeHighlights
+                  textTouch
                   onDimensionsChange={(d) => setDims((p) => (p.width === d.width && p.height === d.height ? p : d))}
                 />
               </div>

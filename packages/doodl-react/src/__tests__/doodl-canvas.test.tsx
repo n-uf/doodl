@@ -1,11 +1,12 @@
 /** `<DoodlCanvas>`: its ref, its size and its keys. */
-import type { PageView } from "@n-uf/doodl";
+import { DEFAULT_STYLE, type PageView } from "@n-uf/doodl";
 import { createLine, createRect } from "@n-uf/doodl/shapes";
 import React, { createRef } from "react";
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { createAnnotationDocument, type AnnotationShape } from "../annotation-document";
-import { DoodlCanvas, type DoodlCanvasRef } from "../doodl-canvas";
+import { DoodlDocumentProvider, useDoodlDocument, usePageShapes } from "../document-context";
+import { DoodlCanvas, type DoodlCanvasProps, type DoodlCanvasRef } from "../doodl-canvas";
 import { canvasIn, drag, press, setUpPage } from "./harness";
 
 const { host, render } = setUpPage();
@@ -47,6 +48,51 @@ describe("<DoodlCanvas>", () => {
     render(<DoodlCanvas doc={doc} width={300} height={200} />);
     drag(canvasIn(host()), [10, 10], [60, 60]);
     expect(doc.getPageSnapshot("main")).toHaveLength(1);
+  });
+
+  it("shows the document of the provider above it, unless it is given one", () => {
+    const provided = createAnnotationDocument({ tool: "rect" });
+    const given = createAnnotationDocument();
+    const [a, b] = [createRef<DoodlCanvasRef>(), createRef<DoodlCanvasRef>()];
+    const Count = () => <p>{usePageShapes(useDoodlDocument(), "main").length}</p>;
+    render(
+      <DoodlDocumentProvider doc={provided}>
+        <DoodlCanvas ref={a} width={300} height={200} initialTool="arrow" initialShapes={[rect("not taken")]} />
+        <DoodlCanvas ref={b} doc={given} width={300} height={200} />
+        <Count />
+      </DoodlDocumentProvider>
+    );
+    expect(a.current!.doc).toBe(provided);
+    expect(a.current!.view!.doc).toBe(provided);
+    expect(b.current!.doc).toBe(given);
+    expect(provided.getSnapshot().tool).toBe("rect");
+    drag(canvasIn(host()), [10, 10], [60, 60]);
+    expect(provided.getPageSnapshot("main")).toMatchObject([{ type: "rect", x: 10, y: 10 }]);
+    expect(host().querySelector("p")!.textContent).toBe("1");
+  });
+
+  it("draws with the highlighter in the colours toolColors says, else by whether it begins with a style", () => {
+    const style = { stroke: "#123456" };
+    const drawn = (props: DoodlCanvasProps): string | undefined => {
+      const ref = createRef<DoodlCanvasRef>();
+      render(<DoodlCanvas key={JSON.stringify(props)} ref={ref} width={300} height={200} initialTool="highlighter" {...props} />);
+      drag(canvasIn(host()), [10, 10], [90, 60]);
+      return ref.current!.doc.getPageSnapshot("main")[0]!.style.stroke;
+    };
+    expect(drawn({ initialStyle: style })).toBe("#123456");
+    const own = drawn({ initialStyle: style, toolColors: "tool" });
+    expect(own).not.toBe("#123456");
+    expect(drawn({})).toBe(own);
+    expect(drawn({ toolColors: "document" })).toBe(DEFAULT_STYLE.stroke);
+  });
+
+  it("gives a finger its text layer only with textTouch", () => {
+    const touchAction = (): string => host().querySelector<HTMLElement>(".words")!.style.getPropertyValue("touch-action");
+    const Words = (props: DoodlCanvasProps) => <DoodlCanvas width={300} height={200} initialTool="text-highlight" withTextLayer textLayerClassName="words" textLayerContent="Some words" {...props} />;
+    render(<Words />);
+    expect(touchAction()).toBe("");
+    render(<Words textTouch />);
+    expect(touchAction()).toBe("pinch-zoom");
   });
 
   it("fills its parent, and follows it", () => {

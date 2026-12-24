@@ -1,7 +1,7 @@
 /** The viewer and its pages over one document. `react-pdf` is a stand-in here: a page is a box with a text layer. */
 import type { DoodlDocument } from "@n-uf/doodl";
 import { createRect } from "@n-uf/doodl/shapes";
-import type { AnnotationShape } from "@n-uf/doodl-react";
+import { createAnnotationDocument, DoodlDocumentProvider, type AnnotationShape } from "@n-uf/doodl-react";
 import React, { act, createRef, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePdfAnnotations } from "../hooks/use-pdf-annotations";
@@ -121,6 +121,25 @@ describe("PdfAnnotationViewer", () => {
     ui = renderUi(<App />);
     draw(canvases()[2]!);
     expect(annotations!.getPageAnnotations(3)).toMatchObject([{ type: "line", endHead: "arrow" }]);
+  });
+
+  it("works on the document of a provider above it, unless it is given one, and leaves that one's keys to the host", () => {
+    const create = () => createAnnotationDocument({ pages: [{ id: "1" }] });
+    const [provided, given] = [create(), create()];
+    const docRef = createRef<Doc>();
+    const viewer = (doc?: Doc) => (
+      <DoodlDocumentProvider doc={provided}>
+        <PdfAnnotationViewer source="/a.pdf" scale={1} viewMode="scroll" tool="rect" docRef={docRef} doc={doc} />
+      </DoodlDocumentProvider>
+    );
+    ui = renderUi(viewer());
+    expect(docRef.current).toBe(provided);
+    draw(canvases()[1]!);
+    expect(provided.getPageSnapshot("2")).toMatchObject([{ type: "rect" }]);
+    press("z", { ctrlKey: true });
+    expect(provided.getPageSnapshot("2")).toHaveLength(1);
+    ui.rerender(viewer(given));
+    expect(docRef.current).toBe(given);
   });
 
   it("turns pages by the arrow keys, but not while they move a shape", () => {

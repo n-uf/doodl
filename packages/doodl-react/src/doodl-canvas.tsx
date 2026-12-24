@@ -5,6 +5,8 @@
  *
  * A box with a `PageAnnotationLayer` over it, and under that a text layer if you want one. The box has the
  * size you give, or fills its parent and follows it.
+ *
+ * The document is the `doc` prop, else that of a `<DoodlDocumentProvider>`, else one of the canvas's own.
  */
 
 import { DEFAULT_STYLE, type DoodlDocument, type PageSnapshot, type PageView, type ShapeStyle, type TextStyle } from "@n-uf/doodl";
@@ -12,7 +14,7 @@ import type { HistoryOptions } from "@n-uf/doodl/history";
 import { parseState, serializeState } from "@n-uf/doodl/state";
 import React, { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { annotationSchema, createAnnotationDocument, setPageShapes, type AnnotationShape } from "./annotation-document";
-import { useOwnDocument } from "./document-context";
+import { useOwnDocument, useProvidedDocument } from "./document-context";
 import { PageAnnotationLayer, type PageAnnotationLayerProps } from "./page-annotation-layer";
 
 type LayerProps = PageAnnotationLayerProps<AnnotationShape>;
@@ -34,6 +36,10 @@ export interface DoodlCanvasRef {
   importJSON(json: string): { readonly version: number; readonly dropped: number };
 }
 
+/**
+ * What a drawing begins with (`initialShapes`, `initialTool`, `initialStyle`, `toolColors` and `history`) is for a
+ * canvas that makes its own document. One that is given, by `doc` or by a `<DoodlDocumentProvider>`, stays as it is.
+ */
 export interface DoodlCanvasProps
   extends Omit<
     LayerProps,
@@ -55,7 +61,7 @@ export interface DoodlCanvasProps
   initialTool?: string;
   /**
    * Style to begin with, laid over the default one (without `doc`). With it the highlighter and the text markup
-   * tools draw in the document's style too; without it they have their own colours.
+   * tools draw in the document's style too; without it they have their own colours. (`toolColors` says otherwise.)
    */
   initialStyle?: ShapeStyle;
   /** Style of new text to begin with, and after that what changes in it */
@@ -123,6 +129,7 @@ export function DoodlCanvas({
   initialShapes,
   initialTool,
   initialStyle,
+  toolColors,
   textStyle,
   history,
   renderConfig,
@@ -141,12 +148,13 @@ export function DoodlCanvas({
   viewRef,
   ...layer
 }: DoodlCanvasProps): React.ReactElement {
-  const doc = useOwnDocument(givenDoc, () =>
+  const provided = useProvidedDocument();
+  const doc = useOwnDocument(givenDoc ?? provided, () =>
     createAnnotationDocument({
       pages: [{ id: pageId, shapes: initialShapes }],
       tool: initialTool,
       ...(initialStyle && { style: { ...DEFAULT_STYLE, ...initialStyle } }),
-      toolColors: initialStyle ? "document" : "tool",
+      toolColors: toolColors ?? (initialStyle ? "document" : "tool"),
       textStyle,
       history,
       renderConfig,

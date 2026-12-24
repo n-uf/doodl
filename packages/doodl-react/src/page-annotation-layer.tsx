@@ -103,8 +103,8 @@ export interface PageAnnotationLayerProps<TShape extends BaseShape = AnnotationS
    */
   keyboard?: boolean | KeyboardOptions;
   /**
-   * Take the canvas from the shared pool (default true). Without it every mount makes a canvas; for a very
-   * large one that a full pixel ratio would put over a browser's limits.
+   * Take the canvas from the shared pool (default true), which is for the many pages of a scrolling document.
+   * Without it every mount makes a canvas, and its memory goes with the layer; for a single very large one.
    */
   usePool?: boolean;
   /** Cap on the pixel ratio of the canvas, for one that would be too large: marks are softer, never wrong */
@@ -226,7 +226,7 @@ export function PageAnnotationLayer<TShape extends BaseShape = AnnotationShape>(
 
   // --- The document ---------------------------------------------------------
 
-  const provided = useProvidedDocument() as unknown as DoodlDocument<TShape> | null;
+  const provided = useProvidedDocument<TShape>();
   const shared = givenDoc ?? provided;
   const doc = useOwnDocument(
     shared,
@@ -265,7 +265,7 @@ export function PageAnnotationLayer<TShape extends BaseShape = AnnotationShape>(
   const attach = (): AttachedCanvas | null => {
     const container = containerRef.current;
     if (!container) return null;
-    const canvas = usePool ? annotationCanvasPool.acquire(width, height) : document.createElement("canvas");
+    const canvas = usePool ? annotationCanvasPool.acquire(width, height, maxDevicePixelRatio) : document.createElement("canvas");
     // Block, so no line box adds a gap under it. The container leaves the pointer to its children.
     canvas.style.display = "block";
     canvas.style.pointerEvents = "auto";

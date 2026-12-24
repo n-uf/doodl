@@ -21,7 +21,7 @@ export type { TextEditorProps } from "./components";
 // THE DOCUMENT
 // =============================================================================
 
-export { DoodlDocumentProvider, useDocument, useDoodlDocument, usePageShapes } from "./document-context";
+export { DoodlDocumentProvider, useDocument, useDoodlDocument, usePageShapes, useProvidedDocument } from "./document-context";
 export type { DoodlDocumentProviderProps } from "./document-context";
 
 export { annotationSchema, createAnnotationDocument, createAnnotationTools, setPageShapes } from "./annotation-document";
