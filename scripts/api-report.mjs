@@ -21,8 +21,9 @@
  *      package but no longer collides is a failure (remove it).
  *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports).
  *
- * A published package is one under packages/ whose package.json is not private.
- * Private packages (today @n-uf/doodl-notes-demo) are left out of the report.
+ * A published package is one under packages/ whose package.json is not private, or that
+ * waits for its first release (`isWaiting` in release-packages.mjs). Other private
+ * packages (today @n-uf/doodl-notes-demo) are left out of the report.
  *
  * The pure parts are exported and tested by scripts/api-report.test.mjs.
  */
@@ -31,6 +32,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { gzip as pakoGzip } from "pako";
+import { isWaiting } from "./release-packages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGES_DIR = path.join(ROOT, "packages");
@@ -141,7 +143,7 @@ export function publishedPackages(packagesDir = PACKAGES_DIR) {
     const file = path.join(packagesDir, dir, "package.json");
     if (!fs.existsSync(file)) continue;
     const json = readJson(file);
-    if (json.private === true) continue;
+    if (json.private === true && !isWaiting(json)) continue;
     found.push({ dir, root: path.join(packagesDir, dir), name: json.name, json });
   }
   return found;
