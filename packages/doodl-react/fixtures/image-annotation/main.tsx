@@ -3,9 +3,9 @@
  * slider, zoom, and watch the saved shapes (image pixels) stay the same.
  */
 
-import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { AnnotationShape, AnnotationToolId } from "../../src/annotation-document";
 import {
   ImageAnnotation,
   type ImageAnnotationLayout,
@@ -54,12 +54,12 @@ const SPACES = {
   "explicit 1000 x 700 (mismatch)": { width: 1000, height: 700 },
 } as const satisfies Record<string, ImageCoordinateSpace>;
 
-const TOOLS: DrawTool[] =["select", "rect", "ellipse", "freehand", "text"];
+const TOOLS: AnnotationToolId[] = ["select", "rect", "ellipse", "arrow", "freehand", "text", "eraser"];
 
 function App(): React.ReactElement {
   const src = useMemo(makeImage, []);
-  const [shapes, setShapes] = useState<DrawShape[]>([]);
-  const [tool, setTool] = useState<DrawTool>("rect");
+  const [shapes, setShapes] = useState<readonly AnnotationShape[]>([]);
+  const [tool, setTool] = useState<AnnotationToolId>("rect");
   const [boxWidth, setBoxWidth] = useState(600);
   const [zoom, setZoom] = useState(1);
   const [readOnly, setReadOnly] = useState(false);

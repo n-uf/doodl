@@ -1,5 +1,27 @@
 # @n-uf/doodl-react
 
+## 27.1.0 (unreleased)
+
+For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to be changed; saved drawings open.
+
+- Change: a component shows a `DoodlDocument` of `@n-uf/doodl`, and what it did for the shapes, the tool, the selection and the undo is that document's. `createAnnotationDocument` makes one with everything; a component that is given none makes its own.
+- Change: `<Doodl>` is `<DoodlCanvas>`, with `DoodlCanvasProps` and `DoodlCanvasRef`. The ref has `doc`, `view`, `canvas`, `textLayer`, `exportJSON` and `importJSON`: `ref.current.setTool(t)` is `ref.current.doc.setTool(t)`, and `ref.current.doodl` is gone.
+- Change: `PageAnnotationLayer` has `docRef` and `viewRef` in place of `controllerRef`. `controller.getShapes()` is `doc.getPageSnapshot(pageId)`, `controller.ping(id)` is `doc.locate(id, { ping: true })`, and `updateShape`, `addShape` and `removeShape` are one `doc.transact`. Several layers share a document by the `doc` prop or a `<DoodlDocumentProvider>`; the undo and the selection of a page then outlive its layer.
+- Change: `onShapesChange` gives a readonly array (`PageSnapshot`), and `shapes` takes one.
+- Change: `DrawShape` is `AnnotationShape` and `DrawTool` is `AnnotationToolId`, exported here. The ids of the tools are the core's: `highlight` is `highlighter`, and `text-unhighlight` is `text-erase`.
+- Change: highlights are painted as crisp boxes. For the wavy marker pass a `renderConfig` of `{ markupRenderer: organicMarker() }`, made once outside the component.
+- Change: Enter commits text and Shift+Enter starts a line, and now the lines stay lines: the text editor shows a text's lines, wrapping width, line height, alignment, turn and box as the canvas does, so nothing moves on commit. A press beside the editor commits and does no more. `TextEditorProps` has `textBaseline`, `lineHeight`, `maxWidth`, `rotation` and `box`; the opacity is that of `style`.
+- Change: `toToolItems()` has all fifteen tools, with line, arrow, eraser, and underline, strikeout and squiggly. To keep a short toolbar, name the tools: `toToolItems(undefined, { only: ["select", "text-highlight", "text-erase", "rect", "freehand"] })`. `shortcut` of a definition is optional.
+- Change: `toImageDocument` writes version 2 of the saved state, with the space in its metadata. `readImageDocument` reads both.
+- Change: `toBoxes` reads `rotation` as radians, as the shapes have it, and gives a line a box.
+- Change: Ctrl+A is left to the page. The arrow keys move the selection.
+- Removed: `useDoodl`, `usePageAnnotation`, `PageAnnotationController`, `useDocumentAnnotations`, `DocumentAnnotationManager`, `GlobalHistoryManager`, `PerPageHistoryManager` and their types, `HistoryState` among them. Use `createAnnotationDocument` with `useDocument` and `usePageView`; `history: { mode: "per-page" }` is an undo for each page.
+- Removed: `transformShapeCoords` and its siblings (`schema.transform` of the core scales a shape), `enablePing` and `defaultActivationAnimation` (`effects` of `createAnnotationDocument`), `registerBuiltinShapes` and `performanceConfig`.
+- New: `<DoodlDocumentProvider>` and `useDoodlDocument()`.
+- New: `useDocument(doc)` and `usePageShapes(doc, pageId)`, for components that show what a document says. Neither renders for what moves with the pointer.
+- New: `usePageView`, a view on a canvas of your own; `useDocumentSettings`, `useDocumentEvents` and `useDocumentKeyboard`, for a document with several layers; `setPageShapes` and `createAnnotationTools`.
+- New options `selectionMode`, `interceptErase`, `onPendingSelection` and `textControllerRef` of the layers: text that is selected can wait for the host.
+
 ## Unreleased
 
 - Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). It is on the canvas, on the text layer of `<Doodl>` for the text marker and its eraser, and on the overlay of the Text tool. `cursors={false}` brings the browser's own back.
