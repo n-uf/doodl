@@ -1,13 +1,10 @@
 /** How a shape gets on a canvas. An SVG is painted by the same calls, see `export/svg-canvas.ts`. */
-import type { Bounds, OrientedBox, ShapeRenderContext, ShapeShadow, ShapeStyle } from "../../contracts";
+import type { OrientedBox, ShapeShadow, ShapeStyle } from "../../contracts";
 import { isPainted } from "../../kernel/styles";
+import { strokeWidthOf, type Trace, unitOf, type View } from "./metrics";
 
-export type PathSink = Pick<CanvasRenderingContext2D, "moveTo" | "lineTo" | "quadraticCurveTo" | "ellipse" | "closePath">;
-/** Draws an outline. */
-export type Trace = (path: PathSink) => void;
 /** An outline to be filled or stroked, or what paints itself (letters) and says so with `true`. */
 export type Mark = (ctx: CanvasRenderingContext2D, isStroke: boolean) => void | true;
-export type View = Partial<ShapeRenderContext>;
 
 /** How a mark looks in the modes that paint a shape weaker. */
 export interface Tone {
@@ -23,18 +20,6 @@ export interface Pen {
   fill(mark: Mark, color?: string, tone?: Tone): void;
   /** With the style's stroke, or parts of the shape's own. The width 0: the mark is the stroke's whole area. */
   stroke(mark: Mark, own?: { readonly color?: string; readonly width?: number; readonly dash?: readonly number[]; readonly tone?: Tone }): void;
-}
-
-/** Page units of one CSS pixel. */
-const pixelOf = (view: View): number => 1 / (view.scale || 1);
-
-/** Page units of one unit of the style's lengths. */
-export const unitOf = (style: ShapeStyle, view: View = {}): number => (style.screenSpaceStroke ? pixelOf(view) : 1);
-
-/** The width a stroke is painted with, in page units. 0: there is none. */
-export function strokeWidthOf(style: ShapeStyle, view: View = {}): number {
-  const { stroke, strokeWidth = 2 } = style;
-  return isPainted(stroke) && strokeWidth > 0 ? Math.max(strokeWidth * unitOf(style, view), (view.minStrokePx ?? 0) * pixelOf(view)) : 0;
 }
 
 /** A box, `by` larger on each side. With a radius its corners are round, with the radius `Infinity` it is an ellipse. */
@@ -58,7 +43,7 @@ export const traceBox =
 
 /**
  * Glass is grey, whatever the shape's colours are. It is multiplied, so what is under it stays readable. An area is
- * a tint, and a line has a contrast of 3 to 1 on white, the least of WCAG for what is not text. (Letters: `text.ts`.)
+ * a tint, and a line has a contrast of 3 to 1 on white, the least of WCAG for what is not text. (Letters: `text/paint.ts`.)
  */
 const AREA: Tone = { glass: "rgba(156,163,175,.3)", muted: 0.5 };
 const LINE: Tone = { glass: "rgba(107,114,128,.77)", muted: 0.5 };
@@ -149,34 +134,4 @@ export function paint(
     );
   }
   ctx.restore();
-}
-
-/**
- * The bounds of what `paint` paints. `reach`: how far the shape's strokes go out of the box. For an ellipse
- * (`isRound`) that is from the middle of the stroke, which runs `shift` outside of the box.
- */
-export function paintedBounds({ outline, shadow }: ShapeStyle, box: OrientedBox, reach: number, isRound = false, shift = 0): Bounds {
-  // (a blur is gone within 1.5 times its size)
-  const by = Math.max(
-    reach,
-    outline ? (outline.strokeWidth ?? 2) + (outline.offset ?? 0) + (outline.glow ? (outline.glow.blur ?? 12) * 1.5 : 0) - Math.min(shift, 0) : 0,
-    0
-  );
-  const cos = Math.abs(Math.cos(box.rotation));
-  const sin = Math.abs(Math.sin(box.rotation));
-  const half = (a: number, b: number): number =>
-    isRound && outline?.style !== "corner-bracket"
-      ? Math.hypot((box.width / 2 + shift) * a, (box.height / 2 + shift) * b) + by
-      : (box.width / 2 + shift + by) * a + (box.height / 2 + shift + by) * b;
-  const w = half(cos, sin);
-  const h = half(sin, cos);
-  const { blur = 0, offsetX = 0, offsetY = 0 } = shadow ?? {};
-  const left = Math.max(w, w + blur * 1.5 - offsetX);
-  const top = Math.max(h, h + blur * 1.5 - offsetY);
-  return {
-    x: box.cx - left,
-    y: box.cy - top,
-    width: left + Math.max(w, w + blur * 1.5 + offsetX),
-    height: top + Math.max(h, h + blur * 1.5 + offsetY),
-  };
 }

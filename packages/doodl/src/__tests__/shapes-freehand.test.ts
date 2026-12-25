@@ -5,7 +5,7 @@ import { toSVG } from "../export/to-svg";
 import { createFreehand, freehandShape } from "../shapes/freehand";
 import { createInkBrackets, createUnderline } from "../shapes/ink-chrome";
 import { simplifyPath } from "../shapes/simplify-path";
-import { distanceToSegment } from "../shapes/common/path";
+import { distanceToSegment } from "../shapes/common/path-geometry";
 import { anyPoint, fakeCanvas, type Painted, paintedBy, schema, turnsAround } from "../shapes/__tests__/harness";
 import { parseState, repairState } from "../state/parse";
 

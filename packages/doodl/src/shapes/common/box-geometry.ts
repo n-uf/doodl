@@ -1,29 +1,10 @@
-/** What a rect and an ellipse share: they are a box, and `isRound` tells which. */
+/** The geometry of a box: what a rect and an ellipse share (`isRound` tells which), and where a change takes a box or a point. */
 import type { HitTestResult, OrientedBox, Point, ShapeStyle, TransformOp } from "../../contracts";
 import { normalizeAngle, rotatePoint } from "../../kernel/geometry";
-import { paint, strokeWidthOf, traceBox, unitOf, type View } from "./paint";
+import { strokeShift, strokeWidthOf } from "./metrics";
 
 /** Rounding of a turn and back: a point of the edge is still on it. */
 const EPSILON = 1e-9;
-
-/** How far outside of the edge the middle of the stroke runs. An inner one goes no farther in than the middle of the box. */
-export const strokeShift = ({ strokeAlign }: ShapeStyle, box: OrientedBox, width: number): number =>
-  strokeAlign === "outside" ? width / 2 : strokeAlign === "inside" ? -Math.min(width, box.width, box.height) / 2 : 0;
-
-export function paintBox(ctx: CanvasRenderingContext2D, style: ShapeStyle, view: View, box: OrientedBox, cornerRadius: number): void {
-  const radius = cornerRadius * unitOf(style, view);
-  paint(
-    ctx,
-    style,
-    view,
-    box,
-    (pen) => {
-      pen.fill(traceBox(box, radius));
-      pen.stroke(traceBox(box, radius, strokeShift(style, box, strokeWidthOf(style, view))));
-    },
-    radius
-  );
-}
 
 /** How far the stroke goes out of the box. */
 export const boxReach = (style: ShapeStyle, box: OrientedBox): number => {
@@ -55,7 +36,10 @@ export function movePoint(point: Point, op: Exclude<TransformOp, { readonly kind
   return { x: origin.x + (point.x - origin.x) * op.sx, y: origin.y + (point.y - origin.y) * op.sy };
 }
 
-/** A box after a change. It stays a box: a turned one that is scaled by two factors keeps its angles. */
+/**
+ * A box after a change, for the `applyTransform` of a shape of your own that is a box. It stays a box: a turned one
+ * that is scaled by two factors keeps its angles.
+ */
 export function transformBox(box: OrientedBox, op: TransformOp): OrientedBox {
   if (op.kind === "resizeOBB") return op.box;
   const { x, y } = movePoint({ x: box.cx, y: box.cy }, op);

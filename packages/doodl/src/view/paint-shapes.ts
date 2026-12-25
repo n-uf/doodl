@@ -1,4 +1,5 @@
 import type { BaseShape, Bounds, PaintOptions, Schema, ShapeStyle } from "../contracts";
+import { paintInPage } from "../kernel/paint-loop";
 import { isPainted } from "../kernel/styles";
 import { overlaps } from "./bounds";
 
@@ -50,11 +51,8 @@ export function paintShapes<TShape extends BaseShape>(
   options: PaintOptions & { readonly offset?: { readonly x: number; readonly y: number }; readonly clip?: Bounds } = {}
 ): void {
   const { offset, clip, ...look } = options;
-  const { scale = 1, dpr = 1, measure } = look;
-  ctx.save();
-  ctx.scale(dpr, dpr);
-  if (offset) ctx.translate(offset.x, offset.y);
-  ctx.scale(scale, scale);
-  schema.render(ctx, clip ? cullShapes(schema, shapes, clip, look, (shape) => schema.bounds(shape, measure)) : shapes, look);
-  ctx.restore();
+  const { measure } = look;
+  paintInPage(ctx, look, offset, () =>
+    schema.render(ctx, clip ? cullShapes(schema, shapes, clip, look, (shape) => schema.bounds(shape, measure)) : shapes, look)
+  );
 }
