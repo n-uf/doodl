@@ -17,7 +17,9 @@ export function minifyAgain() {
         for (const file of result.outputFiles ?? []) {
           if (!file.path.endsWith(".js")) continue;
           // (`hoist_funs`: the function declarations of a scope stand together, which packs better, and is where they are anyway.)
-          const { code } = await minify(new TextDecoder().decode(file.contents), { ecma: 2020, compress: { hoist_funs: true } });
+          // (`ascii_only`: a page with no charset of its own may be read as Windows-1252, where a raw "⌥" shows as "âŒ¥". Escaped,
+          // every character is what it should be on any page.)
+          const { code } = await minify(new TextDecoder().decode(file.contents), { ecma: 2020, compress: { hoist_funs: true }, format: { ascii_only: true } });
           if (!code) throw new Error(`${file.path}: terser gave nothing back.`);
           file.contents = new TextEncoder().encode(`${code}\n`);
         }
