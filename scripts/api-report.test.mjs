@@ -18,6 +18,7 @@ import {
   packageDirOf,
   publicNames,
   publishedPackages,
+  sizeLine,
   staleAllowlistEntries,
   treeShakeProblems,
 } from "./api-report.mjs";
@@ -279,6 +280,13 @@ describe("the core's budgets", () => {
         ["full-interactive", 37_200],
       ]
     ));
+  it("are measured in gzip, with the Brotli size beside it", async () => {
+    const core = publishedPackages().find((pkg) => pkg.name === "@n-uf/doodl");
+    const [budget] = CORE_SIZE_BUDGETS;
+    const { gzip, brotli } = await bundleImports(loadEsbuild(), core, budget.imports);
+    assert.ok(brotli > 0 && brotli < gzip, `${brotli} B br, ${gzip} B gzip`);
+    assert.equal(sizeLine(budget, { gzip: 3280, brotli: 3000 }), 'size "single-shape" (createSchema, rectShape): 3280 B gzip, 3000 B br, budget 3450 B');
+  });
   it("no profile holds how an SVG is written", () => {
     for (const { label, excludes } of CORE_SIZE_BUDGETS) assert.ok(excludes.includes("export/"), label);
   });
