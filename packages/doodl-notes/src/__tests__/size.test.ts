@@ -70,7 +70,11 @@ describe("size budgets (gzip, minified)", () => {
     const files = embed.files.map(({ file }) => file);
     // The list tells the files of the core apart, or the check below would pass on anything.
     expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "notes/overlay.ts"]));
-    for (const file of ["shapes/presets/standard.ts", "shapes/presets/standard-shapes.ts", "shapes/presets/standard-tools.ts", "text-layer/extract.ts", "text-layer/text-layer-index.ts","shapes/polygon.ts", "shapes/text.ts", "shapes/text-markup.ts", "shapes/organic-marker.ts", "history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "text-layer/search.ts", "text-layer/bind.ts", "text-layer/caret.ts", "state/parse.ts", "export/to-svg.ts"]) {
+    for (const file of [
+      ...["polygon", "text", "text-markup", "organic-marker", "presets/standard", "presets/standard-shapes", "presets/standard-tools", "tools/highlighter-tool"].map((name) => `shapes/${name}.ts`),
+      ...["extract", "text-layer-index", "search", "bind", "caret"].map((name) => `text-layer/${name}.ts`),
+      ...["history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "state/parse.ts", "export/to-svg.ts"],
+    ]) {
       expect(script.UNUSED_CORE.test(file), file).toBe(true);
     }
     expect(files.filter((file) => script.UNUSED_CORE.test(file))).toEqual([]);
