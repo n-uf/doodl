@@ -221,8 +221,8 @@ test("no cache can pair a new page with an old file of its own: hashed names for
   ]);
 });
 
-test("doodl-notes.js is under the 100 KB gzipped that the home says", async () => {
-  assert.ok(gzipSync(await readFile(join(dist, "doodl-notes.js")), { level: 9 }).length <= 100_000);
+test("doodl-notes.js is under the 90 KB gzipped that the home says", async () => {
+  assert.ok(gzipSync(await readFile(join(dist, "doodl-notes.js")), { level: 9 }).length <= 90_000);
 });
 
 test("analytics never sends the query or the fragment, which can carry notes or a session's key", () => {
