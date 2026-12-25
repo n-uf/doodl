@@ -24,6 +24,9 @@ export const sheet = (x: number, y: number, w: number, h: number, r = 0): string
   `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 export const disc = (cx: number, cy: number, r: number): string => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
 
+/** The outline of a star or a sun with `count` points around 0 0. */
+export const spikes = (count: number, inner: number, outer: number): string => `M${Array.from({ length: count * 2 }, (_, i) => { const a = (i * Math.PI) / count, r = i % 2 ? inner : outer; return `${(r * Math.sin(a)).toFixed(1)} ${(-r * Math.cos(a)).toFixed(1)}`; }).join("L")}Z`;
+
 /** A sky of paper rings, from the outermost sheet inwards, around a place, and the light in their middle if there is one. */
 export function sky(colors: readonly string[], cx: number, cy: number, light?: string): string {
   const radii = [820, 640, 480, 340, 215];

@@ -51,23 +51,31 @@ function partOf(shape, part) {
   const at = Math.max(1, Math.ceil(part * part * (3 - 2 * part) * shape.points.length)); // (a hand starts and ends a line more slowly than it draws it)
   return { ...shape, points: shape.points.slice(0, at), ...(shape.pressures && { pressures: shape.pressures.slice(0, at) }) };
 }
-/** What is made of `shapes` after so many milliseconds, and how much time is left over (`undefined`: it is not done yet). */
-function madeOf(shapes, times, spent) {
-  if (spent < 0) return { made: [] };
-  let done = 0; while (done < shapes.length && spent >= times[done]) spent -= times[done++];
-  return done === shapes.length ? { made: shapes, left: spent } : { made: spent > 0 ? [...shapes.slice(0, done), partOf(shapes[done], spent / times[done])] : shapes.slice(0, done) };
+/** Shapes that are made one after the other, in `most` milliseconds at most: how long it takes, and what is there after so many. */
+export function making(shapes, most) {
+  const times = shapes.map(timeOf), whole = times.reduce((a, b) => a + b, 0), pace = Math.max(1, whole / most);
+  return { length: whole / pace, at(spent) {
+    let left = spent * pace, done = 0; if (left < 0) return [];
+    while (done < shapes.length && left >= times[done]) left -= times[done++];
+    return done < shapes.length && left > 0 ? [...shapes.slice(0, done), partOf(shapes[done], left / times[done])] : shapes.slice(0, done);
+  } };
 }
-const sum = (times) => times.reduce((a, b) => a + b, 0);
 
-/** The whole drawing takes nine seconds at most, the signature one and a half; the wish and a typed name are written by the style sheet. */
+/** The whole drawing takes nine seconds at most, the signature one and a half; then the wish and a typed name. */
 const DRAWING = 9000, SIGNING = 1500, WISH = 1000, NAME = 800;
+const part = (spent, of) => Math.min(Math.max(spent / of, 0), 1);
+/** The story of a card: the drawing, then the wish, then the signature. `at`: what is there after so many milliseconds; of a wish and a typed name, how much of it. */
+export function story(card) {
+  const shapes = toShapes(card.things), strokes = card.sign.map(toSign), drawing = making(shapes, DRAWING), signing = making(strokes, SIGNING), wish = card.words ? WISH : 0, signed = drawing.length + wish;
+  return { shapes, strokes, length: signed + (strokes.length ? signing.length : NAME), at: (spent) => ({ drawn: drawing.at(spent), wish: part(spent - drawing.length, WISH), signed: signing.at(spent - signed), by: part(spent - signed, NAME) }) };
+}
 
 /**
  * Show a card. It stands complete until `play`, which makes it again and calls `onEnd`.
  * @param {ReturnType<import("./link.js").readLink>} card @param {HTMLInputElement} input its card on the shelf
  */
 export function show(card, input, onEnd) {
-  const read = $("read"), canvas = $("ink"), sigCanvas = $("sigInk"), by = $("by"), shapes = toShapes(card.things), strokes = card.sign.map(toSign);
+  const read = $("read"), canvas = $("ink"), sigCanvas = $("sigInk"), by = $("by"), tale = story(card), { shapes, strokes } = tale;
   put(input, card.paper); read.textContent = card.words; sign(card);
   let drawn = shapes, signed = strokes, frame = 0, isOver = false;
   const draw = () => { ink(canvas, drawn, SIDE); ink(sigCanvas, signed, SIGN.width); };
@@ -78,20 +86,32 @@ export function show(card, input, onEnd) {
 
   function play(delay = 0) {
     cancelAnimationFrame(frame); root.classList.remove("done"); if (calm) return end();
-    const times = shapes.map(timeOf), pace = Math.max(1, sum(times) / DRAWING), signTimes = strokes.map(timeOf), signPace = Math.max(1, sum(signTimes) / SIGNING), wish = card.words ? WISH : 0;
     drawn = []; signed = []; wait(true); draw(); let from;
+    // (The wish and a typed name are written by the style sheet, once they no longer wait.)
     const next = (now) => {
-      from ??= now + delay; frame = requestAnimationFrame(next);
-      const picture = madeOf(shapes, times, (now - from) * pace); drawn = picture.made; draw();
-      if (picture.left === undefined) return;
-      read.removeAttribute("data-wait"); const spent = picture.left / pace - wish; if (spent < 0) return;
-      by.removeAttribute("data-wait"); const mark = madeOf(strokes, signTimes, spent * signPace); signed = mark.made; draw();
-      if (mark.left === undefined || (!strokes.length && spent < NAME)) return;
-      cancelAnimationFrame(frame); end();
+      from ??= now + delay; frame = requestAnimationFrame(next); const spent = now - from, there = tale.at(spent), isOver = spent >= tale.length;
+      drawn = isOver ? shapes : there.drawn; signed = isOver ? strokes : there.signed; draw();
+      if (there.wish > 0 || isOver) read.removeAttribute("data-wait"); if (there.by > 0 || isOver) by.removeAttribute("data-wait");
+      if (isOver) { cancelAnimationFrame(frame); end(); }
     };
     frame = requestAnimationFrame(next);
   }
   return { play, stop() { isOver = true; cancelAnimationFrame(frame); sizes.disconnect(); removeEventListener("resize", draw); wait(false); root.classList.remove("done"); } };
+}
+
+const over = () => { const canvas = document.createElement("canvas"); canvas.className = "leaving"; picture.append(canvas); return canvas; };
+/** Make `shapes` on the card, on a canvas of their own that lies over it; `onDone` puts them on the card itself. Returns what ends it at once. */
+export function perform(shapes, onDone) {
+  if (calm) { onDone(); return () => {}; }
+  const canvas = over(), { length, at } = making(shapes, 1500); let from, frame = 0, isOver = false;
+  const finish = () => { if (isOver) return; isOver = true; cancelAnimationFrame(frame); onDone(); canvas.remove(); };
+  const next = (now) => { from ??= now; const spent = now - from; if (spent >= length) return finish(); ink(canvas, at(spent), SIDE); frame = requestAnimationFrame(next); };
+  frame = requestAnimationFrame(next); return finish;
+}
+/** And let some go that were on it. */
+export function vanish(shapes) {
+  if (calm) return; const canvas = over(); ink(canvas, shapes, SIDE);
+  canvas.animate({ opacity: [1, 0], scale: [1, 1.03] }, { duration: 260, easing: "ease-out" }).finished.finally(() => canvas.remove());
 }
 
 /** Bits of paper fly up from a button when the card is ready to go. */
@@ -104,11 +124,12 @@ export function cheer(button) {
     return [`left:${box.x + box.width * (0.5 + across * 0.42)}px;top:${box.y + 8}px;background:${COLORS[i % 6]};border-radius:${i % 3 ? 2 : 6}px`, [{ transform: "scale(.3)", opacity: 1 }, { transform: `translate(${x * 0.7}px, ${-up}px) rotate(${turn * 0.5}deg)`, opacity: 1, offset: 0.42, easing: "ease-in" }, { transform: `translate(${x}px, ${120 - up * 0.2}px) rotate(${turn}deg)`, opacity: 0 }], { duration: 1100 + (i % 5) * 130, easing: "cubic-bezier(.2,.8,.4,1)" }];
   });
 }
-/** When the card is signed it snows on the desk for a moment; in the New Year it is confetti. */
+/** When the card is signed it snows on the desk for a moment; in the New Year it is confetti. In the south the snow does not get far. */
 export function fall() {
-  if (calm) return; const isSnow = document.querySelector(".christmas") !== null;
+  if (calm) return; const isSnow = document.querySelector(".christmas") !== null, melts = isSnow && root.classList.contains("warm");
   bits(48, (i) => {
     const x = ((i * 61.8) % 100), size = isSnow ? 5 + ((i * 7) % 5) * 2 : 9 + (i % 3) * 2, sway = 40 * Math.sin(i * 1.7), turn = isSnow ? 0 : 500 * Math.sin(i * 2.3);
+    if (melts) { const at = 30 + ((i * 13) % 22); return [`left:${x}vw;top:-24px;width:${size}px;height:${size}px;background:#fff;border-radius:50%;opacity:0`, [{ transform: "translate(0, 0)", background: "#fff", opacity: 0.95 }, { transform: `translate(${sway}px, ${at}vh)`, background: "#fff", opacity: 0.95, offset: 0.62, easing: "ease-in" }, { transform: `translate(${sway}px, ${at + 4}vh) scale(.7, 1.5)`, background: "#8fdcf0", opacity: 0.95, offset: 0.72, easing: "ease-in" }, { transform: `translate(${sway}px, 104vh) scale(.5, 1.9)`, background: "#8fdcf0", opacity: 0.5 }], { duration: 3400 + ((i * 7) % 9) * 200, delay: (i * 53) % 1600, fill: "backwards" }]; }
     return [`left:${x}vw;top:-24px;width:${size}px;height:${isSnow ? size : size * 0.7}px;background:${isSnow ? "#fff" : COLORS[1 + (i % 5)]};border-radius:${isSnow || i % 4 === 0 ? "50%" : "2px"};opacity:0`, [{ transform: "translate(0, 0)", opacity: 0.95 }, { transform: `translate(${sway}px, 52vh) rotate(${turn / 2}deg)`, opacity: 0.95, offset: 0.5 }, { transform: `translate(${-sway / 2}px, 104vh) rotate(${turn}deg)`, opacity: 0.2 }], { duration: 3600 + ((i * 7) % 9) * 260, delay: (i * 53) % 1600, fill: "backwards" }];
   });
 }
