@@ -12,6 +12,7 @@
 # main's pointer and develop's.
 #
 # Check sets a request can name:
+#   - `quick`: fast static gate: lint (packages + scripts), package build, typecheck and api-report --all. Not part of CI.
 #   - `verify`: the `verify` job: lint, package build, the doodl-notes site, typecheck and the test suite.
 #   - `browser`: the five `test:browser` suites of the `browser` job.
 #   - `e2e-1`, `e2e-2`: the two shards of the `e2e` job, which can run side by side (one half each of the doodl-notes
@@ -41,7 +42,7 @@ runtime:
 
 env:
   CI: "1"
-  pnpm_config_manage_package_manager_versions: "false"
+  npm_config_manage_package_manager_versions: "false"
 
 checks:
   verify:
@@ -54,6 +55,14 @@ checks:
     - { name: site-test, run: [pnpm, --filter, doodl-notes-site, test], timeout: 1m, proving: true }
     - { name: typecheck, run: [pnpm, typecheck], timeout: 2m, proving: true }
     - { name: test, run: [pnpm, test], timeout: 6m, proving: true }
+
+  quick:
+    - install
+    - lint-packages
+    - lint-scripts
+    - build-packages
+    - typecheck
+    - { name: api-report, run: [node, scripts/api-report.mjs, --all], timeout: 2m, proving: true }
 
   browser:
     - install
