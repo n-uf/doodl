@@ -115,7 +115,10 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
     const id = event.pointerId;
     const x0 = event.clientX;
     const y0 = event.clientY;
-    let dragging = false;
+    /** What listens to the pointer until the press is over. */
+    const press = new AbortController();
+    /** What holds the page still while the piece is dragged: there is one while it is. */
+    let dragging: AbortController | undefined;
     let moved = false;
     const me = {
       cancel(): void {
@@ -125,17 +128,14 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       },
     };
     const block = (e: Event): void => e.preventDefault();
-    // The one click that ends a drag, if the browser sends one; a second click is the person's.
     const swallowClick = (e: Event): void => {
       e.preventDefault();
       e.stopImmediatePropagation();
-      window.removeEventListener("click", swallowClick, true);
     };
     function stopDragging(): void {
       if (!dragging) return;
-      dragging = false;
-      document.removeEventListener("selectstart", block, true);
-      window.removeEventListener("wheel", block, true);
+      dragging.abort();
+      dragging = undefined;
       piece.classList.remove("dragging");
       try {
         piece.releasePointerCapture(id);
@@ -146,9 +146,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
     }
     function detach(): void {
       abort = undefined;
-      window.removeEventListener("pointermove", onMove, true);
-      window.removeEventListener("pointerup", onUp, true);
-      window.removeEventListener("pointercancel", onCancel, true);
+      press.abort();
     }
     function onMove(e: PointerEvent): void {
       if (e.pointerId !== id) return;
@@ -158,7 +156,8 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       const dy = e.clientY - y0;
       if (!dragging) {
         if (moved || Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-        dragging = moved = true;
+        moved = true;
+        const { signal } = (dragging = new AbortController());
         active = me;
         options.begin?.();
         piece.classList.add("dragging");
@@ -168,8 +167,8 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
           // The pointer is gone already; the window listeners still see the rest.
         }
         // The page does not select text or scroll under a drag.
-        document.addEventListener("selectstart", block, true);
-        window.addEventListener("wheel", block, { capture: true, passive: false });
+        document.addEventListener("selectstart", block, { capture: true, signal });
+        window.addEventListener("wheel", block, { capture: true, passive: false, signal });
         // Esc is read on the overlay's own elements (no key listener is added for it): when the focus is on the page, it
         // moves to the grip (the piece itself for a pin), without scrolling. A caret in one of our fields stays.
         const root = piece.getRootNode() as ShadowRoot;
@@ -184,8 +183,9 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       detach();
       if (was) options.end?.("pointer");
       if (moved) {
-        // The click that ends a drag is not a click (it would open the note, press the button under the pointer).
-        window.addEventListener("click", swallowClick, true);
+        // The click that ends a drag is not a click (it would open the note, press the button under the pointer). The browser
+        // sends one, if at all, at once: a second click is the person's.
+        window.addEventListener("click", swallowClick, { capture: true, once: true });
         window.setTimeout(() => window.removeEventListener("click", swallowClick, true), 50);
       }
     }
@@ -199,13 +199,15 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       me.cancel();
       detach();
     };
-    window.addEventListener("pointermove", onMove, true);
-    window.addEventListener("pointerup", onUp, true);
-    window.addEventListener("pointercancel", onCancel, true);
+    const heard = { capture: true, signal: press.signal };
+    window.addEventListener("pointermove", onMove, heard);
+    window.addEventListener("pointerup", onUp, heard);
+    window.addEventListener("pointercancel", onCancel, heard);
   };
 
-  piece.addEventListener("mousedown", onMouseDown);
-  piece.addEventListener("pointerdown", onDown);
+  const gone = new AbortController();
+  piece.addEventListener("mousedown", onMouseDown, { signal: gone.signal });
+  piece.addEventListener("pointerdown", onDown, { signal: gone.signal });
   const grip = options.keys;
   if (grip) {
     nudges.set(grip, {
@@ -220,8 +222,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
   return {
     destroy() {
       abort?.();
-      piece.removeEventListener("mousedown", onMouseDown);
-      piece.removeEventListener("pointerdown", onDown);
+      gone.abort();
       if (grip) nudges.delete(grip);
     },
   };
@@ -307,14 +308,15 @@ export function movable(piece: HTMLElement, { grip, handles = [], frame = true, 
       moved?.("settled");
     },
   });
-  window.addEventListener("resize", clamp, { passive: true });
+  const gone = new AbortController();
+  window.addEventListener("resize", clamp, { passive: true, signal: gone.signal });
   return {
     shift: () => ({ x, y }),
     clamp,
     shiftBy: (dx, dy) => set(x + dx, y + dy),
     destroy() {
       drag.destroy();
-      window.removeEventListener("resize", clamp);
+      gone.abort();
     },
   };
 }

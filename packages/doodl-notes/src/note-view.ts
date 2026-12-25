@@ -218,7 +218,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   /** Leave the edit (what was typed is saved first), and show the text. */
   function show(): void {
     const wasEditing = form !== undefined;
-    leaveOutside();
+    edit?.abort();
     form?.destroy();
     form = undefined;
     // (A comment of blanks only is none, as in the agent brief.)
@@ -231,11 +231,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     if (wasEditing) options.onEditEnd?.();
   }
   /** A press outside the field while it is edited leaves the edit (the press itself goes on to what it was on). */
-  let stopWatching: (() => void) | undefined;
-  function leaveOutside(): void {
-    stopWatching?.();
-    stopWatching = undefined;
-  }
+  let edit: AbortController | undefined;
   function startEdit(): void {
     form = commentForm({
       value: note.comment,
@@ -256,8 +252,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       if (path.includes(field) || path.includes(colors) || path.some((node) => (node as Element).localName === "button" && card.contains(node as Node))) return;
       show();
     };
-    window.addEventListener("mousedown", onPress, true);
-    stopWatching = () => window.removeEventListener("mousedown", onPress, true);
+    edit = new AbortController();
+    window.addEventListener("mousedown", onPress, { capture: true, signal: edit.signal });
   }
   const paint = (): void => {
     card.style.setProperty("--c", colorOf(note));
@@ -272,9 +268,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const onScroll = (): void => {
     if (!frame) frame = window.requestAnimationFrame(() => ((frame = 0), place()));
   };
+  const gone = new AbortController();
   // Capturing: a panel's scroll does not bubble, but the window sees it.
-  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-  window.addEventListener("resize", onScroll, { passive: true });
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true, signal: gone.signal });
+  window.addEventListener("resize", onScroll, { passive: true, signal: gone.signal });
 
   return {
     get editing() {
@@ -306,12 +303,11 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     },
     destroy() {
       // What was typed is saved before the box goes.
-      leaveOutside();
+      edit?.abort();
       form?.destroy();
       form = undefined;
       if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
+      gone.abort();
       move.destroy();
       card.remove();
     },
