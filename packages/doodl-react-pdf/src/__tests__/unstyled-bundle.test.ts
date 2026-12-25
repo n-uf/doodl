@@ -46,10 +46,24 @@ beforeAll(async () => {
   for (const dependency of ["@n-uf/doodl", "@n-uf/doodl-react", "react", "react-dom", "react-pdf", "pdfjs-dist"]) {
     await symlink(await realpath(path.join(root, "node_modules", dependency)), path.join(app, "node_modules", dependency), "dir");
   }
-  // The package's own build, made here, so that an old dist/ is not what is tested. (Its last step always writes the
-  // stylesheet to the package's own dist/.)
-  await buildPackage({ ...(tsupConfig as Options), config: false, dts: false, sourcemap: false, silent: true, outDir: path.join(home, "dist") });
-  await cp(path.join(root, "dist/text-layer.css"), path.join(home, "dist/text-layer.css"));
+  // The package's own build, written strictly inside the temp `outDir` (independent of cwd and without touching workspace `dist/`).
+  const outDir = path.join(home, "dist");
+  const entry = Object.fromEntries(
+    Object.entries((tsupConfig as Options).entry as Record<string, string>).map(([name, file]) => [name, path.join(root, file)]),
+  );
+  await buildPackage({
+    ...(tsupConfig as Options),
+    entry,
+    tsconfig: path.join(root, "tsconfig.json"),
+    config: false,
+    dts: false,
+    sourcemap: false,
+    silent: true,
+    outDir,
+    async onSuccess() {
+      await cp(path.join(root, "src/styles/text-layer.css"), path.join(outDir, "text-layer.css"));
+    },
+  });
 }, 60_000);
 afterAll(() => rm(app, { recursive: true, force: true }));
 
@@ -83,8 +97,7 @@ async function cssOf(code: string, from: From, packages: "bundle" | "external"):
   const imports = Object.values(metafile.outputs).flatMap((output) => output.imports.filter(({ external }) => external).map((entry) => entry.path));
   return {
     inputs: inputs.filter(isCss).map((file) => path.basename(file)),
-    // (once each: the page and the viewer both name them, and a module is loaded once)
-    imports: [...new Set(imports.filter(isCss))],
+    imports: imports.filter(isCss),
     files: inputs.length,
   };
 }
@@ -101,25 +114,38 @@ describe.each<From>(["sources", "built files"])("in the %s", (from) => {
   });
 
   it(`"${NAME}/components" brings react-pdf's stylesheet and then its own`, { timeout: 30_000 }, async () => {
-    // (the sources have their own by a relative path, the built file by its public name)
+    // (the sources have their own by a relative path, the built file by its public name; both wrappers name them in order, with no Set deduplication)
     expect(await cssOf(everythingOf("/components"), from, "external")).toMatchObject(
-      from === "sources" ? { inputs: ["text-layer.css"], imports: [REACT_PDF_CSS] } : { inputs: [], imports: [REACT_PDF_CSS, TEXT_LAYER_CSS] },
+      from === "sources"
+        ? { inputs: ["text-layer.css"], imports: [REACT_PDF_CSS, REACT_PDF_CSS] }
+        : { inputs: [], imports: [REACT_PDF_CSS, TEXT_LAYER_CSS, REACT_PDF_CSS, TEXT_LAYER_CSS] },
     );
     expect(await cssOf(everythingOf("/components"), from, "bundle")).toMatchObject({ inputs: ["TextLayer.css", "text-layer.css"], imports: [] });
   });
 
   // `sideEffects` in package.json is what keeps the stylesheets where an app takes one name.
-  it.each(["PdfAnnotationPage", "PdfAnnotationViewer"])("an app that imports only %s gets the stylesheets from /components, and none from /unstyled", { timeout: 30_000 }, async (name) => {
+  it.each([
+    ["PdfAnnotationPage", "./src/components/pdf-annotation-page.tsx"],
+    ["PdfAnnotationViewer", "./src/components/pdf-annotation-viewer.tsx"],
+  ])("an app that imports only %s gets the stylesheets in order from /components, and none from /unstyled", { timeout: 30_000 }, async (name, wrapper) => {
     const code = (subpath: string): string => `import { ${name} } from "${NAME}${subpath}"; globalThis.view = ${name};`;
     expect((await cssOf(code("/components"), from, "bundle")).inputs).toEqual(["TextLayer.css", "text-layer.css"]);
+    expect((await cssOf(code("/components"), from, "external")).imports).toEqual(
+      from === "sources" ? [REACT_PDF_CSS, REACT_PDF_CSS] : [REACT_PDF_CSS, TEXT_LAYER_CSS, REACT_PDF_CSS, TEXT_LAYER_CSS],
+    );
+    if (from === "sources") {
+      expect((await cssOf(`import "${wrapper}";`, "sources", "bundle")).inputs).toEqual(["TextLayer.css", "text-layer.css"]);
+      expect(await cssOf(`import "${wrapper}";`, "sources", "external")).toMatchObject({ inputs: ["text-layer.css"], imports: [REACT_PDF_CSS] });
+    }
     expect((await cssOf(code("/unstyled"), from, "bundle")).inputs).toEqual([]);
+    expect((await cssOf(code("/unstyled"), from, "external")).imports).toEqual([]);
   });
 });
 
 describe("the stylesheet", () => {
   it("is in dist/ as it is in the sources, under both names", async () => {
     const source = await readFile(path.join(root, "src/styles/text-layer.css"), "utf8");
-    expect(await readFile(path.join(root, "dist/text-layer.css"), "utf8")).toBe(source);
+    expect(await readFile(path.join(home, "dist/text-layer.css"), "utf8")).toBe(source);
     expect(manifest.exports["./styles.css"]).toEqual({ "@n-uf/source": "./src/styles/text-layer.css", default: "./dist/text-layer.css" });
     expect(manifest.exports["./styles/text-layer.css"]).toEqual(manifest.exports["./styles.css"]);
   });
