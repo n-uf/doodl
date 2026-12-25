@@ -21,7 +21,7 @@ html:not(.got) .if-got, html.got .if-make, html:not(.got) .if-came, html.preview
 .christmas { --desk: #b8232f; --far: #a51c29; --near: #8f1522; --text: #fff4e2; --shade: 70 4 14; --act: #ffd23f; --act-text: #3a1206; --act-low: #d79f12; --pick: #ffd23f; }
 .new-year { --desk: #f6b62c; --far: #eea51b; --near: #e3930c; --text: #2c1458; --shade: 122 66 0; --act: #3b1f78; --act-text: #fff4e2; --act-low: #210e4b; --pick: #3b1f78; }
 .page { position: relative; isolation: isolate; overflow: clip; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 100vh; min-height: 100svh; padding: 0 var(--pad); background: var(--desk); color: var(--text); }
-:where(a, button):focus-visible, label:has(:focus-visible) { outline: 3px solid currentColor; outline-offset: 3px; } .do.main:focus-visible { outline-color: var(--text); outline-offset: 7px; }
+:where(a, button):focus-visible, label:has(:focus-visible) { outline: 3px solid currentColor; outline-offset: 3px; } .do.main:focus-visible { outline-color: var(--text); outline-offset: 7px; } .tile:focus-visible { outline-color: var(--text); }
 .floor { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 38%; } .floor path { filter: drop-shadow(0 -6px 10px rgb(var(--shade) / 0.22)); } .far { fill: var(--far); } .near { fill: var(--near); }
 header { grid-row: 1; display: flex; align-items: center; justify-content: space-between; height: 64px; font-size: 15px; } header a { padding: 9px 0; text-decoration: none; } header a:hover { text-decoration: underline; }
 .brand { font-size: 18px; font-weight: 680; letter-spacing: -0.015em; }
