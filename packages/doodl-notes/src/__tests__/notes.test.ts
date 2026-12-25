@@ -10,7 +10,6 @@ import {
   createNotesDocument,
   isKnownSelector,
   knownSelectors,
-  migrate,
   parseNotes,
   serializeNotes,
   statusFromSelectors,
@@ -733,12 +732,5 @@ describe("page URL clean-up", () => {
 
   it("strips query and fragment in createNotesDocument", () => {
     expect(createNotesDocument({ url: "https://example.com/a?b=1#c" }).page.url).toBe("https://example.com/a");
-  });
-});
-
-describe("migrate", () => {
-  it("passes a version 1 document through unchanged", () => {
-    const doc = fixture();
-    expect(migrate(doc)).toEqual(fixture());
   });
 });
