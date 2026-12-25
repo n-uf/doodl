@@ -62,6 +62,8 @@ const letter = async (page, text) => { await page.getByRole("button", { name: "T
 const ink = (page, x, y) => page.evaluate(([a, b]) => { const c = document.getElementById(document.documentElement.classList.contains("got") ? "ink" : "canvas"); return [...c.getContext("2d").getImageData(Math.round((a / 1000) * c.width), Math.round((b / 1000) * c.height), 1, 1).data]; }, [x, y]);
 const rgb = (name) => { const hex = INKS.find((one) => one.name === name).color; return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); };
 const near = (got, want) => got[3] > 200 && want.every((v, i) => Math.abs(v - got[i]) < 12);
+/** A card that came slides in: until it stands still, a place measured on it is not where it will be. */
+const arrived = (page) => page.waitForFunction(() => document.querySelector(".card").getAnimations().every(({ playState }) => playState === "finished"));
 /** Take the snow off a card that came, by a key. */
 async function uncover(page) { await page.locator(".cover canvas").press("Enter"); await page.locator(".cover").waitFor({ state: "detached" }); }
 /** Press the button, and give the link that was copied. */
@@ -475,8 +477,8 @@ for (const greeting of GREETINGS) {
   test(`${path}: a card that came lies under something to wipe off: with the mouse, a key, or by itself`, async () => {
     const sent = writeLink(SAMPLES[path][2], path).url, amount = (page) => page.evaluate(() => { const c = document.getElementById("ink"), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); return data.some((v) => v > 0); }), isDone = (page) => page.waitForFunction(() => document.documentElement.classList.contains("done"), null, { timeout: 20_000 });
     for (const options of [{}, { viewport: { width: 375, height: 812 } }]) {
-      const { context, page, errors } = await open(sent, { reducedMotion: "no-preference", ...options }), layer = page.locator(".cover"); await layer.waitFor(); const box = await page.locator("#picture").boundingBox(), to = (x, y, steps = 12) => page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps });
-      await page.waitForTimeout(400); assert.equal(await amount(page), false, "nothing of the drawing is given away"); assert.equal(await page.locator("#again").isVisible(), false);
+      const { context, page, errors } = await open(sent, { reducedMotion: "no-preference", ...options }), layer = page.locator(".cover"); await layer.waitFor(); await arrived(page); const box = await page.locator("#picture").boundingBox(), to = (x, y, steps = 12) => page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps });
+      assert.equal(await amount(page), false, "nothing of the drawing is given away"); assert.equal(await page.locator("#again").isVisible(), false);
       // A press on it opens a hole, and no more; a few strokes across are enough, long before all of it is off.
       const left = (x, y) => page.locator(".cover canvas").evaluate((c, [a, d]) => c.getContext("2d").getImageData(Math.round(a * c.width), Math.round(d * c.height), 1, 1).data[3], [x, y]);
       await to(0.5, 0.5); await page.mouse.down(); await page.mouse.up(); assert.deepEqual([await left(0.5, 0.5), await left(0.5, 0.8)], [0, 255], "where it is wiped, nothing of it is left"); await page.waitForTimeout(700); assert.equal(await layer.count(), 1);
@@ -489,7 +491,7 @@ for (const greeting of GREETINGS) {
     const taps = await open(sent, { reducedMotion: "no-preference" }); await taps.page.locator(".cover canvas").click(); await taps.page.waitForTimeout(200); assert.equal(await taps.page.locator(".cover").count(), 1); await taps.page.locator(".cover canvas").click(); await taps.page.locator(".cover").waitFor({ state: "detached", timeout: 3000 }); await taps.context.close();
     const reader = await open(sent, { reducedMotion: "no-preference" }); await reader.page.locator(".cover canvas").evaluate((c) => c.click()); await reader.page.locator(".cover").waitFor({ state: "detached", timeout: 3000 }); await reader.context.close();
     // A browser that has no moves in between to tell of: the one it tells of counts.
-    const plain = await open(path, { reducedMotion: "no-preference" }); await plain.context.addInitScript(() => { PointerEvent.prototype.getCoalescedEvents = () => []; }); const fresh = await plain.context.newPage(); await fresh.goto(site.url + sent); await fresh.locator(".cover").waitFor(); const area = await fresh.locator("#picture").boundingBox(); await fresh.waitForTimeout(300);
+    const plain = await open(path, { reducedMotion: "no-preference" }); await plain.context.addInitScript(() => { PointerEvent.prototype.getCoalescedEvents = () => []; }); const fresh = await plain.context.newPage(); await fresh.goto(site.url + sent); await fresh.locator(".cover").waitFor(); await arrived(fresh); const area = await fresh.locator("#picture").boundingBox();
     await fresh.mouse.move(area.x + 30, area.y + 0.2 * area.height); await fresh.mouse.down(); for (const y of [0.2, 0.38, 0.55, 0.72, 0.88]) for (const x of [0.08, 0.92]) await fresh.mouse.move(area.x + x * area.width, area.y + y * area.height, { steps: 5 }); await fresh.locator(".cover").waitFor({ state: "detached", timeout: 2500 }); await fresh.mouse.up(); await plain.context.close();
     // Whoever only looks at it sees the card too, a little later. And with less motion there is nothing to wipe.
     const idle = await open(sent, { reducedMotion: "no-preference" }); await idle.page.locator(".cover").waitFor(); await idle.page.locator(".cover").waitFor({ state: "detached", timeout: 12_000 }); await isDone(idle.page); await idle.context.close();
