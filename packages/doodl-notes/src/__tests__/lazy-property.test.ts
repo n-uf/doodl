@@ -53,10 +53,13 @@ async function run(r: Random, page: LoaderPage, trail: string[]): Promise<void> 
     if (m.state !== "idle") return;
     Object.assign(m, { state: "loading", scripts: m.scripts + 1, failed: false });
   };
-  /** The page has another address: what the loader makes of it. */
+  /** The page has another address. Another path with notes wakes the loader; the same path does not (a load of it that failed is for the person to try again). */
+  let last: string | undefined;
   const arrive = (): void => {
+    const changed = here() !== last;
+    last = here();
     if (m.state === "loaded" || m.state === "unmounted") return;
-    if (stored.has(here())) wake();
+    if (changed && stored.has(last)) wake();
   };
   /** The address has this link at its end. The loader has seen it: what is left of it? */
   const linkSeen = (kind: string, before: string): void => {

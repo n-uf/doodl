@@ -257,10 +257,11 @@ export function createLazy(options: LazyMountOptions, runtime: LazyRuntime): Laz
   }
 
   // ── What the page does meanwhile ──
+  // (Before the path is read: a link of ours is no part of a hash route.)
+  for (const type of ["popstate", "hashchange"]) window.addEventListener(type, () => void (takeLink() && run()), { signal });
   const stopWatching = watchPath((path) => {
     if (hasStoredNotes(path)) run();
   });
-  window.addEventListener("hashchange", () => void (takeLink() && run()), { signal });
   /** The button goes, and all that is listened to. */
   function stop(): void {
     lifetime.abort();
