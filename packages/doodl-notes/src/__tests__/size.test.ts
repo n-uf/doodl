@@ -52,7 +52,7 @@ describe("size budgets (gzip, minified)", () => {
     // Nor of the parts of this package that need the core, or read the notes. (The check sees the files at all.)
     const files = loader.files.map(({ file }: { file: string }) => file);
     expect(files).toEqual(expect.arrayContaining(["notes/lazy-core.ts", "notes/fragment.ts", "notes/storage-key.ts", "notes/editable-guard.ts", "notes/runtime-url.ts"]));
-    expect(files.filter((file: string) => /overlay\.ts|share|storage\.ts|sync|text-flow|dock|layer|anchor/.test(file))).toEqual([]);
+    expect(files.filter((file: string) => /overlay\.ts|icons\.ts|share|storage\.ts|sync|text-flow|dock|layer|anchor/.test(file))).toEqual([]);
     expect(script.coreFiles(embed.files).length).toBeGreaterThan(10);
   }, 120_000);
 
@@ -89,7 +89,7 @@ describe("size budgets (gzip, minified)", () => {
     // The list tells the files of the core apart, or the check below would pass on anything.
     expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "notes/overlay.ts"]));
     for (const file of [
-      ...["polygon", "text", "text-markup", "organic-marker", "presets/standard", "presets/standard-shapes", "presets/standard-tools", "tools/highlighter-tool"].map((name) => `shapes/${name}.ts`),
+      ...["polygon", "polygon/model", "polygon/paint", "text", "text/layout", "text/paint", "text-markup", "text-markup/outline", "organic-marker", "presets/standard", "presets/standard-shapes", "presets/standard-tools", "presets/standard-models", "presets/standard-painters", "tools/highlighter-tool"].map((name) => `shapes/${name}.ts`),
       ...["extract", "text-layer-index", "search", "bind", "caret"].map((name) => `text-layer/${name}.ts`),
       ...["history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "state/parse.ts", "export/to-svg.ts"],
     ]) {

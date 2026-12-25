@@ -67,7 +67,7 @@ export const CORE_ENTRIES = ["@n-uf/doodl", "@n-uf/doodl/shapes"];
 
 /** The parts of the core that no byte of may be in doodl-notes.js, by their place in the core's source. */
 export const UNUSED_CORE =
-  /^(?:shapes\/(?:polygon|text|text-markup|organic-marker|ink-chrome)\.ts|shapes\/presets\/standard(?:-(?:shapes|tools))?\.ts|shapes\/tools\/(?:polygon|text|eraser|highlighter)-tool\.ts|(?:text-layer|history|keyboard|effects|export|state)\/.*)$/;
+  /^(?:shapes\/(?:(?:polygon|text|text-markup)(?:\.ts|\/.*)|(?:organic-marker|ink-chrome)\.ts)|shapes\/presets\/standard(?:-(?:shapes|tools|models|painters))?\.ts|shapes\/tools\/(?:polygon|text|eraser|highlighter)-tool\.ts|(?:text-layer|history|keyboard|effects|export|state)\/.*)$/;
 
 /** Bytes (minified, not gzipped) of each source file in the one output of a metafile, the largest first: those of the core by their place in its source, those of this package under `notes/`. */
 export function bundledFiles(metafile) {
@@ -193,7 +193,7 @@ export async function findNamespaceImports() {
 const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
 
 /** The core's public subpaths: a part of its package name, not a way into its files. */
-const SUBPATH = /^@n-uf\/doodl\/(?:shapes|text-layer|history|keyboard|effects|export|state)$/;
+const SUBPATH = /^@n-uf\/doodl\/(?:render|models|shapes|text-layer|history|keyboard|effects|export|state)$/;
 
 /**
  * The specifiers in `text` (the source of `file`) that reach the core in any way but its package name, `@n-uf/doodl`, or a public subpath of it:
