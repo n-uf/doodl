@@ -12,7 +12,9 @@ import { HOME_FAQ } from "../src/data/faq.ts";
 import { GREETINGS } from "../src/data/greetings.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
+import { INKS, MAX_WORDS, readLink, writeLink } from "../src/design/greetings/link.js";
 import { HINT_SEEN, edit, homePage, installPage } from "../src/design/port.ts";
+import { SAMPLES } from "./greeting-samples.mjs";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const dist = join(app, "dist");
@@ -75,10 +77,58 @@ test("the greeting pages are cards to send: their own head and share card, and n
     assert.equal(meta(html, "twitter:image"), page.image.url);
     const png = await readFile(join(dist, new URL(page.image.url).pathname));
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [page.image.width, page.image.height]);
-    for (const wish of page.wishes) assert.ok(words(html).includes(wish), wish);
+    assert.ok(words(html).includes(page.wishes[0]));
+    assert.deepEqual(JSON.parse(/<script type="application\/json" id="wishes">([\s\S]*?)<\/script>/.exec(html)[1]), page.wishes);
+    for (const wish of page.wishes) assert.ok(wish.length <= MAX_WORDS, wish);
+    for (const { id, name, pen } of page.cards) {
+      assert.match(id, /^[a-z]+$/, "an id that a link can carry");
+      assert.ok(html.includes(`<symbol id="card-${id}"`) && html.includes(`<symbol id="hint-${id}"`) && words(html).includes(name), id);
+      assert.ok(INKS.some((ink) => ink.name === pen), `${id}: there is no pen "${pen}"`);
+    }
+    assert.doesNotMatch([page.title, page.description, ...page.wishes].join(" "), /\b20\d\d\b/, "nothing to change next year");
   }
   // (robots.txt has to let them be read, or a crawler would never see the noindex, nor a network the card.)
   assert.doesNotMatch(await read("robots.txt"), /Disallow/);
+});
+
+test("a card's link: what was drawn comes back, close to where it was", () => {
+  for (const [path, samples] of Object.entries(SAMPLES)) {
+    for (const sample of samples) {
+      const { url, fits } = writeLink(sample, SITE_URL + path), came = readLink(new URL(url).hash);
+      assert.equal(fits, "well");
+      assert.deepEqual([came.card, came.words, came.whole, came.strokes.length], [sample.card, sample.words, true, sample.strokes.length]);
+      came.strokes.forEach((stroke, i) => {
+        const was = sample.strokes[i];
+        assert.deepEqual([stroke.ink, stroke.size, stroke.points[0], stroke.points.at(-1)], [was.ink, was.size, was.points[0], was.points.at(-1)]);
+        for (const { x, y } of stroke.points) assert.ok(was.points.some((p) => Math.hypot(p.x - x, p.y - y) < 1), "no point that was not drawn");
+      });
+    }
+  }
+  // Words of any language, a line that leaves the card, and a pen that was pressed.
+  const odd = { card: "tree", words: "Щастя & <b>здоров’я</b> 🎄", strokes: [{ ink: 6, size: 2, points: [{ x: -40, y: 1200 }, { x: 980, y: -300 }], pressures: [0.25, 1] }] };
+  assert.deepEqual(readLink(writeLink(odd, "").url), { ...odd, whole: true });
+});
+
+test("a card's link that was sent on the first day is read for good", () => {
+  // Never change this address. A change of the format gets a number of its own (link.js).
+  assert.deepEqual(readLink("#card=tree.AQVIZWxsbwIJA2TIAcgBAAA8CwHQD9AP"), {
+    card: "tree", words: "Hello", whole: true,
+    strokes: [{ ink: 1, size: 1, points: [{ x: 50, y: 100 }, { x: 150, y: 100 }, { x: 150, y: 130 }] }, { ink: 3, size: 1, points: [{ x: 1000, y: 1000 }] }],
+  });
+});
+
+test("a card's link that is no card, was cut off, or holds too much", () => {
+  for (const hash of ["", "#", "#doodl=abc", "#card=", "#card=tree", "#card=Tree.AQ", "#card=tree.a b"]) assert.equal(readLink(hash), undefined, hash);
+  const [sample] = SAMPLES["/christmas/"], { url } = writeLink(sample, "");
+  for (let end = "#card=tree.".length; end < url.length - 1; end++) {
+    const cut = readLink(url.slice(0, end));
+    assert.equal(cut.whole, false, `cut at ${end}`);
+    assert.ok(cut.strokes.length <= sample.strokes.length && cut.strokes.every(({ points }) => points.length > 0));
+  }
+  for (const junk of ["_____", "AQAB_w", "AgAA", "AQABB_-_____"]) assert.equal(readLink(`#card=tree.${junk}`).whole, false, junk);
+  // Ink that wanders: first kept a little more loosely, then said to be long, then refused.
+  const wander = (strokes) => ({ card: "tree", words: "", strokes: Array.from({ length: strokes }, (_, i) => ({ ink: 1, size: 0, points: Array.from({ length: 40 }, (_, k) => ({ x: 500 + (i % 9) * 40 + 9 * k + 2 * Math.sin(k * 2), y: 200 + i * 3 + 30 * Math.sin(k / 2) })) })) });
+  assert.deepEqual([20, 90, 300].map((n) => writeLink(wander(n), "").fits), ["well", "long", "no"]);
 });
 
 test("the share card is 1200 x 630, at a new address, with its words", async () => {
@@ -226,9 +276,9 @@ test("an edit that no longer finds its place fails", () => {
 
 test("no cache can pair a new page with an old file of its own: hashed names for good, fixed names revalidated", async () => {
   for (const [key, at] of Object.entries(built)) {
-    assert.match(at, /^\/_design\/[\w-]+\.[0-9a-f]{10}\.(js|html)$/, key);
+    assert.match(at, /^\/_design\/[\w-]+\.[0-9a-f]{10}\.(js|html|woff2)$/, key);
     const name = at.slice(at.lastIndexOf("/") + 1);
-    assert.equal(createHash("sha256").update(await read(at)).digest("hex").slice(0, 10), name.split(".")[1], `${name} is not what its name says`);
+    assert.equal(createHash("sha256").update(await readFile(join(dist, at))).digest("hex").slice(0, 10), name.split(".")[1], `${name} is not what its name says`);
   }
   // Every script of a page is one of them (the analytics script is Vercel's own), and every style is in its page.
   for (const html of Object.values(PAGES)) {
