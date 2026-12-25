@@ -48,6 +48,19 @@ function type(field: HTMLTextAreaElement, text: string): void {
   field.dispatchEvent(new page.win.Event("input", { bubbles: true }));
 }
 
+describe("the document it is put on", () => {
+  it("is the page's own, also when that is given, and no other window's", () => {
+    page = openPage("<iframe></iframe>");
+    const other = page.get<HTMLIFrameElement>("iframe").contentDocument!;
+    expect(() => mount({ document: other })).toThrow(/current window/);
+    expect(() => mount({ document: page.doc.implementation.createHTMLDocument() })).toThrow(/current window/);
+    expect(page.doc.querySelector("doodl-notes")).toBeNull();
+    overlay = mount({ document: page.doc });
+    expect(overlay.host.ownerDocument).toBe(page.doc);
+    expect(overlay.host.isConnected).toBe(true);
+  });
+});
+
 describe("a note, drawn", () => {
   it("is made at the release, on the element under it, with the words there, and its box is open", () => {
     start();

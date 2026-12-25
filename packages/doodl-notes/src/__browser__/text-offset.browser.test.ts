@@ -60,7 +60,7 @@ for (const [width, height] of [
 
       // The anchor is the card.
       const card = cta.closest(".plan")!;
-      const read = (mark: typeof box) => wordsUnder(doc, card, [createRect({ ...mark, style: {} })], canvas);
+      const read = (mark: typeof box) => wordsUnder(card, [createRect({ ...mark, style: {} })], canvas);
       expect(read(box)).toBe(WORDS);
 
       // The same mark in document px is somewhere else.

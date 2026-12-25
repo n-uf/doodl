@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHistory } from "../history";
 import type { Note } from "../notes";
 import { loadNotes, saveNotes, withoutStatus } from "../storage";
@@ -635,14 +635,16 @@ describe("what is stored", () => {
   const fixture = readFileSync(join(__dirname, "fixtures", "example-notes.json"), "utf8");
   const fakeWindow = () => {
     const data = new Map<string, string>();
-    return { win: { localStorage: { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value) } } as unknown as Window, data };
+    vi.stubGlobal("window", { localStorage: { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value) } });
+    return data;
   };
+  afterEach(() => void vi.unstubAllGlobals());
 
   it("reads back a note exactly as it was saved, so that 'the same note' is the same", () => {
-    const { win } = fakeWindow();
+    fakeWindow();
     const doc = parseNotes(fixture);
-    expect(saveNotes(win, "/p", doc)).toBe(true);
-    const loaded = loadNotes(win, "/p");
+    expect(saveNotes("/p", doc)).toBe(true);
+    const loaded = loadNotes("/p");
     expect(loaded.kind).toBe("ok");
     if (loaded.kind !== "ok") return;
     const saved = withoutStatus(doc.notes);
@@ -653,11 +655,11 @@ describe("what is stored", () => {
   });
 
   it("keeps the list of deleted notes next to the notes, reads it back, and has it in no export", () => {
-    const { win, data } = fakeWindow();
+    const data = fakeWindow();
     const doc = parseNotes(fixture);
-    saveNotes(win, "/p", doc, { gone: 5 });
+    saveNotes("/p", doc, { gone: 5 });
     expect(JSON.parse(data.get("doodl-notes:notes:/p")!).deleted).toEqual({ gone: 5 });
-    const loaded = loadNotes(win, "/p");
+    const loaded = loadNotes("/p");
     expect(loaded.kind === "ok" && loaded.deleted).toEqual({ gone: 5 });
     expect(loaded.kind === "ok" && "deleted" in loaded.document).toBe(false);
     // What the person exports is the document, which never has it.
@@ -665,10 +667,10 @@ describe("what is stored", () => {
   });
 
   it("saves a page with no notes left when it has a list of deleted ones", () => {
-    const { win, data } = fakeWindow();
+    const data = fakeWindow();
     const doc = parseNotes(fixture);
-    saveNotes(win, "/p", { ...doc, notes: [] }, { a: 1 });
+    saveNotes("/p", { ...doc, notes: [] }, { a: 1 });
     expect(JSON.parse(data.get("doodl-notes:notes:/p")!)).toMatchObject({ notes: [], deleted: { a: 1 } });
-    expect(loadNotes(win, "/p").kind).toBe("ok");
+    expect(loadNotes("/p").kind).toBe("ok");
   });
 });

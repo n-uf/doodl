@@ -61,9 +61,9 @@ function readSpot(value: unknown): DockSpot | undefined {
   return c && sane(dx) && sane(dy) ? { corner: c, dx, dy, ...(up === true ? { up: true as const } : {}) } : undefined;
 }
 
-export function loadSettings(win: Window): Settings {
+export function loadSettings(): Settings {
   try {
-    const parsed: unknown = JSON.parse(win.localStorage.getItem(SETTINGS_KEY) ?? "{}");
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}");
     if (typeof parsed !== "object" || parsed === null) return {};
     const { keys, min, hint, dock, text, dark } = parsed as Record<string, unknown>;
     const spot = readSpot(dock);
@@ -81,9 +81,9 @@ export function loadSettings(win: Window): Settings {
 }
 
 /** Write `patch` over what is stored (a key set to `undefined` is removed). Returns false when storage is blocked or full. */
-export function saveSettings(win: Window, patch: Settings): boolean {
+export function saveSettings(patch: Settings): boolean {
   try {
-    win.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...loadSettings(win), ...patch }));
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...loadSettings(), ...patch }));
     return true;
   } catch {
     return false;

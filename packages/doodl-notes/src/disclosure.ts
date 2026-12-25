@@ -51,9 +51,9 @@ function isSafe(element: Element): boolean {
 }
 
 /** The disclosures of the page (at most `max`), with how each is now. */
-export function disclosuresOf(doc: Document, max: number): { element: Element; open: boolean }[] {
+export function disclosuresOf(max: number): { element: Element; open: boolean }[] {
   const found: { element: Element; open: boolean }[] = [];
-  for (const element of doc.querySelectorAll(DISCLOSURES)) {
+  for (const element of document.querySelectorAll(DISCLOSURES)) {
     const open = isOpen(element);
     if (open === undefined || !(element.localName === "details" || isSafe(element))) continue;
     found.push({ element, open });

@@ -67,20 +67,16 @@ function textIn(flow: TextFlow, mark: Mark, origin: DOMRect): string {
  *
  * The marks are in the canvas's px: its top-left corner is their origin.
  */
-export function wordsUnder(
-  doc: Document,
-  anchor: Element,
-  shapes: readonly Mark[],
-  canvas: HTMLCanvasElement,
-): string | undefined {
-  const win = doc.defaultView as Window & typeof globalThis;
+export function wordsUnder(anchor: Element, shapes: readonly Mark[], canvas: HTMLCanvasElement): string | undefined {
+  const { body, documentElement, defaultView } = anchor.ownerDocument;
+  const view = defaultView as Window & typeof globalThis;
   let layer: Element | null = anchor;
-  while (layer && layer !== doc.documentElement) {
-    const display = win.getComputedStyle(layer).display;
+  while (layer && layer !== documentElement) {
+    const { display } = view.getComputedStyle(layer);
     if (display !== "inline" && display !== "contents") break;
     layer = layer.parentElement;
   }
-  if (!(layer instanceof win.HTMLElement) || layer === doc.body || holdsUserInput(layer)) return undefined;
+  if (!(layer instanceof view.HTMLElement) || layer === body || holdsUserInput(layer)) return undefined;
   const flow = buildFlow(layer);
   const origin = canvas.getBoundingClientRect();
   // (Each text once, though several marks are on it.)

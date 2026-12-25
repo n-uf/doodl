@@ -22,7 +22,7 @@ function setup(options: Partial<DrawSessionOptions> = {}) {
   const host = page.doc.createElement("doodl-notes");
   page.doc.documentElement.append(host);
   const calls = { onDone: vi.fn(), onMessage: vi.fn(), onEdit: vi.fn(), onCancel: vi.fn(), onSelect: vi.fn(), onOutside: vi.fn(() => false) };
-  session = startDrawSession({ doc: page.doc, root: host.attachShadow({ mode: "open" }), ...calls, ...options });
+  session = startDrawSession({ root: host.attachShadow({ mode: "open" }), ...calls, ...options });
   return { ...calls, canvas: session.canvas };
 }
 const box = (shape: Mark | undefined) => {

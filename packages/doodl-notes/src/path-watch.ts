@@ -11,20 +11,20 @@ import { pagePath } from "./storage";
 export const PATH_POLL_MS = 500;
 
 /** Call `onChange(path)` when the page's path changes. Returns the stop function. */
-export function watchPath(win: Window, onChange: (path: string) => void): () => void {
-  let last = pagePath(win.location);
+export function watchPath(onChange: (path: string) => void): () => void {
+  let last = pagePath(window.location);
   const check = (): void => {
-    const now = pagePath(win.location);
+    const now = pagePath(window.location);
     if (now === last) return;
     last = now;
     onChange(now);
   };
-  win.addEventListener("popstate", check);
-  win.addEventListener("hashchange", check);
-  const timer = win.setInterval(check, PATH_POLL_MS);
+  window.addEventListener("popstate", check);
+  window.addEventListener("hashchange", check);
+  const timer = window.setInterval(check, PATH_POLL_MS);
   return () => {
-    win.removeEventListener("popstate", check);
-    win.removeEventListener("hashchange", check);
-    win.clearInterval(timer);
+    window.removeEventListener("popstate", check);
+    window.removeEventListener("hashchange", check);
+    window.clearInterval(timer);
   };
 }

@@ -27,7 +27,7 @@ const TEXT_ROLES = new Set(["textbox", "searchbox", "combobox"]);
  * An element a person types into. `strict` also counts the inputs that are not typed into (a checkbox, a button
  * input): for the keys that act on a bare letter. The toggle leaves only real text fields alone.
  */
-export function isEditable(doc: Document, target: unknown, strict = true): boolean {
+export function isEditable(target: unknown, strict = true): boolean {
   // A text node is judged by the element it sits in.
   const element = target instanceof Element ? target : (target as Node | null | undefined)?.parentElement;
   if (!element) return false;
@@ -38,20 +38,20 @@ export function isEditable(doc: Document, target: unknown, strict = true): boole
   if (TEXT_ROLES.has((element.getAttribute("role") ?? "").toLowerCase())) return true;
   // A custom element that holds the focus while its insides are hidden (a closed shadow root) may well be a field. The
   // focus is followed into open shadow roots, so a closed one inside an open root counts too.
-  return element.localName.includes("-") && element.shadowRoot === null && deepActive(doc) === element;
+  return element.localName.includes("-") && element.shadowRoot === null && deepActive() === element;
 }
 
 /** The element that has the focus, followed into open shadow roots. */
-export function deepActive(doc: Document): Element | null {
-  let active = doc.activeElement;
+export function deepActive(): Element | null {
+  let active = document.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active;
 }
 
 /** Rule 1: nobody has the focus, or the overlay does. */
-export function focusIsOurs(doc: Document, host: Element, root: ShadowRoot): boolean {
-  const active = deepActive(doc);
-  return !active || active === doc.body || active === doc.documentElement || active === host || active.getRootNode() === root;
+export function focusIsOurs(host: Element, root: ShadowRoot): boolean {
+  const active = deepActive();
+  return !active || active === document.body || active === document.documentElement || active === host || active.getRootNode() === root;
 }
 
 /** Rule 3, the part that does not depend on the state: a bare key, not repeated, not composing. */
