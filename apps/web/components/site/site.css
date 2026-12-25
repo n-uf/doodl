@@ -603,13 +603,8 @@
 .ds .ds-table tbody th {
   font-weight: 600;
 }
-/* code in the cells breaks as in the text (ds-nb), so a long address does not set a column's width; only the names in the
-   first column stay whole where there is room for them */
-@media (min-width: 641px) {
-  .ds .ds-table :is(th, td):first-child code {
-    white-space: nowrap;
-  }
-}
+/* code in the cells, the first column's too, breaks as in the text (ds-nb, ds-nb-wide): a name stays whole, and a long
+   address or a call with its arguments does not set the width of a column, and so of the table */
 
 /* takeaways */
 .ds .ds-takeaways {
@@ -1412,7 +1407,7 @@
   }
 }
 
-/* the smallest phones: a scope longer than the first column breaks at its hyphen instead of pushing the column wider */
+/* the smallest phones: a scope or a call longer than the first column breaks (a scope at its hyphen) instead of pushing the column wider */
 @media (max-width: 380px) {
   .ds .ds-art .ds-table :is(th, td):first-child code > .ds-scope-long:first-child {
     white-space: normal;
