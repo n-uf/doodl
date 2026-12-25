@@ -50,6 +50,7 @@ export interface NotesStore {
   flush(): void;
   /** Write now, waiting or not. */
   write(): void;
+  /** Stop listening. A save that waits is dropped: `flush` first to keep it. */
   destroy(): void;
 }
 
@@ -128,7 +129,8 @@ export function createNotesStore(hooks: StoreHooks): NotesStore {
     if (done.show) {
       const other = done.show.filter((note) => kinds.has(note.id));
       put(done.show.filter((note) => !kinds.has(note.id)));
-      if (other.length) source.unsupported = other as unknown as NotesDocument["unsupported"];
+      // (None: the other tab deleted the last one, and it goes here too.)
+      source.unsupported = other.length ? (other as unknown as NotesDocument["unsupported"]) : undefined;
       hooks.onNotes();
     }
     lastText = storedText(path);
@@ -139,10 +141,14 @@ export function createNotesStore(hooks: StoreHooks): NotesStore {
   }
 
   const flush = (): void => void (saveTimer !== undefined && write());
-  function write(): void {
+  /** No save waits any more. */
+  function dropSave(): void {
     window.clearTimeout(saveTimer);
     saveTimer = undefined;
     window.removeEventListener("pagehide", flush);
+  }
+  function write(): void {
+    dropSave();
     reconcile(true);
   }
 
@@ -188,6 +194,7 @@ export function createNotesStore(hooks: StoreHooks): NotesStore {
     destroy() {
       gone.abort();
       window.clearTimeout(pullTimer);
+      dropSave();
     },
   };
 }
