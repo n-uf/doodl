@@ -91,16 +91,17 @@ async function bundle(subpath: Subpath, names?: readonly string[], without: read
  * `doodl · Council` on 2026-12-25 (`doodl-go-folio-council.md`, `Follow-up: Post-Implementation Budget Calibration`) at
  * ~5 % above their post-R1 measurements (`24b3da2f`), as regression ratchets (not budget to grow into):
  *
- *   headless-full     10,228 B   -> 10,800 B  (11 hooks; R1 off-page undo, gesture history, stale-quote invalidation)
- *   blocks-stream      8,456 B   ->  8,900 B  (full MarginRail + Stream + Card + Data + Keys tabs + icons)
- *   studio-no-pdf     31,038 B   -> 32,600 B  (27 modules; icons already compacted, zero leaks or extra deps)
- *   studio-pdf-addon   8,687 B   ->  9,200 B  (7,836 B beside the studio -> 8,300 B; lazy peer, ref-counted port, onPassword)
+ *   headless-mark-index  2,273 B  ->  2,400 B  (ratcheted after Wave-2C hoist removed src/internal/shape-kind.ts)
+ *   headless-full       10,146 B  -> 10,700 B  (10 modules; ratcheted after Wave-2C hoist)
+ *   blocks-stream        8,456 B  ->  8,900 B  (full MarginRail + Stream + Card + Data + Keys tabs + icons)
+ *   studio-no-pdf       31,093 B  -> 32,600 B  (26 modules; icons already compacted, zero leaks or extra deps)
+ *   studio-pdf-addon     8,738 B  ->  9,200 B  (7,845 B beside the studio -> 8,300 B; lazy peer, ref-counted port, onPassword)
  *
- * Tighten ceilings when `shape-kind.ts` swaps to `@n-uf/doodl-react`'s Wave-2 hoist, and never raise one without approval.
+ * Never raise a ceiling without approval.
  */
 const PROFILES = {
-  "headless-mark-index": { subpath: "./headless", names: ["createMarkIndex", "useMarkIndex"], estimate: 2_500, ceiling: 2_500 },
-  "headless-full": { subpath: "./headless", names: undefined, estimate: 6_200, ceiling: 10_800 },
+  "headless-mark-index": { subpath: "./headless", names: ["createMarkIndex", "useMarkIndex"], estimate: 2_500, ceiling: 2_400 },
+  "headless-full": { subpath: "./headless", names: undefined, estimate: 6_200, ceiling: 10_700 },
   "blocks-tool-rail": { subpath: "./blocks", names: ["ToolRail"], estimate: 2_400, ceiling: 2_400 },
   "blocks-stream": { subpath: "./blocks", names: ["MarginRail", "MarginStream", "MarginCard"], estimate: 6_000, ceiling: 8_900 },
   "studio-no-pdf": { subpath: ".", names: ["DoodleGo"], estimate: 16_000, ceiling: 32_600 },
@@ -177,7 +178,7 @@ describe("what a subpath brings", () => {
 
   it("./headless, the marks alone: nothing else of the studio", async () => {
     const found = await bundle("./headless", ["createMarkIndex", "useMarkIndex"]);
-    expect(found.held.filter((file) => file !== "entry.ts").sort()).toEqual(["src/headless/mark-index.ts", "src/internal/shape-kind.ts"]);
+    expect(found.held.filter((file) => file !== "entry.ts").sort()).toEqual(["src/headless/mark-index.ts"]);
   });
 
   it("./blocks, one block alone: no other part of the studio", async () => {

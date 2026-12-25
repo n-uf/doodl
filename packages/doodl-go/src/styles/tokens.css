@@ -32,6 +32,7 @@
     --dg-tint-mix: 40%;
     --dg-leader: var(--dg-accent);
     --dg-tool-lift: 0%;
+    --dg-tool-lift-on: 48%;
   }
   .dg-root[data-dg-theme="dark"] {
     color-scheme: dark;
@@ -56,6 +57,7 @@
     --dg-tint-mix: 24%;
     --dg-leader: #457ac2;
     --dg-tool-lift: 48%;
+    --dg-tool-lift-on: 0%;
   }
   @media (prefers-color-scheme: dark) {
     .dg-root[data-dg-theme="system"] {
@@ -81,6 +83,7 @@
       --dg-tint-mix: 24%;
       --dg-leader: #457ac2;
       --dg-tool-lift: 48%;
+      --dg-tool-lift-on: 0%;
     }
   }
   @media (prefers-reduced-motion: reduce) {

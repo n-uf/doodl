@@ -565,13 +565,21 @@ describe.each(THEMES)("marks of the studio, %s", (theme) => {
     expect(ratio).toBeGreaterThanOrEqual(3);
   });
 
-  it("the inks of the tool icons are seen on the rail (3:1)", async () => {
+  it("the inks of the tool icons are seen on the rail, unpressed and pressed (3:1)", async () => {
     await mount({ theme });
     const ground = backgroundOf(one(".dg-tools"));
     const faint = all<SVGElement>('.dg-tools button[aria-pressed="false"] .dg-tool-ink').flatMap((ink) => {
       const ratio = contrast(over(rgba(getComputedStyle(ink).stroke), ground), ground);
       return ratio < 3 ? [`${ink.closest("button")!.getAttribute("aria-label")} ${ratio.toFixed(2)}`] : [];
     });
+    for (const label of ["Pencil", "Ellipse"]) {
+      const btn = button(label, ".dg-tools");
+      await click(btn);
+      const ink = one<SVGElement>(`.dg-tools button[aria-label="${label}"] .dg-tool-ink`);
+      const pressedGround = backgroundOf(btn);
+      const ratio = contrast(over(rgba(getComputedStyle(ink).stroke), pressedGround), pressedGround);
+      if (ratio < 3) faint.push(`${label} pressed ${ratio.toFixed(2)}`);
+    }
     note(`faint tool inks, ${theme}`, faint);
     expect(faint).toEqual([]);
   });
@@ -598,6 +606,28 @@ describe("the mode switch", () => {
       textButton(mode, ".dg-bar").click();
       await settle();
       expect(moved(before, boxes(selector))).toEqual([]);
+    }
+  });
+
+  it("keeps bar and strip on screen and controls still across mode switches at intermediate widths", async () => {
+    await mount({ size: { name: "1200x768", width: 1200, height: 768, tier: "lg" } });
+    studioApi().controller.doc.transact("Add", (tx) => tx.add("1", createTextMarkup({ id: "hl", kind: "highlight", rects: [{ x: 30, y: 78, width: 170, height: 28 }], text: "Hello text layer" })), { origin: "user" });
+    studioApi().locate("hl");
+    await settle();
+    const stable = '.dg-bar [aria-label="Mode"] button, .dg-bar button[aria-label="Undo"], .dg-bar button[aria-label="Redo"], .dg-bar button[aria-label^="Margins,"]';
+    for (const width of [880, 920, 1200]) {
+      await resizeTo({ width, height: 768 });
+      expect(grid().scrollWidth, `grid@${width}`).toBeLessThanOrEqual(grid().clientWidth);
+      expect(one(".dg-bar").scrollWidth, `bar@${width}`).toBeLessThanOrEqual(one(".dg-bar").clientWidth);
+      expect(offScreen(".dg-bar"), `bar offScreen@${width}`).toEqual([]);
+      expect(offScreen(".dg-strip"), `strip offScreen@${width}`).toEqual([]);
+      const before = boxes(stable);
+      for (const mode of ["Text", "PDF"]) {
+        textButton(mode, ".dg-bar").click();
+        if (mode === "PDF") await until(() => host.querySelector('.dg-bar button[aria-label="Find"]'));
+        await settle();
+        expect(moved(before, boxes(stable)), `mode ${mode}@${width}`).toEqual([]);
+      }
     }
   });
 });

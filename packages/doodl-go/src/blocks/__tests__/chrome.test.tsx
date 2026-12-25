@@ -402,6 +402,36 @@ describe("PropertyStrip", () => {
     expect(popover.dataset.dgOpen).toBe("false");
   });
 
+  it("closes the compact Arrange popover when the shell resizes out of the compact tier", () => {
+    const observers: Array<(entries: unknown[]) => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: (entries: unknown[]) => void) {
+          observers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    strip();
+    add(rect("a"));
+    select("a");
+    const popover = one<HTMLDivElement>('.dg-popover[aria-label="Arrange"]');
+    press(one('.dg-strip button[aria-label="Arrange"]'));
+    expect(popover.dataset.dgOpen).toBe("true");
+    const notify = (inlineSize: number, blockSize: number): void =>
+      act(() => observers.forEach((cb) => cb([{ contentBoxSize: [{ inlineSize, blockSize }] }])));
+    // Still compact (narrow or short): stays open
+    notify(720, 600);
+    expect(popover.dataset.dgOpen).toBe("true");
+    notify(960, 400);
+    expect(popover.dataset.dgOpen).toBe("true");
+    // Wide and regular height: inline Arrange controls appear, so the compact popover closes
+    notify(900, 600);
+    expect(popover.dataset.dgOpen).toBe("false");
+  });
+
   it("sets the marker's look, unless the host paints the highlights", () => {
     const markerButton = (): HTMLButtonElement | undefined => all(".dg-strip .dg-btn").find((button) => button.textContent === "Marker look");
     const options: StudioOptions = { defaultTool: "text-highlight" };

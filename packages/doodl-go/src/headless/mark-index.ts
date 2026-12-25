@@ -5,19 +5,29 @@
  * paint and once for each place of a mark.
  */
 import { getBoxBounds, resolveBehavior, type Bounds, type DocumentSnapshot, type DoodlDocument, type PageId, type ShapeId } from "@n-uf/doodl";
-import { annotationSchema, type AnnotationShape } from "@n-uf/doodl-react";
+import { ANNOTATION_TYPE_LABELS, annotationSchema, getAnnotationType, type AnnotationShape } from "@n-uf/doodl-react";
 import { createTextLayerIndex, extractTextInShape, type TextLayerIndex } from "@n-uf/doodl/text-layer";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { compareShapeKinds, getShapeKind, getShapeKindLabel } from "../internal/shape-kind";
 import type { MarkEntry, MarkIndex, MarkIndexOptions, MarkText, UseMarkIndexOptions } from "./types";
 
 // ---------------------------------------------------------------------------
 // The index
 // ---------------------------------------------------------------------------
 
+const labelOf = (kind: string): string => (Object.hasOwn(ANNOTATION_TYPE_LABELS, kind) ? ANNOTATION_TYPE_LABELS[kind]! : kind);
+
+/** The branches of the type tree, in display order: text markups, text, freehand, lines, shapes. */
+const BRANCH_ORDER: readonly string[] = ["Highlight", "Underline", "Strikeout", "Squiggly", "Text", "Freehand", "Line / Arrow", "Shapes"];
+
 /** The branches of the type tree that hold several kinds, or a kind this package does not know. */
 const branchOf = (kind: string): string =>
-  kind === "line" || kind === "arrow" ? "Line / Arrow" : /^(text|freehand)/.test(kind) ? getShapeKindLabel(kind) : "Shapes";
+  kind === "line" || kind === "arrow" ? "Line / Arrow" : /^(text|freehand)/.test(kind) ? labelOf(kind) : "Shapes";
+
+const compareBranches = (a: string, b: string): number => {
+  const rank = (label: string): number => BRANCH_ORDER.indexOf(label) + 1 || Infinity;
+  const [first, second] = [rank(a), rank(b)];
+  return first === second ? (a < b ? -1 : Number(a > b)) : first - second;
+};
 
 /**
  * By page, line, then left to right. Each part is a plain comparison of numbers that were made before the sort, so it is
@@ -64,20 +74,24 @@ export function createMarkIndex(
         anchor = top;
         line = height;
       }
-      const type = getShapeKind(shape);
+      const type = getAnnotationType(shape);
       const { id } = shape;
-      entries.push({ id, shape, type, label: getShapeKindLabel(type), pageId, pageNumber, bounds, pageOrder, lineBandId, left, top, ...readText(shape, pageId) });
+      entries.push({ id, shape, type, label: labelOf(type), pageId, pageNumber, bounds, pageOrder, lineBandId, left, top, ...readText(shape, pageId) });
     }
   });
   entries.sort(compareReadingOrder);
 
   const branches = new Map<string, MarkEntry[]>();
-  // (a sort is stable: inside of a branch they stay in reading order once they are put there one by one)
-  for (const type of [...new Set(entries.map((entry) => entry.type))].sort(compareShapeKinds)) if (!branches.has(branchOf(type))) branches.set(branchOf(type), []);
-  for (const entry of entries) branches.get(branchOf(entry.type))!.push(entry);
+  // (entries are already in reading order, so each branch stays in reading order as entries are appended)
+  for (const entry of entries) {
+    const label = branchOf(entry.type);
+    const list = branches.get(label);
+    if (list) list.push(entry);
+    else branches.set(label, [entry]);
+  }
   return {
     entries,
-    groups: [...branches].map(([label, marks]) => ({ label, entries: marks })),
+    groups: [...branches].sort(([a], [b]) => compareBranches(a, b)).map(([label, marks]) => ({ label, entries: marks })),
     byId: new Map(entries.map((entry) => [entry.id, entry])),
   };
 }

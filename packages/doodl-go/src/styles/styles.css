@@ -32,6 +32,7 @@
     --dg-tint-mix: 40%;
     --dg-leader: var(--dg-accent);
     --dg-tool-lift: 0%;
+    --dg-tool-lift-on: 48%;
   }
   .dg-root[data-dg-theme="dark"] {
     color-scheme: dark;
@@ -56,6 +57,7 @@
     --dg-tint-mix: 24%;
     --dg-leader: #457ac2;
     --dg-tool-lift: 48%;
+    --dg-tool-lift-on: 0%;
   }
   @media (prefers-color-scheme: dark) {
     .dg-root[data-dg-theme="system"] {
@@ -81,6 +83,7 @@
       --dg-tint-mix: 24%;
       --dg-leader: #457ac2;
       --dg-tool-lift: 48%;
+      --dg-tool-lift-on: 0%;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -150,10 +153,10 @@
   .dg-bar { grid-area: bar; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--dg-chrome); border-bottom: 1px solid var(--dg-hair); }
   .dg-bar, .dg-strip { overflow: auto hidden; scrollbar-width: none; }
   .dg-bar-start, .dg-bar-center, .dg-bar-end, .dg-set { display: flex; align-items: center; gap: 1px; flex: none; }
-  .dg-bar-start { flex: 0 1 auto; min-width: 150px; gap: 8px; }
+  .dg-bar-start { flex: 0 1 auto; min-width: 0; gap: 8px; }
   .dg-bar-center { flex: 1 0 auto; justify-content: center; gap: 10px; }
   .dg-bar-end { gap: 4px; margin-left: auto; }
-  .dg-title { min-width: 0; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 17px/1.2 var(--dg-font-serif); }
+  .dg-title { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 17px/1.2 var(--dg-font-serif); }
 
   /* PropertyStrip and ArrangeControls */
   .dg-strip { grid-area: strip; z-index: 3; display: flex; align-items: center; padding: 0 12px; background: var(--dg-chrome); border-bottom: 1px solid var(--dg-hair); }
@@ -178,9 +181,8 @@
   .dg-tool-name { flex: 1; }
   .dg-tool-key { padding-right: 9px; font: 500 11px/1 var(--dg-font-mono); }
   [data-dg-rail="wide"] :is(.dg-tool-name, .dg-tool-key) { opacity: 1; }
-  /* An ink of the paper, lighter on the dark rail; a pressed tool stands on --dg-ink, where it is itself */
+  /* An ink of the paper, lifted when its surface is dark: the dark rail, or a pressed tool in the light */
   .dg-tool-ink { stroke: color-mix(in srgb, var(--dg-tool-ink, currentColor), #ffffff var(--dg-tool-lift)); stroke-width: 2.4; transition: stroke var(--dg-fast); }
-  .dg-tool[aria-pressed="true"] .dg-tool-ink { stroke: var(--dg-tool-ink, currentColor); }
   .dg-tool-tint { fill: var(--dg-tool-ink, none); stroke: var(--dg-edge); stroke-width: 1; }
   .dg-touch-only { display: none; }
 
@@ -317,7 +319,7 @@
   @media (hover: hover) {
     .dg-btn:where(:not(.dg-btn-solid, .dg-toast > *, [aria-pressed="true"], [aria-expanded="true"], [aria-disabled="true"])):hover, .dg-tool:where(:not([aria-pressed="true"])):hover, .dg-menu-item:where(:not([aria-disabled="true"])):hover, .dg-card:where(:not([aria-current="true"], [aria-selected="true"])):hover { background-color: var(--dg-hover); }
   }
-  .dg-tool[aria-pressed="true"] { background: var(--dg-ink); color: var(--dg-chrome); }
+  .dg-tool[aria-pressed="true"] { background: var(--dg-ink); color: var(--dg-chrome); --dg-tool-lift: var(--dg-tool-lift-on); }
   .dg-card:is([aria-current="true"], [aria-selected="true"]) { background: var(--dg-soft); }
   [class*="dg-"][aria-disabled="true"] { opacity: .42; cursor: not-allowed; }
 
@@ -325,14 +327,19 @@
   @keyframes dg-locate { from { opacity: 1; scale: 1.15; } 60% { opacity: 1; scale: 1; } }
 
   /* Sizes: the steps of STUDIO_BREAKPOINTS, measured on the shell */
-  @container dg-studio (width < 1320px) { .dg-hide-xl { display: none !important; } }
+  @container dg-studio (width < 1320px) {
+    .dg-hide-xl { display: none !important; }
+    .dg-bar, .dg-bar-center { gap: 4px; }
+    .dg-bar-end { gap: 2px; }
+    .dg-bar .dg-btn:not(.dg-btn-icon) { padding: 0 8px; }
+    .dg-bar-center > .dg-group { gap: 3px; padding: 0 6px; }
+    .dg-title { max-width: 140px; }
+  }
   @container dg-studio (width >= 1180px) and (height >= 440px) { .dg-only-lg { display: none !important; } }
   @container dg-studio (width < 1180px) {
     .dg-hide-lg { display: none !important; }
-    .dg-bar, .dg-bar-center { gap: 6px; }
-    .dg-bar-center > .dg-group { padding: 0 8px; }
-    /* As much as there is beside the PDF's controls at 1024px: the switch after it stays where it is in both modes */
-    .dg-title { max-width: 140px; }
+    .dg-context { width: 112px; }
+    .dg-strip > .dg-group { gap: 5px; padding: 0 8px; }
   }
   @container dg-studio (width >= 860px) and (height >= 440px) { .dg-only-md { display: none !important; } }
   @container dg-studio (width >= 560px) { .dg-only-sm { display: none !important; } }
@@ -343,8 +350,6 @@
     .dg-margins { grid-area: auto; position: absolute; z-index: 20; inset: var(--dg-mar-top) 0 0 auto; width: var(--dg-mar); box-shadow: var(--dg-lift); }
     /* (not moved away, which would make the grid wider than it is: what is in them keeps its width, so it looks the same) */
     [data-dg-margins="closed"] > .dg-margins { width: 0; }
-    .dg-title { max-width: 300px; }
-    .dg-bar-start { flex: none; min-width: 0; }
     .dg-context { width: 104px; }
     .dg-context > .dg-icon { display: none; }
     .dg-group { gap: 5px; padding: 0 8px; }

@@ -4,7 +4,7 @@ import { ANNOTATION_TOOL_DEFINITIONS, type AnnotationShape, type AnnotationToolI
 import { createEllipse, createFreehand, createLine, createPolygon, createRect, createText, createTextMarkup } from "@n-uf/doodl/shapes";
 import { act } from "react";
 import { describe, expect, it } from "vitest";
-import { FOLIO_TOOL_SECTIONS, getDefaultToolStyle } from "../palette";
+import { FOLIO_MARKUP_TINTS, FOLIO_TOOL_SECTIONS, getDefaultToolStyle } from "../palette";
 import { useStudioController } from "../studio-controller";
 import { sanitizeStylePatch, useToolProperties } from "../tool-properties";
 import type { ToolStylePatch } from "../types";
@@ -172,7 +172,7 @@ describe("the controls of a tool or a mark", () => {
 
   it("make one step of a slider's moves, and set a text's font and colour", () => {
     const { doc, hook } = strip("select", [createText({ id: "c", x: 1, y: 1, text: "Note", fontSize: 12, fontFamily: "serif" })]);
-    doc.clearHistory();
+    act(() => doc.clearHistory());
     for (const fontSize of [14, 16, 18]) act(() => void hook.now.set({ fontSize, fill: "#123456" }, { coalesceKey: "size" }));
     expect(doc.getShape("c")).toMatchObject({ fontSize: 18, style: { fill: "#123456" } });
     act(() => void doc.undo());
@@ -199,5 +199,11 @@ describe("Folio's tools", () => {
 
   it("each begin with a style that shows", () => {
     for (const preset of ["folio", "classic"] as const) for (const tool of TOOLS) expect(isDegenerate(getDefaultToolStyle(tool, preset)), `${preset} ${tool}`).toBe(false);
+  });
+
+  it("give every markup tint a colour that shows under multiply on paper", () => {
+    for (const { name, value } of FOLIO_MARKUP_TINTS) {
+      expect(value.toLowerCase(), name).not.toBe("#ffffff");
+    }
   });
 });

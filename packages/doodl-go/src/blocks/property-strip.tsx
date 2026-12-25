@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement, typ
 import { FOLIO_DRAWING_INKS, FOLIO_MARKUP_TINTS } from "../headless/palette";
 import { guardAriaDisabled } from "../headless/shortcuts";
 import { useToolProperties } from "../headless/tool-properties";
-import type { StudioController, ToolProperties } from "../headless/types";
+import { STUDIO_BREAKPOINTS, type StudioController, type ToolProperties } from "../headless/types";
 import { ArrangeControls } from "./arrange-controls";
 import { ArrangeFrontIcon, MarkerFxIcon, ToolIcon } from "./icons";
 import { MarkerLook } from "./marker-look";
@@ -183,6 +183,24 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
   if (wanted && !has(wanted)) setOpened(null);
   const opened = wanted && has(wanted) ? wanted : null;
   const opens = (name: Panel) => (isOpen: boolean) => setOpened(isOpen ? name : null);
+
+  // When the studio grows out of the compact tier (where Arrange has its six inline buttons), close the compact popover.
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (opened !== "arrange" || !shell) return;
+    const { width: w, height: h } = STUDIO_BREAKPOINTS;
+    const check = (width: number, height: number): void => {
+      if (width >= w.md && height >= h.short) setOpened(null);
+    };
+    check(shell.clientWidth, shell.clientHeight);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const box = entry?.contentBoxSize[0];
+      if (box) check(box.inlineSize, box.blockSize);
+    });
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [opened, shellRef]);
 
   const { fill, fillOpacity = 1, stroke, strokeWidth = 2 } = style;
   const isClosed = has("fill") && has("stroke");

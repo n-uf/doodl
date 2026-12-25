@@ -9,11 +9,9 @@ vi.mock("pdfjs-dist", () => (load("pdfjs-dist"), { GlobalWorkerOptions: {} }));
 vi.mock("@n-uf/doodl-react-pdf", () => (load("doodl-react-pdf"), {}));
 
 const SRC = fileURLToPath(new URL("../../", import.meta.url));
-const sources = ["headless", "internal"].flatMap((folder) =>
-  readdirSync(SRC + folder)
-    .filter((name) => /\.tsx?$/.test(name))
-    .map((name) => ({ name: `${folder}/${name}`, code: readFileSync(`${SRC}${folder}/${name}`, "utf8") }))
-);
+const sources = readdirSync(`${SRC}headless`)
+  .filter((name) => /\.tsx?$/.test(name))
+  .map((name) => ({ name: `headless/${name}`, code: readFileSync(`${SRC}headless/${name}`, "utf8") }));
 
 afterEach(() => vi.unstubAllGlobals());
 
