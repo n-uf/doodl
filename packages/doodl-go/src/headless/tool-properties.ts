@@ -1,9 +1,8 @@
 /** Which controls a tool or a mark has, and what they change: the selected marks, or what the tool draws next. */
 import { resolveBehavior, type BaseShape, type DoodlDocument, type ShapeStyle, type TextStyle } from "@n-uf/doodl";
-import { useDocument, type AnnotationShape, type AnnotationToolId } from "@n-uf/doodl-react";
+import { getAnnotationType, useDocument, type AnnotationShape, type AnnotationToolId } from "@n-uf/doodl-react";
 import type { TextShape } from "@n-uf/doodl/shapes";
 import { useMemo } from "react";
-import { getShapeKind } from "../internal/shape-kind";
 import type { StudioController, ToolProperties, ToolPropertyKind, ToolStylePatch, ToolStylePreset } from "./types";
 
 type Doc = DoodlDocument<AnnotationShape>;
@@ -38,7 +37,7 @@ function propertiesOf(kind: string): readonly ToolPropertyKind[] {
   }
 }
 
-const kindOf = (shape: AnnotationShape): string => (shape.type === "freehand" && shape.closed ? "highlighter" : getShapeKind(shape));
+const kindOf = (shape: AnnotationShape): string => (shape.type === "freehand" && shape.closed ? "highlighter" : getAnnotationType(shape));
 
 const isPainted = (color: string | undefined): boolean => !!color && color !== "none";
 const isStroked = ({ stroke, strokeWidth = 2 }: ShapeStyle): boolean => isPainted(stroke) && strokeWidth > 0;

@@ -70,8 +70,8 @@ const PAPER_INK = "#1e1d1b";
 /** Folio's inks and tints, and the two ends of what a user can pick. */
 const MARK_COLOURS = [
   "#1f2a38", "#2b5fa8", "#b3322b", "#176650", "#7a5230", "#6a4a9c",
-  "#f5c82e", "#f08fa6", "#9ccb5a", "#7cc0ea", "#f6a65b", "#ffffff",
-  "#000000", "#0000ff",
+  "#f5c82e", "#f08fa6", "#9ccb5a", "#7cc0ea", "#f6a65b", "#c4bfb2",
+  "#000000", "#0000ff", "#ffffff",
 ];
 
 describe.each(FILES)("%s", (name) => {
@@ -175,11 +175,26 @@ describe.each(["light", "dark"] as const)("contrast, %s theme", (theme) => {
     expect(contrast(rgb(paper["--dg-accent"]), rgb(t["--dg-paper"]))).toBeGreaterThanOrEqual(3);
   });
 
-  it("shows the inks of the tools on the rail (3:1)", () => {
+  it("shows the inks of the tools on the rail, unpressed and pressed (3:1)", () => {
     expect(declarations(block(css["styles.css"], "\n  .dg-tool-ink {")).stroke).toBe("color-mix(in srgb, var(--dg-tool-ink, currentColor), #ffffff var(--dg-tool-lift))");
+    expect(declarations(block(css["styles.css"], '\n  .dg-tool[aria-pressed="true"] {'))["--dg-tool-lift"]).toBe("var(--dg-tool-lift-on)");
     const lift = parseFloat(t["--dg-tool-lift"]!) / 100;
+    const pressedLift = parseFloat(t["--dg-tool-lift-on"]!) / 100;
     expect(lift > 0).toBe(theme === "dark");
-    for (const ink of MARK_COLOURS.slice(0, 6)) expect(contrast(over([255, 255, 255], lift, rgb(ink)), rgb(t["--dg-chrome"])), ink).toBeGreaterThanOrEqual(3);
+    expect(pressedLift > 0).toBe(theme === "light");
+    for (const ink of MARK_COLOURS.slice(0, 6)) {
+      expect(contrast(over([255, 255, 255], lift, rgb(ink)), rgb(t["--dg-chrome"])), `${ink} unpressed`).toBeGreaterThanOrEqual(3);
+      expect(contrast(over([255, 255, 255], pressedLift, rgb(ink)), rgb(t["--dg-ink"])), `${ink} pressed`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("keeps Chalk tint visible on paper under multiply with AA text contrast", () => {
+    const paper = rgb(t["--dg-paper"]);
+    const chalk = rgb("#c4bfb2");
+    const blended = paper.map((channel, i) => 0.75 * ((chalk[i]! / 255) * channel) + 0.25 * channel) as Rgb;
+    const distance = Math.hypot(blended[0] - paper[0], blended[1] - paper[1], blended[2] - paper[2]);
+    expect(distance).toBeGreaterThan(50);
+    expect(contrast(rgb(PAPER_INK), blended)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keeps a quote readable under a highlight of any colour, on a card chosen or not", () => {

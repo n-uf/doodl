@@ -303,8 +303,12 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
       }
       const [page] = routed.step.pageIds;
       inRoutedTravel.current = true;
-      const isDone = doc[direction](page);
-      inRoutedTravel.current = false;
+      let isDone: boolean;
+      try {
+        isDone = doc[direction](page);
+      } finally {
+        inRoutedTravel.current = false;
+      }
       // (a drawing under way takes back its own last point first, and the step stays where it is)
       if (doc.historyState(page) !== before && routedStep.get(doc) === routed) setRouted(doc, { ...routed, mode: direction === "undo" ? "redo" : "undo" });
       return isDone;

@@ -4,7 +4,7 @@ import { createRect, type RectShape } from "@n-uf/doodl/shapes";
 import { serializeState } from "@n-uf/doodl/state";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import React, { act, createRef, StrictMode, useEffect } from "react";
+import React, { act, createRef, StrictMode, useEffect, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMarkTextCache } from "../../headless/mark-index";
@@ -64,13 +64,16 @@ const scrollTo = vi.fn();
 
 const Studio = ({ options, ...desk }: PdfModeDeskProps & { options?: Partial<StudioOptions> }) => {
   const { adapter, ...given } = pdfMode({ worker: "/w.mjs", initialViewMode: desk.initialViewMode });
-  studio = useStudioController({ pdf: { adapter, ...given }, ...options });
+  const controller = useStudioController({ pdf: { adapter, ...given }, ...options });
+  useLayoutEffect(() => {
+    studio = controller;
+  });
   const Desk: React.ComponentType<PdfModeDeskProps> = adapter.Desk;
   const Controls = adapter.Controls!;
   return (
-    <StudioProvider controller={studio}>
+    <StudioProvider controller={controller}>
       <Controls />
-      {studio.mode === "pdf" && <Desk {...given} {...desk} />}
+      {controller.mode === "pdf" && <Desk {...given} {...desk} />}
     </StudioProvider>
   );
 };

@@ -13,14 +13,14 @@ export const FOLIO_DRAWING_INKS = [
   { name: "Violet", value: "#6a4a9c" },
 ] as const;
 
-/** Tints to mark text with. */
+/** Tints to mark text with. Chalk is warm stone rather than pure white so it stays visible under paper `multiply`. */
 export const FOLIO_MARKUP_TINTS = [
   { name: "Marigold", value: "#f5c82e" },
   { name: "Rose", value: "#f08fa6" },
   { name: "Leaf", value: "#9ccb5a" },
   { name: "Sky", value: "#7cc0ea" },
   { name: "Apricot", value: "#f6a65b" },
-  { name: "Chalk", value: "#ffffff" },
+  { name: "Chalk", value: "#c4bfb2" },
 ] as const;
 
 /** The rail by mode: text markup first to read a PDF, shapes first to draw. All fifteen tools are in both. */

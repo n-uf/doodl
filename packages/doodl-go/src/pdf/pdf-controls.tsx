@@ -107,7 +107,7 @@ export function PdfControls({
         <span className="dg-page-count">of {numPages}</span>
         {button("Next page", iconButton, disabled || currentPage >= numPages, () => onPageChange(currentPage + 1), <NextIcon />)}
       </div>
-      <div className="dg-group">
+      <div className="dg-group dg-hide-lg">
         <div className="dg-seg" role="group" aria-label="View">
           {view("scroll", "Scroll pages", <ScrollViewIcon />)}
           {view("single", "Single page", <SingleViewIcon />)}
@@ -119,7 +119,7 @@ export function PdfControls({
         {button("Zoom in", iconButton, disabled || scale >= maxScale, onZoomIn, <PlusIcon />)}
         {button(
           fitTitle,
-          "dg-btn dg-fit",
+          "dg-btn dg-fit dg-hide-lg",
           disabled,
           onFitCycle,
           <>

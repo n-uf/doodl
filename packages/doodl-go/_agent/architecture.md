@@ -23,7 +23,6 @@ flowchart TD
 | `src/blocks` | the parts, each usable alone: bar, tool rail, property strip, sheet, margins, leader line, popover, toast |
 | `src/pdf` | `pdfMode()`, the desk, its controls and find bar, the worker, and the text of pages that are not on screen |
 | `src/styles` | `tokens.css`, `styles.css`, `pdf.css`: public files, copied to `dist` as they are |
-| `src/internal` | the kinds of shapes, until they are in a lower package |
 
 The DOM is `.dg-root` (the host's size, the theme) > `.dg-shell` (the size container `dg-studio`) > `.dg-grid` (the layout) >
 the parts. Popovers, the toast and the leader line are in the grid too, so nothing leaves the studio.

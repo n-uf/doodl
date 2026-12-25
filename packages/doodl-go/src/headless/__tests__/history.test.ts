@@ -379,6 +379,22 @@ describe("undo of what changed several pages", () => {
       expect(idsOf(doc)).toEqual([[], ["b"]]);
       hook.unmount();
     });
+
+    it("clears routed-travel state if doc.undo throws during routed travel", () => {
+      const hook = start(["1", "2"]);
+      const { doc } = hook.now;
+      add(doc, "2", "b");
+      run(() => hook.now.clear("document"));
+      vi.spyOn(doc, "undo").mockImplementationOnce(() => {
+        throw new Error("boom");
+      });
+      expect(() => run(hook.now.undo)).toThrow("boom");
+      // Subsequent undo by somebody else on page 2 must still be observed (inRoutedTravel was reset).
+      expect(hook.now.history.undoLabel).toBe("Clear");
+      expect(run(() => doc.undo("2"))).toBe(true);
+      expect(hook.now.history).toBe(doc.getSnapshot().history);
+      hook.unmount();
+    });
   });
 
   it("ends with a loaded drawing on the pages that changed, and on no others", () => {
