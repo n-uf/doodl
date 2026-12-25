@@ -45,6 +45,8 @@ footer { grid-row: 3; padding: 0 0 16px; font-size: 13.5px; }
 .card::before, .card::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: calc(var(--side) * 0.022); background: var(--card); box-shadow: 0 2px 4px rgb(var(--shade) / 0.3), 0 14px 26px rgb(var(--shade) / 0.32), 0 36px 60px rgb(var(--shade) / 0.3); }
 .card::before { z-index: -2; background: #f1e6d2; rotate: 2.2deg; box-shadow: 0 10px 26px rgb(var(--shade) / 0.3); }
 .picture { position: relative; width: var(--side); height: var(--side); overflow: hidden; border-radius: calc(var(--side) * 0.012); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* (A fine edge: white paper on the card is seen by it.) */
+.picture::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px rgb(35 38 77 / 0.1); pointer-events: none; }
 .picture > :where(svg, canvas, div) { position: absolute; inset: 0; width: 100%; height: 100%; } .picture > svg { pointer-events: none; }
 /* (What a doodl-notes link of 24 December 2026 was drawn on, at the size it had: greeting.js.) */
 #sheet { inset: auto 0 0; height: auto; aspect-ratio: 1050 / 444; pointer-events: none; }
@@ -62,7 +64,7 @@ footer { grid-row: 3; padding: 0 0 16px; font-size: 13.5px; }
 #by { position: absolute; left: 50%; top: 50%; width: max-content; translate: -50% -50%; font: 400 calc(var(--side) * 0.064) / 1 var(--script); letter-spacing: 0; white-space: nowrap; rotate: -5deg; } #by[data-size="short"] { font-size: calc(var(--side) * 0.09); } #by[data-size="long"] { font-size: calc(var(--side) * 0.047); } #by[data-size="longer"] { font-size: calc(var(--side) * 0.034); }
 #sign { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: #6a6684; transition: background-color 0.2s ease, color 0.2s ease; } #sign:hover { background: rgb(35 38 77 / 0.06); color: var(--coal); }
 #sign span { display: flex; align-items: center; gap: 0.35em; white-space: nowrap; font: 600 max(13.5px, calc(var(--side) * 0.029)) / 1 var(--hand); transition: opacity 0.2s ease; } .sig:not([data-empty]) #sign span { opacity: 0; } html.make .sig[data-empty] #by { opacity: 0; } #sign svg { width: 1.6em; height: 1.6em; }
-#sign svg, .tag svg, .tool:not(.stick) svg, .again svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .tag svg, .tool svg { width: 24px; height: 24px; }
+#sign svg, .tag svg, .tool:not(.bin) svg, .again svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .tag svg, .tool svg { width: 24px; height: 24px; }
 /* Two ways to a wish: a tag at the card's edge. */
 .tag { position: absolute; z-index: 3; left: 50%; bottom: -34px; translate: -50% 0; display: flex; padding: 3px; border-radius: 15px; background: var(--coal); color: #fff; box-shadow: 0 3px 6px rgb(var(--shade) / 0.34), 0 8px 16px rgb(var(--shade) / 0.3); }
 .tag button { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px 0 10px; border: 0; border-radius: 12px; background: none; font: 600 15.5px/1 var(--hand); white-space: nowrap; transition: background-color 0.2s ease; } .tag button:hover { background: rgb(255 255 255 / 0.13); } .tag button[aria-expanded="true"] { background: rgb(255 255 255 / 0.2); } .tag svg { width: 20px; height: 20px; } .tag button:focus-visible { outline-offset: 1px; }
@@ -91,7 +93,12 @@ footer { grid-row: 3; padding: 0 0 16px; font-size: 13.5px; }
 .size { position: relative; display: grid; place-items: center; height: 40px; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; } .size i { width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; opacity: 0.55; transition: opacity 0.2s ease; }
 .size::after { content: ""; position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; translate: -50% -50%; border-radius: 50%; box-shadow: inset 0 0 0 2px currentColor; opacity: 0; scale: 0.7; transition: opacity 0.2s ease, scale 0.3s var(--ease); }
 .size:hover i { opacity: 0.85; } .size:has(:checked) i { opacity: 1; } .size:has(:checked)::after { opacity: 1; scale: 1; }
-.tool { display: grid; place-items: center; width: 48px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; transition: opacity 0.2s ease, background-color 0.2s ease; } .tool:hover, .tool[aria-expanded="true"] { background: rgb(var(--shade) / 0.24); } .tool:disabled { opacity: 0.4; background: none; cursor: default; } .stick svg { width: 36px; height: 24px; overflow: visible; filter: drop-shadow(0 1px 1px rgb(var(--shade) / 0.5)); } .letters { font: 600 21px/1 var(--hand); }
+.tool { display: grid; place-items: center; width: 48px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; transition: opacity 0.2s ease, background-color 0.2s ease; } .tool:hover { background: rgb(var(--shade) / 0.24); } .tool:disabled { opacity: 0.4; background: none; cursor: default; }
+.tool svg { width: 32px; height: 32px; stroke-width: 3.1; filter: drop-shadow(0 1.5px 1.5px rgb(var(--shade) / 0.5)); } .bin svg { width: 38px; height: 38px; overflow: visible; } .crumpled { transition: translate 0.35s var(--ease), rotate 0.35s var(--ease); transform-origin: 24px 18px; } .bin:not(:disabled):hover .crumpled { translate: 0 -3px; rotate: 6deg; }
+/* The stickers and the letters: two tiles of paper, as large as the pens are long. */
+.tile { position: relative; display: grid; place-items: center; width: 50px; height: 50px; margin: 5px 1px 6px; padding: 0; border: 0; border-radius: 13px; background: var(--card); color: var(--coal); box-shadow: 0 2px 3px rgb(var(--shade) / 0.42), 0 5px 10px rgb(var(--shade) / 0.32); transition: box-shadow 0.25s ease, background-color 0.2s ease; } .tile:hover { background: #fff; box-shadow: 0 2px 3px rgb(var(--shade) / 0.42), 0 8px 16px rgb(var(--shade) / 0.5); } .tile[aria-expanded="true"] { background: #fff; box-shadow: 0 0 0 3px var(--pick), 0 5px 10px rgb(var(--shade) / 0.32); }
+.stick svg { position: absolute; overflow: visible; filter: drop-shadow(0 1px 1.5px rgb(35 38 77 / 0.38)); transition: rotate 0.35s var(--ease), scale 0.35s var(--ease); } .stick svg:first-child { right: 3px; top: 3px; width: 27px; height: 27px; rotate: 14deg; } .stick svg:last-child { left: 4px; bottom: 6px; width: 38px; height: 23px; rotate: -7deg; } .stick:hover svg:first-child { rotate: 26deg; scale: 1.08; } .stick:hover svg:last-child { rotate: 2deg; scale: 1.06; }
+.letters { font: 600 27px/1 var(--hand); letter-spacing: -0.04em; }
 
 /* ---------- sending ---------- */
 .acts { display: flex; gap: 12px; }
@@ -102,7 +109,7 @@ footer { grid-row: 3; padding: 0 0 16px; font-size: 13.5px; }
 .bit { position: fixed; z-index: 3; width: 12px; height: 12px; pointer-events: none; }
 
 /* A low window (a small laptop): the shelf gives way, so that all of it is in sight. */
-@media (min-width: 1020px) and (min-aspect-ratio: 11 / 10) and (max-height: 800px) { header { height: 52px; } .shelf { width: min(100%, 318px); gap: 10px 16px; margin: 18px 0 20px; } .name { margin-top: 5px; font-size: 14px; } .words p { margin-top: 8px; font-size: 16px; } .do { height: 54px; } .said { margin-top: 14px; font-size: 14.5px; } footer { padding-bottom: 12px; } .size { height: 34px; } .tool { height: 38px; } .tray { padding: 9px 0 6px; } }
+@media (min-width: 1020px) and (min-aspect-ratio: 11 / 10) and (max-height: 800px) { header { height: 52px; } .shelf { width: min(100%, 318px); gap: 10px 16px; margin: 18px 0 20px; } .name { margin-top: 5px; font-size: 14px; } .words p { margin-top: 8px; font-size: 16px; } .do { height: 54px; } .said { margin-top: 14px; font-size: 14.5px; } footer { padding-bottom: 12px; } .size { height: 34px; } .tool { height: 38px; } .tile { width: 47px; height: 44px; margin: 3px 2px 4px; } .tray { padding: 9px 0 6px; } }
 
 /* ---------- a narrow window: everything in one column, the card as wide as it may be ---------- */
 @media (max-width: 1019px), (max-aspect-ratio: 11 / 10) {
@@ -116,10 +123,10 @@ footer { grid-row: 3; padding: 0 0 16px; font-size: 13.5px; }
   /* The pens stand in the tray, their nibs up. */
   .tray { width: min(100%, 430px); margin: 54px 0 0; padding: 0; border-radius: 20px; }
   .pens { justify-self: stretch; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: -14px; padding: 0 8px; height: 72px; clip-path: inset(-20px 0 0 0); } .pen { width: auto; height: 72px; } .pen svg { top: 16px; translate: -50% 0; rotate: 0deg; filter: drop-shadow(2px 2px 2px rgb(var(--shade) / 0.45)); } .pen:hover svg { transform: none; } .pen:has(:checked) svg { transform: translateY(-15px); }
-  .more { flex-wrap: nowrap; justify-content: space-evenly; justify-self: stretch; width: auto; margin: 0; padding: 4px 6px; background: rgb(var(--shade) / 0.2); border-radius: 0 0 20px 20px; } .sizes { width: 114px; } .size { height: 44px; } .tool { width: 42px; }
+  .more { flex-wrap: nowrap; justify-content: space-evenly; justify-self: stretch; width: auto; margin: 0; padding: 4px 6px; background: rgb(var(--shade) / 0.2); border-radius: 0 0 20px 20px; } .sizes { width: 105px; } .size { height: 50px; } .more { align-items: center; } .tool { width: 42px; height: 50px; } .tile { width: 52px; height: 46px; margin: 3px 0 5px; }
   .acts { justify-content: center; } .do { font-size: 19px; padding: 0 20px; } .do.main { flex: 0 1 260px; min-width: 0; } .said { max-width: 30em; margin-inline: auto; }
 }
-@media (max-width: 350px) { .tag button { gap: 5px; padding: 0 10px 0 7px; font-size: 14px; } .wish { padding: 5px 10px; font-size: 15px; } .sizes { width: 100px; } .tool { width: 39px; } .paper { width: 28px; } .do { padding: 0 14px; font-size: 18px; } }
+@media (max-width: 350px) { .tag button { gap: 5px; padding: 0 10px 0 7px; font-size: 14px; } .wish { padding: 5px 10px; font-size: 15px; } .sizes { width: 90px; } .tool { width: 38px; } .tile { width: 48px; } .paper { width: 28px; } .do { padding: 0 14px; font-size: 18px; } }
 /* A window that is wide and low, as a phone held sideways: the page is scrolled, and the card fits into the window. */
 @media (max-width: 1019px) and (max-height: 540px) and (orientation: landscape) { :root { --side: 300px; } }
 

@@ -1,6 +1,6 @@
 // The Christmas cards' pictures, by the ids in src/data/greetings.ts. Links that were sent show them again, so what is
 // drawn on has to stay where it is: a change of a picture moves nothing.
-import { arrow, dashes, disc, house, land, paper, type Picture, plain, put, says, sheet, sky, spruce, stars } from "./paper.ts";
+import { allYours, arrow,dashes, disc, house, land, paper, type Picture, plain, put, says, sheet, sky, spruce, stars } from "./paper.ts";
 
 const tier = (top: number, foot: number, half: number) => `M0 ${top}C${half * 0.2} ${top + (foot - top) * 0.45} ${half * 0.55} ${foot - 18} ${half} ${foot}Q${half * 0.5} ${foot + 15} 0 ${foot + 9}Q${-half * 0.5} ${foot + 15} ${-half} ${foot}C${-half * 0.55} ${foot - 18} ${-half * 0.2} ${top + (foot - top) * 0.45} 0 ${top}Z`;
 const bigTree = `<path d="M-11-24h22V14h-22Z" fill="#6e3d22"/>${paper(tier(-168, -20, 112), "#11604f", 0.5)}${paper(tier(-212, -74, 90), "#19765a", 0.5)}${paper(tier(-248, -128, 67), "#228b65", 0.5)}${paper(tier(-276, -180, 44), "#2fa173", 0.5)}`;
@@ -76,7 +76,7 @@ const snow: Picture = {
 const flake = (s: number) => `<g transform="scale(${s})" fill="none" style="stroke:var(--seam,#bfe8d3)" stroke-width="6" stroke-linecap="round">${[0, 60, 120, 180, 240, 300].map((a) => `<path transform="rotate(${a})" d="M0 0V-50M0-30L-14-43M0-30L14-43"/>`).join("")}</g>`;
 const green: Picture = {
   scene: plain("#0f5a45", "#6cc09e", put(118, 118, 0.7, flake(1)) + put(882, 118, 0.5, flake(1)) + put(118, 882, 0.5, flake(1)) + put(882, 882, 0.7, flake(1), 30)),
-  hint: says(500, 490, "All yours"),
+  hint: allYours,
 };
 
 export const christmas: Readonly<Record<string, Picture>> = { tree, snowman, deer, socks, snow, green };

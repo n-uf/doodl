@@ -27,7 +27,7 @@ export const SIZES = [
   { name: "Medium", width: 18 },
   { name: "Broad", width: 42 },
 ];
-/** The colours of the plain card. The first place is the card's own. `seam`: of the stitches near its edge. */
+/** The colours of the plain card. The first place is the card's own. `seam`: of the stitches near its edge; `isLight`: white is not seen on it. */
 export const PAPERS = [
   { name: "The card’s own" },
   { name: "Pine", color: "#0f5a45", seam: "#6cc09e" },
@@ -35,9 +35,9 @@ export const PAPERS = [
   { name: "Night", color: "#1d2370", seam: "#8d97ec" },
   { name: "Violet", color: "#3b1f78", seam: "#9a7be0" },
   { name: "Teal", color: "#1b7083", seam: "#8fd3dd" },
-  { name: "Gold", color: "#eba923", seam: "#fff0bd" },
+  { name: "Gold", color: "#eba923", seam: "#fff0bd", isLight: true },
   { name: "Rose", color: "#d95c8a", seam: "#ffd0e0" },
-  { name: "Snow", color: "#fffaf0", seam: "#c9bfa8" },
+  { name: "Snow", color: "#ffffff", seam: "#c3c8dc", isLight: true },
 ];
 
 /** Chat and mail programs cut long links: Telegram's messages end at 4,096 characters, others at about 8,000. */
