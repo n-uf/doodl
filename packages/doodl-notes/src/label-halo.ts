@@ -1,6 +1,6 @@
 /**
  * The halo of a note's text: a thin outline in the colour of the page behind the text, so the text (in the note's
- * colour) reads over the page's own text. The outline is the CSS in `overlay-css.ts` (a `text-shadow` of `--halo`);
+ * colour) reads over the page's own text. The outline is the CSS in `overlay.css` (a `text-shadow` of `--halo`);
  * this file says what `--halo` is for a note.
  *
  * - The colour is what is behind the text's middle: the elements under that point, top first (`elementsFromPoint`,

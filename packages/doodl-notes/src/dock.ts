@@ -20,7 +20,7 @@
  *   action has a key names it ("Add note (⌥⇧D)", as `comboLabel` writes the toggle key; "Box (B)", "Yellow (3)", "Done
  *   (Esc)", "Undo (⌘Z)", "Select (V, hold ⌘)": see `hold.ts`), and with them off (the person's switch, or the site's
  *   `keys: false`) the tooltips name no key. The line above the adding bar says "Esc to finish" and, with the shortcuts on,
- *   "hold ⌘ to select" (or "hold Ctrl"). The bar is 44 px high either way (see `SIZE` in `overlay-css.ts`);
+ *   "hold ⌘ to select" (or "hold Ctrl"). The bar is 44 px high either way (see "The bar's size" in `overlay.css`);
  * - minimized (the menu's "Minimize to a strip", remembered per site as `min`): while idle the bar is folded to a strip, 12 px
  *   wide and as high as the bar, flush against the side edge of the corner it is in (a top or bottom corner too: the
  *   left or the right edge) and at the bar's height there, inside the window's own scrollbar. One button, "Show notes",
