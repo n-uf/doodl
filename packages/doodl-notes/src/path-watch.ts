@@ -6,7 +6,7 @@
  * 500 ms while the overlay is mounted. `history` is never patched.
  */
 
-import { pagePath } from "./storage";
+import { pagePath } from "./storage-key";
 
 export const PATH_POLL_MS = 500;
 

@@ -15,10 +15,15 @@
  *   remembered per site and wins.
  *
  * Put the tag before the page's router script (see "Known limits" in docs/behaviour.md).
+ *
+ * With `data-doodl-notes-manual` on the tag nothing is mounted: `mount` is left on the tag for `doodl-notes.loader.js`, which
+ * puts such a tag on the page when the notes are wanted (see `handoff.ts`).
  */
 
+import { HANDOFF, MANUAL } from "./handoff";
 import { mount } from "./overlay";
-import type { MountOptions, NotesOverlay } from "./overlay";
+import type { NotesOverlay } from "./overlay";
+import { optionsOfTag } from "./tag-options";
 
 declare global {
   interface Window {
@@ -28,19 +33,11 @@ declare global {
 
 function start(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
+  const script = document.currentScript;
+  if (script?.hasAttribute(MANUAL)) return void Object.assign(script, { [HANDOFF]: mount });
   // The script was included twice: the first one's overlay stays, and `window.doodlNotes` is left alone.
   if (window.doodlNotes?.host?.isConnected) return;
-  const script = document.currentScript;
-  const data = script instanceof HTMLElement ? script.dataset : {};
-  const key = data.key?.trim();
-  const theme = data.theme?.trim().toLowerCase();
-  window.doodlNotes = mount({
-    // (`mount` takes a value it does not know, and none, as the default.)
-    position: data.position?.trim().toLowerCase() as NonNullable<MountOptions["position"]>,
-    ...(key ? { toggleKey: /^(none|off|false)$/i.test(key) ? (false as const) : key } : {}),
-    ...(/^(none|off|false)$/i.test(data.keys?.trim() ?? "") ? { keys: false } : {}),
-    ...(theme === "light" || theme === "dark" || theme === "auto" ? { theme } : {}),
-  });
+  window.doodlNotes = mount(optionsOfTag(script instanceof HTMLElement ? script.dataset : {}));
 }
 
 start();
