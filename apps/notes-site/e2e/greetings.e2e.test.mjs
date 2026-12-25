@@ -478,7 +478,8 @@ for (const greeting of GREETINGS) {
       const { context, page, errors } = await open(sent, { reducedMotion: "no-preference", ...options }), layer = page.locator(".cover"); await layer.waitFor(); const box = await page.locator("#picture").boundingBox(), to = (x, y, steps = 12) => page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps });
       await page.waitForTimeout(400); assert.equal(await amount(page), false, "nothing of the drawing is given away"); assert.equal(await page.locator("#again").isVisible(), false);
       // A press on it opens a hole, and no more; a few strokes across are enough, long before all of it is off.
-      await to(0.5, 0.5); await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(700); assert.equal(await layer.count(), 1);
+      const left = (x, y) => page.locator(".cover canvas").evaluate((c, [a, d]) => c.getContext("2d").getImageData(Math.round(a * c.width), Math.round(d * c.height), 1, 1).data[3], [x, y]);
+      await to(0.5, 0.5); await page.mouse.down(); await page.mouse.up(); assert.deepEqual([await left(0.5, 0.5), await left(0.5, 0.8)], [0, 255], "where it is wiped, nothing of it is left"); await page.waitForTimeout(700); assert.equal(await layer.count(), 1);
       await to(0.1, 0.15); await page.mouse.down(); for (const [x, y] of [[0.9, 0.2], [0.1, 0.38], [0.9, 0.52], [0.1, 0.7], [0.9, 0.85]]) await to(x, y); await page.mouse.up(); await layer.waitFor({ state: "detached" }); await isDone(page); assert.equal(await amount(page), true);
       // It is not put back when the card is played again.
       await page.click("#again"); assert.equal(await layer.count(), 0); await isDone(page); assert.deepEqual(errors, []); await context.close();
