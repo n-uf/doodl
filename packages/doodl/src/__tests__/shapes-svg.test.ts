@@ -82,6 +82,15 @@ describe("the SVG of", () => {
     expect(second).toMatchObject({ text: "d", attributes: { y: "53.1" } });
   });
 
+  it("a text with a font, a weight and a style of its own, filled and outlined", () => {
+    const shape = createText({ text: "a", x: 0, y: 0, fontSize: 1 / 3, fontFamily: "Comic 12px Sans", fontStyle: "italic", fontWeight: 650, textAlign: "right", style });
+    const [fill, stroke, ...rest] = parse(toSVG(shape));
+    expect(rest).toEqual([]);
+    const letters = { "font-family": "Comic 12px Sans", "font-size": "0.333", "font-weight": "650", "font-style": "italic", "text-anchor": "end" };
+    expect(fill!.attributes).toMatchObject({ ...letters, fill: "#fdd835", "fill-opacity": "0.5" });
+    expect(stroke!.attributes).toMatchObject({ ...letters, fill: "none", stroke: "#1e88e5", "stroke-width": "2" });
+  });
+
   it("each kind of text markup", () => {
     const of = (kind: "highlight" | "underline" | "strikeout" | "squiggly") => parse(toSVG(createTextMarkup({ kind, text: "x", rects: [{ x: 0, y: 0, width: 40, height: 10 }] }))).at(-1)!.attributes;
     expect(of("highlight")).toMatchObject({ fill: "#FFEB3B", "fill-opacity": "0.3" });
@@ -146,6 +155,12 @@ describe("the SVG of a highlight with a marker", () => {
       ctx.fillStyle = ctx.createLinearGradient(0, 0, 1, 1);
     };
     expect(toSVG(highlight, { markupRenderer: gradient })).toBe(toSVG(highlight));
+    // letters are written only as a text shape sets them
+    const letters: MarkupRenderer = (ctx) => {
+      ctx.font = "12px Arial";
+      ctx.fillText("x", 0, 0);
+    };
+    expect(toSVG(highlight, { markupRenderer: letters })).toBe(toSVG(highlight));
   });
 });
 

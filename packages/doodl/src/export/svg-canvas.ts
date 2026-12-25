@@ -1,6 +1,6 @@
 import type { BaseShape, SvgRenderContext } from "../contracts";
 import { resolveBehavior } from "../kernel/behavior";
-import type { SvgPaint } from "../shapes/common/built-in";
+import type { SvgCanvas, SvgPaint } from "../shapes/common/built-in";
 
 const round = (value: number): number => +value.toFixed(3);
 
@@ -9,15 +9,29 @@ const escapeXml = (text: string): string => text.replace(/[&<>"]/g, (char) => `&
 type Attributes = Readonly<Record<string, string | number>>;
 
 /** ` name="value"` of each. Nothing for a value that is empty. */
-const write = (attributes: Attributes): string =>
+const listOf = (attributes: Attributes): string =>
   Object.entries(attributes)
     .map(([name, value]) => (value === "" ? "" : ` ${name}="${typeof value === "number" ? round(value) : escapeXml(value)}"`))
     .join("");
 
-/** The canvas a shape is painted on when it is written as SVG. Letters have no path: a text writes its own element. */
-export interface SvgCanvas extends CanvasRenderingContext2D {
-  /** What the canvas is set to is added to the element. */
-  write(tag: string, attributes: Attributes, isStroke: boolean, text?: string): void;
+const ANCHORS: Partial<Record<CanvasTextAlign, string>> = { left: "start", center: "middle", right: "end" };
+
+/** A line of letters as a `<text>`: they have no path. The font is one that says all of it, "italic bold 16px Arial", as a text shape's does. */
+function lettersAt({ font, textAlign, textBaseline }: CanvasRenderingContext2D, x: number, y: number): Attributes {
+  const [, style, weight, size, family] = /^(.*?) (.*?) (\S+)px (.*)$/s.exec(font ?? "") ?? [];
+  const anchor = ANCHORS[textAlign];
+  if (size === undefined || !anchor || textBaseline !== "middle") throw new Error("doodl: letters with this font, alignment or baseline cannot be written as SVG");
+  return {
+    x,
+    // (from the middle of the letters to the line they stand on: not every reader of an SVG knows another baseline)
+    y: y + 0.31 * Number(size),
+    "font-family": family!,
+    "font-size": Number(size),
+    "font-weight": weight!,
+    "font-style": style!,
+    "text-anchor": anchor,
+    "xml:space": "preserve",
+  };
 }
 
 /** What a canvas is set to before anybody sets it. */
@@ -55,8 +69,41 @@ export function svgOf<TShape extends BaseShape>(render: SvgPaint<TShape>, shape:
     (...values: number[]): void => {
       turn += `${name}(${values.map(round).join(" ")})`;
     };
+  /** One element, with what the canvas is set to. */
+  const write = (tag: string, attributes: Attributes, isStroke: boolean, text?: string): void => {
+    const { shadowColor, globalCompositeOperation: blend } = ctx;
+    const css =
+      // (the filter takes the standard deviation, which is half of a canvas's blur)
+      (shadowColor === "transparent"
+        ? ""
+        : `filter:drop-shadow(${[ctx.shadowOffsetX, ctx.shadowOffsetY, ctx.shadowBlur / 2].map((length) => `${round(length)}px`).join(" ")} ${shadowColor});`) +
+      (blend === "source-over" ? "" : `mix-blend-mode:${blend}`);
+    const paint: Attributes = isStroke
+      ? {
+          fill: "none",
+          stroke: String(ctx.strokeStyle),
+          "stroke-opacity": ctx.globalAlpha,
+          "stroke-width": ctx.lineWidth,
+          "stroke-linecap": ctx.lineCap,
+          "stroke-linejoin": ctx.lineJoin,
+          "stroke-miterlimit": ctx.miterLimit,
+          "stroke-dasharray": dash,
+          "stroke-dashoffset": ctx.lineDashOffset,
+        }
+      : { fill: String(ctx.fillStyle), "fill-opacity": ctx.globalAlpha };
+    const painted = `<${tag}${listOf({ transform: turn, ...paint, ...attributes })}${text === undefined ? "/>" : `>${escapeXml(text)}</${tag}>`}`;
+    // (on a group around it: the shadow does not turn with the shape)
+    svg += css ? `<g${listOf({ style: css })}>${painted}</g>` : painted;
+  };
+  /** An empty line writes nothing. */
+  const writeText =
+    (isStroke: boolean) =>
+    (text: string, x: number, y: number): void => {
+      if (text) write("text", lettersAt(ctx, x, y), isStroke, text);
+    };
   const ctx = {
     ...INITIAL,
+    isSvg: true,
     save() {
       const before = [turn, dash] as const;
       const settings = SETTINGS.map((name) => [name, ctx[name]]);
@@ -84,34 +131,11 @@ export function svgOf<TShape extends BaseShape>(render: SvgPaint<TShape>, shape:
     setLineDash(lengths: number[]) {
       dash = lengths.map(round).join(" ");
     },
-    fill: () => ctx.write("path", { d }, false),
-    stroke: () => ctx.write("path", { d }, true),
-    fillRect: (x: number, y: number, width: number, height: number) => ctx.write("path", { d: pathOfRect(x, y, width, height) }, false),
-    write(tag, attributes, isStroke, text) {
-      const { shadowColor, globalCompositeOperation: blend } = ctx;
-      const css =
-        // (the filter takes the standard deviation, which is half of a canvas's blur)
-        (shadowColor === "transparent"
-          ? ""
-          : `filter:drop-shadow(${[ctx.shadowOffsetX, ctx.shadowOffsetY, ctx.shadowBlur / 2].map((length) => `${round(length)}px`).join(" ")} ${shadowColor});`) +
-        (blend === "source-over" ? "" : `mix-blend-mode:${blend}`);
-      const paint: Attributes = isStroke
-        ? {
-            fill: "none",
-            stroke: String(ctx.strokeStyle),
-            "stroke-opacity": ctx.globalAlpha,
-            "stroke-width": ctx.lineWidth,
-            "stroke-linecap": ctx.lineCap,
-            "stroke-linejoin": ctx.lineJoin,
-            "stroke-miterlimit": ctx.miterLimit,
-            "stroke-dasharray": dash,
-            "stroke-dashoffset": ctx.lineDashOffset,
-          }
-        : { fill: String(ctx.fillStyle), "fill-opacity": ctx.globalAlpha };
-      const painted = `<${tag}${write({ transform: turn, ...paint, ...attributes })}${text === undefined ? "/>" : `>${escapeXml(text)}</${tag}>`}`;
-      // (on a group around it: the shadow does not turn with the shape)
-      svg += css ? `<g${write({ style: css })}>${painted}</g>` : painted;
-    },
+    fill: () => write("path", { d }, false),
+    stroke: () => write("path", { d }, true),
+    fillRect: (x: number, y: number, width: number, height: number) => write("path", { d: pathOfRect(x, y, width, height) }, false),
+    fillText: writeText(false),
+    strokeText: writeText(true),
   } as SvgCanvas;
   // (no `scale`: there are no pixels that an edge could lie on)
   render(ctx, shape, { measure, markupRenderer, styleMode: resolveBehavior(shape.behavior).styleMode });
