@@ -90,15 +90,29 @@ are painted as crisp boxes; for the wavy marker give `renderConfig: { markupRend
 
 ## Size
 
-Gzip (level 9) of a minified bundle of the ES module build:
+Gzip (level 9) of a minified bundle:
 
 | What you import | Size |
 | --- | --- |
 | One shape: `createSchema`, `rectShape` | 3.3 kB (3,306 B) |
-| Painting only: `createSchema`, `paintShapes`, `standardShapes` | 9.1 kB (9,058 B) |
-| A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.1 kB (11,050 B) |
-| Lean interactive: `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.5 kB (21,521 B) |
-| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, history, keyboard, text layer, effects and state | 37.0 kB (36,973 B) |
+| Painting only: `createSchema`, `paintShapes`, `standardShapes` | 8.9 kB (8,920 B) |
+| A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.0 kB (11,049 B) |
+| Lean interactive: `createSchema`, `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.6 kB (21,557 B) |
+| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, `organicMarker`, history, keyboard, text layer, effects and state | 36.8 kB (36,763 B) |
+
+An app that shows a drawing before anybody edits it can load the tools later. Import them in a module of your own, and
+load that one with `import()`:
+
+```ts
+// edit-tools.ts
+import { selectTool } from "@n-uf/doodl";
+import { drawingTools } from "@n-uf/doodl/shapes";
+
+export const tools = [selectTool(), ...drawingTools];
+```
+
+Vite and webpack then put the tools into a file of their own, about a fifth of the lean bundle. esbuild's `splitting`
+does not: it keeps all that an entry of the package exports in the first file.
 
 ## Drawing tools and the selection
 
