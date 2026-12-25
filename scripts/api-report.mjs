@@ -19,8 +19,8 @@
  *   3. A name exported by two packages is the same declaration re-exported, or it is
  *      on COLLISION_ALLOWLIST below with a reason; an allowlist entry that lists this
  *      package but no longer collides is a failure (remove it).
- *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports),
- *      and which source files each of those bundles holds (esbuild's metafile): a part
+ *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports;
+ *      the Brotli size is printed beside it and checked against nothing), and which source files each of those bundles holds (esbuild's metafile): a part
  *      that a budget excludes must not be in it.
  *
  * A published package is one under packages/ whose package.json is not private, or that
@@ -33,6 +33,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, constants as zlib } from "node:zlib";
 import { gzip as pakoGzip } from "pako";
 import { isWaiting } from "./release-packages.mjs";
 
@@ -490,6 +491,18 @@ export function gzipBytes(bytes) {
   return pakoGzip(bytes, { level: 9 }).length;
 }
 
+/**
+ * The Brotli size of a bundle, in bytes, at quality 11, as a web server or a CDN sends a file it compressed
+ * beforehand. For information: it comes from Node's own Brotli, so it is no budget. What helps gzip can cost here.
+ */
+export function brotliBytes(bytes) {
+  return brotliCompressSync(bytes, { params: { [zlib.BROTLI_PARAM_QUALITY]: 11, [zlib.BROTLI_PARAM_SIZE_HINT]: bytes.length } }).length;
+}
+
+/** What the report says of a budget's bundle. */
+export const sizeLine = ({ label, imports, maxGzipBytes }, { gzip, brotli }) =>
+  `size "${label}" (${Object.values(imports).flat().join(", ")}): ${gzip} B gzip, ${brotli} B br, budget ${maxGzipBytes} B`;
+
 const BUDGET_ENTRY = "budget-entry.ts";
 
 /** The esbuild tsup brings, or null. */
@@ -504,7 +517,7 @@ export function loadEsbuild(pkgRoot = path.join(PACKAGES_DIR, "doodl")) {
 /**
  * Bundles named imports of a package as a consumer would: through its `exports` (with the
  * source condition, so no build is needed) and its `sideEffects`.
- * Returns { gzip, inputs, code }; `inputs` are the files whose code is in the bundle, relative to the package.
+ * Returns { gzip, brotli, inputs, code }; `inputs` are the files whose code is in the bundle, relative to the package.
  * With `minify: false` the code keeps its names, for a look at what of a file is in it.
  *
  * They are the inputs of the output, not the metafile's own `inputs`: that list has every file
@@ -531,6 +544,7 @@ export async function bundleImports(esbuild, pkg, imports, { minify = true } = {
   const [output] = Object.values(result.metafile.outputs);
   return {
     gzip: gzipBytes(result.outputFiles[0].contents),
+    brotli: brotliBytes(result.outputFiles[0].contents),
     inputs: Object.keys(output.inputs).filter((file) => file !== BUDGET_ENTRY),
     code: result.outputFiles[0].text,
   };
@@ -566,16 +580,17 @@ async function checkBudgets(pkg, sections) {
   if (!esbuild) return { problems: ["esbuild (a dependency of tsup) is not installed; cannot check the size budgets."], info };
   const values = new Set(sections.flatMap(({ subpath, names }) => names.filter((n) => n.kind === "value").map((n) => `${subpath} ${n.name}`)));
   const sources = fs.readdirSync(path.join(pkg.root, "src"), { recursive: true }).map((file) => `src/${file.split(path.sep).join("/")}`);
-  for (const { label, imports, maxGzipBytes, excludes = [] } of CORE_SIZE_BUDGETS) {
+  for (const budget of CORE_SIZE_BUDGETS) {
+    const { label, imports, maxGzipBytes, excludes = [] } = budget;
     const wanted = Object.entries(imports).flatMap(([subpath, names]) => names.map((name) => `${subpath} ${name}`));
     const missing = wanted.filter((name) => !values.has(name));
     if (missing.length) {
       problems.push(`size budget "${label}" names ${missing.join(", ")}, which the package does not export.`);
       continue;
     }
-    const { gzip, inputs } = await bundleImports(esbuild, pkg, imports);
-    const line = `size "${label}" (${Object.values(imports).flat().join(", ")}): ${gzip} B gzip, budget ${maxGzipBytes} B`;
-    if (gzip > maxGzipBytes) problems.push(`${line}: over budget.`);
+    const { inputs, ...bytes } = await bundleImports(esbuild, pkg, imports);
+    const line = sizeLine(budget, bytes);
+    if (bytes.gzip > maxGzipBytes) problems.push(`${line}: over budget.`);
     else info.push(line);
     const leaks = treeShakeProblems(label, inputs, excludes, sources);
     problems.push(...leaks);
