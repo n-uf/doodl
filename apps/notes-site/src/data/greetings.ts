@@ -18,7 +18,7 @@ export interface Greeting {
   title: string;
   description: string;
   h1: string;
-  /** the wishes a card can carry; the first one stands on it, "Another wish" goes through the rest. At most 60 characters. */
+  /** the wishes to pick from, beside the visitor's own; the first one stands on the card. At most 60 characters. */
   wishes: readonly [string, ...string[]];
   cards: readonly [GreetingCard, ...GreetingCard[]];
   /** the way to the other page */
@@ -34,10 +34,10 @@ export const CHRISTMAS: Greeting = {
   h1: "Draw a Christmas card",
   wishes: [
     "Merry Christmas! I drew this myself, as you can tell.",
+    "Merry Christmas, and a quiet, happy New Year.",
+    "Wish you were here. There is cake.",
     "May the tree stand straight on the first try.",
-    "May the batteries be included.",
     "May nobody ask you to look at their printer.",
-    "May your laptop stay shut and the oven stay warm.",
     "May there be one chocolate left when you get there.",
   ],
   cards: [
@@ -59,11 +59,11 @@ export const NEW_YEAR: Greeting = {
   h1: "Draw a New Year card",
   wishes: [
     "Happy New Year! I drew this myself, as you can tell.",
+    "Happy New Year! May it be kind to you.",
+    "Wish you were here. There is cake.",
     "May next year need fewer corrections than this one.",
     "May the final version be final.",
     "May you write the right year by the third of January.",
-    "May “just a quick fix” be quick.",
-    "May your best idea arrive on a Monday.",
   ],
   cards: [
     { id: "year", name: "202 what?", picture: "The figures 2, 0 and 2 stand on a hill at night, cut from thick paper. The last figure is missing.", pen: "Yellow" },
