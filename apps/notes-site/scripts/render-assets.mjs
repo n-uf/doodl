@@ -87,16 +87,16 @@ async function greetings(browser) {
       await page.goto(writeLink(sample, site.url + path).url);
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(300); // (the ink is painted when the card has its size)
-      cards.push(await page.evaluate(() => { const card = document.getElementById("card"), ink = card.querySelector("canvas"); return { html: card.outerHTML, ink: ink.toDataURL() }; }));
+      cards.push(await page.evaluate(() => { const card = document.getElementById("card"); return { html: card.outerHTML, inks: ["ink", "sigInk"].map((id) => { const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById(id)); return { id, src: canvas.toDataURL() }; }) }; }));
       await page.close();
     }
     // The page's own desk and symbols, with the three cards where its content was.
     const page = await context.newPage();
-    await page.goto(writeLink({ card: samples[0].card, words: "", strokes: [] }, site.url + path).url);
-    await page.addStyleTag({ content: `:root { --side: 372px } header, footer { display: none !important } main.og { position: absolute; inset: 0; display: block } .og .card { position: absolute; animation: none !important; left: 399px; top: 78px; scale: 1.13 } .og .card:nth-child(1) { left: 58px; top: 122px; rotate: -8deg; scale: 1 } .og .card:nth-child(2) { left: 756px; top: 122px; rotate: 8deg; scale: 1 } .og #read { padding: 0; font-size: 32px; white-space: nowrap }` });
+    await page.goto(writeLink({ card: samples[0].card }, site.url + path).url);
+    await page.addStyleTag({ content: `html.got { --side: 372px } header, footer, .again { display: none !important } main.og { position: absolute; inset: 0; display: block; padding: 0 } .og .card { position: absolute; left: 399px; top: 72px; scale: 1.13 } .og .card:nth-child(1) { left: 58px; top: 118px; rotate: -8deg; scale: 1 } .og .card:nth-child(2) { left: 756px; top: 118px; rotate: 8deg; scale: 1 } .og img { position: absolute; inset: 0; width: 100%; height: 100% } .og #read { font-size: 25px; white-space: nowrap } .og .card:nth-child(2) #read { visibility: hidden }` });
     await page.evaluate(async (all) => {
       const desk = document.querySelector("main"); desk.className = "og"; desk.innerHTML = all.map(({ html }) => html).join("");
-      await Promise.all([...desk.children].map(async (card, i) => { const ink = new Image(); ink.src = all[i].ink; await ink.decode(); card.querySelector("canvas").replaceWith(ink); }));
+      await Promise.all([...desk.children].flatMap((card, i) => all[i].inks.map(async ({ id, src }) => { const ink = new Image(); ink.src = src; await ink.decode(); card.querySelector(`#${id}`)?.replaceWith(ink); })));
     }, cards);
     await page.waitForTimeout(300);
     // (Whole colours: 256 of them are too few for three pictures and their shadows.)

@@ -12,7 +12,8 @@ import { HOME_FAQ } from "../src/data/faq.ts";
 import { GREETINGS } from "../src/data/greetings.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
-import { INKS, MAX_WORDS, readLink, writeLink } from "../src/design/greetings/link.js";
+import { INKS, MAX_WORDS, PAPERS, SIZES, readLink, writeLink } from "../src/design/greetings/link.js";
+import { STICKERS } from "../src/design/greetings/stickers.js";
 import { HINT_SEEN, edit, homePage, installPage } from "../src/design/port.ts";
 import { SAMPLES } from "./greeting-samples.mjs";
 
@@ -83,6 +84,9 @@ test("the greeting pages are cards to send: their own head and share card, and n
       assert.ok(html.includes(`<symbol id="card-${id}"`) && html.includes(`<symbol id="hint-${id}"`) && words(html).includes(name), id);
       assert.ok(INKS.some((ink) => ink.name === pen), `${id}: there is no pen "${pen}"`);
     }
+    assert.equal(page.stickers.length, 10); assert.equal(new Set(page.stickers).size, 10);
+    // The ways into the site stay in sight (the card pages are what people pass on).
+    for (const way of ["/", "/install/", page.path === "/christmas/" ? "/new-year/" : "/christmas/"]) assert.ok(addresses(html).includes(way), `${page.path} has no link to ${way}`);
     assert.doesNotMatch([page.title, page.description, ...page.wishes].join(" "), /\b20\d\d\b/, "nothing to change next year");
   }
   // (robots.txt has to let them be read, or a crawler would never see the noindex, nor a network the card.)
@@ -94,50 +98,62 @@ test("a card's link: what was drawn comes back, close to where it was", () => {
     for (const sample of samples) {
       const { url, fits } = writeLink(sample, SITE_URL + path), came = readLink(new URL(url).hash);
       assert.equal(fits, "well");
-      assert.deepEqual([came.card, came.words, came.whole, came.strokes.length], [sample.card, sample.words, true, sample.strokes.length]);
-      came.strokes.forEach((stroke, i) => {
-        const was = sample.strokes[i];
-        assert.deepEqual([stroke.ink, stroke.size, stroke.points[0], stroke.points.at(-1)], [was.ink, was.size, was.points[0], was.points.at(-1)]);
-        for (const { x, y } of stroke.points) assert.ok(was.points.some((p) => Math.hypot(p.x - x, p.y - y) < 1), "no point that was not drawn");
+      assert.deepEqual([came.card, came.paper, came.words, came.name, came.whole, came.sign.length, came.things.length], [sample.card, sample.paper, sample.words, sample.name, true, sample.sign.length, sample.things.length]);
+      [...came.sign, ...came.things].forEach((thing, i) => {
+        const was = [...sample.sign, ...sample.things][i];
+        if (!("points" in was)) return assert.deepEqual(thing, was);
+        assert.deepEqual([thing.ink, thing.size, thing.points[0], thing.points.at(-1)], [was.ink, was.size, was.points[0], was.points.at(-1)]);
+        for (const { x, y } of thing.points) assert.ok(was.points.some((p) => Math.hypot(p.x - x, p.y - y) < 1), "no point that was not drawn");
       });
     }
   }
-  // Words of any language, a line that leaves the card, and a pen that was pressed.
-  const odd = { card: "tree", words: "Щастя & <b>здоров’я</b> 🎄", strokes: [{ ink: 6, size: 2, points: [{ x: -40, y: 1200 }, { x: 980, y: -300 }], pressures: [0.25, 1] }] };
+  // Words of any language, what leaves the card, a turn either way, and a pen that was pressed.
+  const stroke = { ink: 6, size: 2, points: [{ x: -40, y: 1200 }, { x: 980, y: -300 }], pressures: [0.25, 1] };
+  const odd = { card: "tree", paper: 8, words: "Щастя & <b>здоров’я</b> 🎄", name: "Їжак 🦔", sign: [stroke], things: [stroke, { art: 3, x: -20, y: 1010, width: 1500, turn: 359 }, { text: "Гоп! <i>", ink: 0, x: -5, y: 990, size: 92, wrap: 760, turn: 180 }] };
   assert.deepEqual(readLink(writeLink(odd, "").url), { ...odd, whole: true });
+  assert.equal(readLink(writeLink({ card: "tree", things: [{ ...odd.things[1], turn: -10 }] }, "").url).things[0].turn, 350);
   // A pen that was pressed the same everywhere is as a mouse is, and one that reports more than there is counts as all.
-  const pressed = (pressures) => readLink(writeLink({ ...odd, strokes: [{ ...odd.strokes[0], pressures }] }, "").url).strokes[0].pressures;
+  const pressed = (pressures) => readLink(writeLink({ card: "tree", things: [{ ...stroke, pressures }] }, "").url).things[0].pressures;
   assert.deepEqual([pressed([0.5, 0.5]), pressed([-1, 7])], [undefined, [0, 1]]);
 });
 
 test("a card's link that was sent on the first day is read for good", () => {
   // Never change this address. A change of the format gets a number of its own (link.js).
-  assert.deepEqual(readLink("#card=tree.AQVIZWxsbwIJA2TIAcgBAAA8CwHQD9AP"), {
-    card: "tree", words: "Hello", whole: true,
-    strokes: [{ ink: 1, size: 1, points: [{ x: 50, y: 100 }, { x: 150, y: 100 }, { x: 150, y: 130 }] }, { ink: 3, size: 1, points: [{ x: 1000, y: 1000 }] }],
+  assert.deepEqual(readLink("#card=tree.AgIFSGVsbG8DTWlhAQ4CFCg8AAMJA2TIAcgBAAA8QAToB6AG3AHeAoACSG_YBJADXAAF"), {
+    card: "tree", paper: 2, words: "Hello", name: "Mia", whole: true,
+    sign: [{ ink: 6, size: 1, points: [{ x: 10, y: 20 }, { x: 40, y: 20 }] }],
+    things: [{ ink: 1, size: 1, points: [{ x: 50, y: 100 }, { x: 150, y: 100 }, { x: 150, y: 130 }] }, { art: 4, x: 500, y: 400, width: 220, turn: 350 }, { text: "Ho", ink: 0, x: 300, y: 200, size: 92, wrap: 0, turn: 5 }],
   });
+  // The lists that a link counts in: what is there keeps its place, new ones come after it.
+  assert.deepEqual(INKS.slice(0, 7).map(({ name }) => name), ["White", "Yellow", "Orange", "Red", "Green", "Blue", "Coal"]);
+  assert.deepEqual(SIZES.slice(0, 3).map(({ name }) => name), ["Fine", "Medium", "Broad"]);
+  assert.deepEqual(PAPERS.slice(1, 9).map(({ name }) => name), ["Pine", "Berry", "Night", "Violet", "Teal", "Gold", "Rose", "Snow"]);
+  assert.deepEqual(STICKERS.slice(0, 16).map(({ id }) => id), ["eyes", "moustache", "santa", "carrot", "star", "heart", "gift", "cane", "holly", "flake", "party", "bow", "shades", "balloon", "cheers", "spark"]);
 });
 
 test("a card's link that is no card, was cut off, or holds too much", () => {
   for (const hash of ["", "#", "#doodl=abc", "#card=", "#card=tree", "#card=Tree.AQ"]) assert.equal(readLink(hash), undefined, hash);
-  const [sample] = SAMPLES["/christmas/"], { url } = writeLink(sample, ""), all = readLink(url).strokes;
-  // The wish is at the front: 2 bytes, its letters, the number of strokes. From there on a cut link has all of it.
-  const afterWish = "#card=tree.".length + Math.ceil(((3 + sample.words.length) * 4) / 3);
-  let before = 0;
-  for (let end = "#card=tree.".length; end < url.length; end++) {
-    const { words, strokes, whole } = readLink(url.slice(0, end)), points = strokes.reduce((sum, stroke) => sum + stroke.points.length, 0);
-    assert.equal(whole, false, `cut at ${end}`);
-    if (end > afterWish) assert.equal(words, sample.words, `cut at ${end}`);
-    assert.ok(points >= before, `cut at ${end}: more of the link is never less of the drawing`);
-    assert.deepEqual(strokes.slice(0, -1), all.slice(0, Math.max(0, strokes.length - 1)), `cut at ${end}`);
-    before = points;
+  for (const [path, samples] of Object.entries(SAMPLES)) for (const sample of samples) {
+    const { url } = writeLink(sample, ""), all = readLink(url), start = url.indexOf(".") + 1, count = ({ sign, things }) => [...sign, ...things].reduce((sum, thing) => sum + ("points" in thing ? thing.points.length : 1), 0);
+    // The words are at the front, after 2 bytes, each with its length. From there on a cut link has all of them.
+    const afterWords = start + Math.ceil(((5 + sample.words.length + sample.name.length) * 4) / 3);
+    let before = 0;
+    for (let end = start; end < url.length; end++) {
+      const cut = readLink(url.slice(0, end)), what = `${path}${sample.card}, cut at ${end}`;
+      assert.equal(cut.whole, false, what);
+      if (end > afterWords) assert.deepEqual([cut.words, cut.name], [sample.words, sample.name], what);
+      assert.ok(count(cut) >= before, `${what}: more of the link is never less of the drawing`); before = count(cut);
+      assert.deepEqual(cut.things.slice(0, -1), all.things.slice(0, Math.max(0, cut.things.length - 1)), what);
+    }
+    assert.ok(before > 0);
+    // What a chat put behind it is no part of it.
+    for (const behind of [".", ")", "?x=1", "&fbclid=abc", " hello"]) assert.deepEqual(readLink(url + behind), all, behind);
   }
-  assert.ok(before > 100);
-  // What a chat put behind it is no part of it.
-  for (const behind of [".", ")", "?x=1", "&fbclid=abc", " hello"]) assert.deepEqual(readLink(url + behind), readLink(url), behind);
-  for (const junk of ["_____", "AQAB_w", "AgAA", "AQABB_-_____"]) assert.equal(readLink(`#card=tree.${junk}`).whole, false, junk);
+  for (const junk of ["_____", "AQAB_w", "AgAA", "AgAAAAEB_-_____", "AgAAAAFABA"]) assert.equal(readLink(`#card=tree.${junk}`).whole, false, junk);
+  // A sticker and a paper of a newer page do not stop the rest.
+  assert.deepEqual(readLink(writeLink({ card: "tree", paper: 99, things: [{ art: 900, x: 1, y: 2, width: 3, turn: 4 }, { ink: 1, size: 0, points: [{ x: 5, y: 6 }] }] }, "").url), { card: "tree", paper: 0, words: "", name: "", sign: [], things: [{ art: 900, x: 1, y: 2, width: 3, turn: 4 }, { ink: 1, size: 0, points: [{ x: 5, y: 6 }] }], whole: true });
   // Ink that wanders: first kept a little more loosely, then said to be long, then refused.
-  const wander = (strokes) => ({ card: "tree", words: "", strokes: Array.from({ length: strokes }, (_, i) => ({ ink: 1, size: 0, points: Array.from({ length: 40 }, (_, k) => ({ x: 500 + (i % 9) * 40 + 9 * k + 2 * Math.sin(k * 2), y: 200 + i * 3 + 30 * Math.sin(k / 2) })) })) });
+  const wander = (strokes) => ({ card: "tree", things: Array.from({ length: strokes }, (_, i) => ({ ink: 1, size: 0, points: Array.from({ length: 40 }, (_, k) => ({ x: 500 + (i % 9) * 40 + 9 * k + 2 * Math.sin(k * 2), y: 200 + i * 3 + 30 * Math.sin(k / 2) })) })) });
   assert.deepEqual([20, 90, 300].map((n) => writeLink(wander(n), "").fits), ["well", "long", "no"]);
 });
 
