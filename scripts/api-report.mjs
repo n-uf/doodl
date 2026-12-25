@@ -21,7 +21,7 @@
  *      package but no longer collides is a failure (remove it).
  *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports;
  *      the Brotli size is printed beside it and checked against nothing), and which source files each of those bundles holds (esbuild's metafile): a part
- *      that a budget excludes must not be in it.
+ *      that a budget excludes must not be in it, and it must import nothing that is left outside.
  *
  * A published package is one under packages/ whose package.json is not private, or that
  * waits for its first release (`isWaiting` in release-packages.mjs). Other private
@@ -52,6 +52,27 @@ const SOURCE_CONDITION = "@n-uf/source";
  */
 export const COLLISION_ALLOWLIST = [];
 
+/** What shows shapes and nothing else must not hold: how a shape is hit, changed and checked, and all that is around it. */
+const NOT_FOR_RENDER = [
+  "shapes/*/model",
+  "shapes/common/box-geometry",
+  "shapes/common/path-geometry",
+  "shapes/common/snap-angle",
+  "shapes/common/fields",
+  "shapes/common/built-in",
+  "shapes/tools/",
+  "kernel/document",
+  "kernel/schema",
+  "kernel/model-schema",
+  "view/",
+  "text-layer/",
+  "history/",
+  "keyboard/",
+  "effects/",
+  "export/",
+  "state/",
+];
+
 /**
  * What the core may weigh in a consumer's bundle, in bytes of gzip: ceilings, not targets.
  * `imports` are the names a consumer takes from each subpath; they are bundled the way its
@@ -73,7 +94,12 @@ export const COLLISION_ALLOWLIST = [];
  *
  * `excludes` are the parts, below src/, that must not reach that bundle: a folder ends with
  * a slash, and a module goes without its extension, so "shapes/line" is shapes/line.ts and
- * also everything in shapes/line/. A size alone would not show a small leak.
+ * also everything in shapes/line/. A `*` is one name, of any shape for instance. A size alone would not show a small
+ * leak.
+ *
+ * The profiles after `full-interactive` are Wave 2's (the council's ruling of 2026-12-25): what `/render`, `/models`,
+ * `createEffects` and `parseV2State` are for. `effects-ping-only` and `state-v2-only` have no ceiling: the ruling asks
+ * only that they leave the rest out, and their size is printed.
  */
 export const CORE_SIZE_BUDGETS = [
   {
@@ -142,6 +168,57 @@ export const CORE_SIZE_BUDGETS = [
     },
     maxGzipBytes: 37_200,
     excludes: ["export/"],
+  },
+  {
+    label: "render-single",
+    imports: { "./render": ["createRenderer", "rectPainter"] },
+    maxGzipBytes: 2_500,
+    excludes: [
+      "shapes/ellipse",
+      "shapes/line",
+      "shapes/freehand",
+      "shapes/polygon",
+      "shapes/text",
+      "shapes/text-markup",
+      "shapes/organic-marker",
+      "shapes/common/path-points",
+      ...NOT_FOR_RENDER,
+    ],
+  },
+  {
+    label: "render-all",
+    imports: { "./render": ["createRenderer", "standardPainters"] },
+    maxGzipBytes: 6_500,
+    excludes: ["shapes/organic-marker", ...NOT_FOR_RENDER],
+  },
+  {
+    label: "models-headless",
+    imports: { ".": ["createDocument"], "./models": ["createModelSchema", "drawingModels"] },
+    maxGzipBytes: 9_800,
+    excludes: [
+      "shapes/*/paint",
+      "shapes/common/paint",
+      "shapes/common/box-paint",
+      "shapes/common/built-in",
+      "shapes/organic-marker",
+      "shapes/tools/",
+      "kernel/cursors",
+      "kernel/paint-loop",
+      "kernel/schema",
+      "render/",
+      "view/",
+      "export/",
+    ],
+  },
+  {
+    label: "effects-ping-only",
+    imports: { "./effects": ["createEffects", "ping"] },
+    excludes: ["effects/effects-plugin", "effects/halo", "effects/spotlight", "effects/pulse", "effects/locate-flash", "export/", "view/"],
+  },
+  {
+    label: "state-v2-only",
+    imports: { "./state": ["parseV2State"] },
+    excludes: ["state/migrate-v1", "state/parse", "export/", "view/"],
   },
 ];
 
@@ -501,7 +578,7 @@ export function brotliBytes(bytes) {
 
 /** What the report says of a budget's bundle. */
 export const sizeLine = ({ label, imports, maxGzipBytes }, { gzip, brotli }) =>
-  `size "${label}" (${Object.values(imports).flat().join(", ")}): ${gzip} B gzip, ${brotli} B br, budget ${maxGzipBytes} B`;
+  `size "${label}" (${Object.values(imports).flat().join(", ")}): ${gzip} B gzip, ${brotli} B br, ${maxGzipBytes === undefined ? "no budget" : `budget ${maxGzipBytes} B`}`;
 
 const BUDGET_ENTRY = "budget-entry.ts";
 
@@ -517,13 +594,14 @@ export function loadEsbuild(pkgRoot = path.join(PACKAGES_DIR, "doodl")) {
 /**
  * Bundles named imports of a package as a consumer would: through its `exports` (with the
  * source condition, so no build is needed) and its `sideEffects`.
- * Returns { gzip, brotli, inputs, code }; `inputs` are the files whose code is in the bundle, relative to the package.
+ * Returns { gzip, brotli, inputs, externals, code }; `inputs` are the files whose code is in the bundle, relative to the
+ * package, and `externals` what the bundle still imports itself (a URL, or what a bundler was told to leave outside).
  * With `minify: false` the code keeps its names, for a look at what of a file is in it.
  *
  * They are the inputs of the output, not the metafile's own `inputs`: that list has every file
  * esbuild read, and to see that `ellipseShape` is not used it has to read the shapes entry.
  */
-export async function bundleImports(esbuild, pkg, imports, { minify = true } = {}) {
+export async function bundleImports(esbuild, pkg, imports, { minify = true, external = [] } = {}) {
   const contents = Object.entries(imports)
     .map(([subpath, names]) => `export { ${names.join(", ")} } from ${JSON.stringify(pkg.name + subpath.slice(1))};`)
     .join("\n");
@@ -532,6 +610,7 @@ export async function bundleImports(esbuild, pkg, imports, { minify = true } = {
     absWorkingDir: pkg.root,
     conditions: [SOURCE_CONDITION],
     bundle: true,
+    external,
     minify,
     treeShaking: true,
     metafile: true,
@@ -546,12 +625,16 @@ export async function bundleImports(esbuild, pkg, imports, { minify = true } = {
     gzip: gzipBytes(result.outputFiles[0].contents),
     brotli: brotliBytes(result.outputFiles[0].contents),
     inputs: Object.keys(output.inputs).filter((file) => file !== BUDGET_ENTRY),
+    externals: output.imports.map((one) => one.path),
     code: result.outputFiles[0].text,
   };
 }
 
-/** Does `file` (relative to the package) belong to an `excludes` entry of a budget? */
-const isPartOf = (file, part) => file.startsWith(`src/${part}`) && (part.endsWith("/") || /^[./]/.test(file.slice(`src/${part}`.length)));
+/** Does `file` (relative to the package) belong to an `excludes` entry of a budget? A `*` in it is one name of the path. */
+const isPartOf = (file, part) => {
+  const pattern = part.split("*").map((text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]+");
+  return new RegExp(`^src/${pattern}${part.endsWith("/") ? "" : "[./]"}`).test(file);
+};
 
 /**
  * Files of a bundle that should not be there. A file outside src/ is one too: the core has no
@@ -572,6 +655,11 @@ export function treeShakeProblems(label, inputs, excludes, sources) {
   return problems;
 }
 
+/** A bundle of the core is all there is to load: whatever it imports itself (`externals`) is weight that no budget counts. */
+export function externalProblems(label, externals) {
+  return externals.length ? [`bundle "${label}" imports ${[...new Set(externals)].join(", ")}: it must import nothing from outside.`] : [];
+}
+
 async function checkBudgets(pkg, sections) {
   if (pkg.name !== CORE) return { problems: [], info: [] };
   const problems = [];
@@ -588,13 +676,13 @@ async function checkBudgets(pkg, sections) {
       problems.push(`size budget "${label}" names ${missing.join(", ")}, which the package does not export.`);
       continue;
     }
-    const { inputs, ...bytes } = await bundleImports(esbuild, pkg, imports);
+    const { inputs, externals, ...bytes } = await bundleImports(esbuild, pkg, imports);
     const line = sizeLine(budget, bytes);
-    if (bytes.gzip > maxGzipBytes) problems.push(`${line}: over budget.`);
+    if (bytes.gzip > (maxGzipBytes ?? Infinity)) problems.push(`${line}: over budget.`);
     else info.push(line);
-    const leaks = treeShakeProblems(label, inputs, excludes, sources);
+    const leaks = [...treeShakeProblems(label, inputs, excludes, sources), ...externalProblems(label, externals)];
     problems.push(...leaks);
-    if (excludes.length && !leaks.length) info.push(`tree-shaking "${label}": ${inputs.length} source files, none of the ${excludes.length} excluded parts`);
+    if (excludes.length && !leaks.length) info.push(`tree-shaking "${label}": ${inputs.length} source files, none of the ${excludes.length} excluded parts, no import from outside`);
   }
   return { problems, info };
 }
