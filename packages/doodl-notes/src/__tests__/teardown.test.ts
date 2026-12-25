@@ -96,6 +96,24 @@ it("in the middle of a stroke, of a drag of a box and of an edit of a note's com
   expect(names()).toEqual([]);
 });
 
+it("in the middle of a drag of a mark, with a tool picked for its release", async () => {
+  overlay = mount();
+  draw();
+  const key = (key: string): void =>
+    void page.doc.body.dispatchEvent(new page.win.KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true, composed: true }));
+  key("Escape");
+  key("v");
+  await page.settle();
+  page.pointer(canvas(), "down", 120, 90);
+  page.pointer(canvas(), "move", 140, 110);
+  const before = names();
+  key("b");
+  // (the tool waits for the release)
+  expect(names().filter((name) => name === "window:mouseup")).toHaveLength(before.filter((name) => name === "window:mouseup").length + 1);
+  overlay.unmount();
+  expect(names()).toEqual([]);
+});
+
 it("a drag that ends lets go of the pointer, the wheel and the selection, and takes the one click that follows", async () => {
   overlay = mount();
   const before = names();
