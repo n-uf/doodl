@@ -43,13 +43,16 @@ h1 { font-size: max(38px, calc(64 * var(--u))); font-weight: 680; line-height: 1
 /* The ground is at the window's foot; a wide window shows more at both sides, a narrow one is seen from further away. */
 .scene { --k: min(100cqh / 444, 100cqw / 1050); position: absolute; left: calc(50% - 621 * var(--k)); bottom: 0; width: calc(1242 * var(--k)); height: calc(444 * var(--k)); max-width: none; overflow: visible; pointer-events: none; }
 .at { transform: translate(calc(var(--x) * 1px), calc(var(--y) * 1px)) scale(var(--s)); } .tall-only { display: none; }
-@container (max-aspect-ratio: 13 / 9) {
-  .scene { --k: min(100cqh / 444, 100cqw / 332); } .at { transform: translate(calc(var(--tx) * 1px), calc(var(--ty) * 1px)) scale(var(--ts)); }
-  .wide-only { display: none; } .tall-only { display: inline; }
+/* A tall window (a phone) has the scene's other arrangement. Never for who can draw, nor for who was sent a wish: a wish keeps its place only in the wide one. */
+@media not ((hover: hover) and (pointer: fine)) {
+  @container (max-aspect-ratio: 13 / 9) {
+    :root:not(.linked) .scene { --k: min(100cqh / 444, 100cqw / 332); } :root:not(.linked) .at { transform: translate(calc(var(--tx) * 1px), calc(var(--ty) * 1px)) scale(var(--ts)); }
+    :root:not(.linked) .wide-only { display: none; } :root:not(.linked) .tall-only { display: inline; }
+  }
 }
 /* What a visitor draws is fastened to this sheet. It has the scene's own size in every window, so a hat drawn on the snowman stays on the snowman. */
 .sheet { --k: min(100cqh / 444, 100cqw / 1050); position: absolute; left: calc(50% - 525 * var(--k)); bottom: 0; width: calc(1050 * var(--k)); height: calc(444 * var(--k)); }
-/* That holds for the wide scene. So whoever can draw has it at every width, and whoever was sent a wish, too: on a phone it is wider than the window, and is swiped. */
+/* The window follows the wide scene where that is the one shown; on a phone the scene is then wider than its window, and is swiped. */
 @media (hover: hover) and (pointer: fine) { .window { max-height: max(300px, 56vw); } }
 .linked .window { max-height: max(300px, 56vw); }
 @media (max-width: 860px) and (hover: hover) and (pointer: fine) { html .card { grid-template-rows: 52px auto max(190px, 50vw) auto; align-content: start; } }
