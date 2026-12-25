@@ -18,10 +18,10 @@
  */
 
 import { attrs, el } from "./dom";
-import { gripFor, movable } from "./drag";
 import { icon } from "./icons";
 import type { Note } from "./notes";
 import { colorOf } from "./palette";
+import { action, closeButton, createDialogFrame } from "./ui";
 
 /** What the list shows (given again to `update` when it changes). */
 export interface NoteListData {
@@ -65,15 +65,18 @@ export function openNoteList({ root, onPick, onDelete, onDeleteAll, onClose, onM
   /** One element for each note: the row, with its note's button first and its trash button, if it has one, second. */
   let rows: HTMLDivElement[] = [];
   const count = el<HTMLSpanElement>("span", { className: "muted" });
-  const grip = gripFor("Move the list of notes");
-  const deleteAll = el<HTMLButtonElement>("button", { type: "button", className: "quiet danger delete-all", textContent: "Delete all", onclick: onDeleteAll });
-  deleteAll.setAttribute("aria-label", "Delete all notes");
-  const close = el<HTMLButtonElement>("button", { type: "button", className: "quiet close-list", title: "Close notes list", onclick: onClose }, icon("close", 16));
-  close.setAttribute("aria-label", "Close notes list");
-  const head = el<HTMLDivElement>("div", { className: "head" }, grip, document.createTextNode("Notes on this page"), count, deleteAll, close);
-  const list = el<HTMLDivElement>("div", { className: "list" }, head);
-  list.setAttribute("role", "dialog");
-  list.setAttribute("aria-label", "Notes");
+  const deleteAll = attrs(action("Delete all", { kind: "quiet", name: "danger delete-all", onclick: onDeleteAll }), { "aria-label": "Delete all notes" });
+  const close = closeButton("close-list", "Close notes list", onClose);
+  const list = el<HTMLDivElement>("div", { className: "list" });
+  const { head, move, contains, destroy } = createDialogFrame({
+    box: list,
+    label: "Notes",
+    grip: "Move the list of notes",
+    head: ["Notes on this page", count, deleteAll, close],
+    // (The list scrolls, and its scrollbar is its own edge: only the header moves it.)
+    frame: false,
+    moved: () => onMoved?.(),
+  });
 
   /** What the rows are made of but their words and dots: when only those change, the rows are kept (a click under the pointer is not lost). */
   let shape = "";
@@ -126,14 +129,9 @@ export function openNoteList({ root, onPick, onDelete, onDeleteAll, onClose, onM
   };
   render(first);
   root.append(list);
-  // (The list scrolls, and its scrollbar is its own edge: only the header moves it.)
-  const move = movable(list, { grip, handles: [head], frame: false, moved: () => onMoved?.() });
   (rows[0]?.firstElementChild as HTMLElement | undefined ?? close).focus({ preventScroll: true });
   return {
-    destroy() {
-      move.destroy();
-      list.remove();
-    },
+    destroy,
     clamp: move.clamp,
     update(data) {
       // Only words and colours changed (a comment typed): the rows stay, with the focus and the pointer on them.
@@ -156,7 +154,7 @@ export function openNoteList({ root, onPick, onDelete, onDeleteAll, onClose, onM
         ((rows[0]?.firstElementChild as HTMLElement | undefined) ?? close).focus({ preventScroll: true });
       }
     },
-    contains: (node) => (node ? list.contains(node) : false),
+    contains,
     rect: () => list.getBoundingClientRect(),
   };
 }
