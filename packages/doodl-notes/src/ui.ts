@@ -1,7 +1,9 @@
 /** Small pieces of the overlay's interface that more than one panel uses: action buttons with a shortcut hint, and key labels. */
 
 import { attrs, el } from "./dom";
-import { viewportSize } from "./drag";
+import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
+import type { Movable, MovableOptions } from "./drag";
+import { icon } from "./icons";
 
 /** True on a Mac or an iPhone or iPad, where the shortcut modifier is ⌘ and keys are drawn as symbols. */
 export function isApple(): boolean {
@@ -82,25 +84,67 @@ export function draftLine(): { readonly element: HTMLElement; show(draft: PeerDr
   };
 }
 
-const GAP = 8;
+// ── Panels: the frame they share, and where a floating one goes ──
 
-/**
- * Move a floating box (already placed with `placeNear`) sideways off `rect`, a panel or the standing bar it must not
- * cover, to the side where it fits inside the window (the nearer one when both do); it stays where it is when it does
- * not touch `rect`, or when neither side has room.
- */
-export function clearOf(box: HTMLElement, rect: DOMRect | undefined): void {
-  if (!rect || !rect.width) return;
-  const { width: vw } = viewportSize();
-  const b = box.getBoundingClientRect();
-  if (!(b.left < rect.right && b.right > rect.left && b.top < rect.bottom && b.bottom > rect.top)) return;
-  const ways = [rect.right + GAP, rect.left - GAP - b.width].filter((left) => left >= GAP && left + b.width <= vw - GAP);
-  const best = ways.sort((x, y) => Math.abs(x - b.left) - Math.abs(y - b.left))[0];
-  if (best !== undefined) box.style.left = `${best}px`;
+/** The × of a panel. `label` says what it closes. */
+export const closeButton = (className: string, label: string, onclick: () => void): HTMLButtonElement =>
+  attrs(el<HTMLButtonElement>("button", { type: "button", className: `quiet ${className}`, title: label, onclick }, icon("close", 16)), { "aria-label": label });
+
+export interface DialogFrameOptions extends Pick<MovableOptions, "frame" | "moved"> {
+  /** The panel, which gets the header as its first child. */
+  box: HTMLElement;
+  /** Its name for a screen reader. */
+  label: string;
+  /** What its grip does ("Move this box"). */
+  grip: string;
+  /** What the header has after the grip. */
+  head: readonly (Node | string)[];
+}
+
+export interface DialogFrame {
+  readonly head: HTMLDivElement;
+  readonly move: Movable;
+  /** Is this node (an element of the shadow root, such as the focused one) in the panel? */
+  contains(node: Node | null | undefined): boolean;
+  /** Take the panel off the page; a drag of it that is on is cancelled. */
+  destroy(): void;
+}
+
+/** What makes an element a panel of the overlay: a name, and a header with a grip, that the person moves it by. */
+export function createDialogFrame({ box, label, grip: says, head: parts, ...moving }: DialogFrameOptions): DialogFrame {
+  const grip = gripFor(says);
+  const head = el<HTMLDivElement>("div", { className: "head" }, grip);
+  head.append(...parts);
+  box.prepend(head);
+  // (A form with a name is a landmark by itself.)
+  attrs(box, { role: box.localName === "form" ? null : "dialog", "aria-label": label });
+  const move = movable(box, { grip, handles: [head], ...moving });
+  return {
+    head,
+    move,
+    contains: (node) => (node ? box.contains(node) : false),
+    destroy() {
+      move.destroy();
+      box.remove();
+    },
+  };
+}
+
+/** A part of the window's height: its top and its bottom (viewport px). */
+export type Span = readonly [number, number];
+/** The space between a floating box and what it is beside, or the window's edge. */
+const GAP = SCREEN_MARGIN;
+
+/** Put a floating box (`position: fixed`, `width` px wide) at (left, top), kept inside the window, and in the part `span` of its height. */
+export function putBox(box: HTMLElement, left: number, top: number, width: number, span?: Span): void {
+  const { width: vw, height: vh } = viewportSize();
+  const [from, to] = span ?? [0, vh];
+  box.style.left = `${clampTo(left, GAP, vw - width - GAP)}px`;
+  box.style.top = `${clampTo(top, from + GAP, to - box.offsetHeight - GAP)}px`;
 }
 
 /**
- * Put a floating box (`position: fixed`, already on the page, so its height is known) beside `rect` (viewport px):
+ * Put a floating box (already on the page, so its height is known) beside `rect` (viewport px):
  * below it, or above when there is no room, and always inside the window. With no rectangle, or an empty one at the
  * corner (a hidden badge), the box goes in the middle of the upper half of the window instead of the top-left.
  * `span`: the part of the window's height to keep to (all of it, unless said).
@@ -108,13 +152,45 @@ export function clearOf(box: HTMLElement, rect: DOMRect | undefined): void {
 export function placeNear(box: HTMLElement, rect: { x: number; y: number; width: number; height: number } | undefined, width: number, span?: Span): void {
   const { width: vw, height: vh } = viewportSize();
   const height = box.offsetHeight;
-  const [from, to] = span ?? [0, vh];
   const at = rect?.width ? rect : { x: (vw - width) / 2, y: vh / 3 - height / 2, width: 0, height: 0 };
   const below = at.y + at.height + GAP;
-  const top = below + height <= to ? below : at.y - GAP - height;
-  box.style.left = `${Math.max(GAP, Math.min(vw - width - GAP, at.x))}px`;
-  box.style.top = `${Math.max(from + GAP, Math.min(to - height - GAP, top))}px`;
+  putBox(box, at.x, below + height <= (span?.[1] ?? vh) ? below : at.y - GAP - height, width, span);
 }
 
-/** A part of the window's height: its top and its bottom (viewport px). */
-export type Span = readonly [number, number];
+export interface AvoidOptions {
+  /** Moves the box to this place (viewport px; `from` is where it is). */
+  to(left: number, top: number, from: DOMRect): void;
+  /** Places to try first, in this order: the first one that is clear of the rectangle is taken. */
+  first?: readonly (readonly [number, number])[];
+  /** Above and below the rectangle too, not only to its right and its left. */
+  upDown?: boolean;
+  /**
+   * Take the first side that has room (right, left, above, below), and below when none has. Otherwise the nearest one that
+   * has room is taken, and the box stays where it is when there is none.
+   */
+  inOrder?: boolean;
+}
+
+/** Move a floating box off `rect`, a panel or the standing bar that it must not cover. It stays where it is when it does not. */
+export function avoidRect(box: HTMLElement, rect: DOMRect | undefined, { to, first = [], upDown = false, inOrder = false }: AvoidOptions): void {
+  if (!rect?.width) return;
+  const covers = (): boolean => {
+    const b = box.getBoundingClientRect();
+    return b.left < rect.right && b.right > rect.left && b.top < rect.bottom && b.bottom > rect.top;
+  };
+  if (!covers()) return;
+  const from = box.getBoundingClientRect();
+  for (const [left, top] of first) {
+    to(left, top, from);
+    if (!covers()) return;
+  }
+  const { width, height } = viewportSize();
+  const ways = [
+    ...[rect.right + GAP, rect.left - GAP - from.width].map((left) => ({ left, top: from.top, fits: left >= GAP && left + from.width <= width - GAP })),
+    ...(upDown ? [rect.top - GAP - from.height, rect.bottom + GAP] : []).map((top) => ({ left: from.left, top, fits: top >= GAP && top + from.height <= height - GAP })),
+  ];
+  const free = ways.filter(({ fits }) => fits);
+  const far = ({ left, top }: { left: number; top: number }): number => Math.abs(left - from.left) + Math.abs(top - from.top);
+  const way = inOrder ? (free[0] ?? ways.at(-1)) : free.sort((a, b) => far(a) - far(b))[0];
+  if (way) to(way.left, way.top, from);
+}

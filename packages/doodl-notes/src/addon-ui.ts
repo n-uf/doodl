@@ -6,8 +6,7 @@
 import type { AddonPanelOptions } from "./addons";
 import { guardKeys } from "./comment";
 import { el } from "./dom";
-import { gripFor, movable } from "./drag";
-import { icon } from "./icons";
+import { closeButton, createDialogFrame } from "./ui";
 
 export interface OpenPanel {
   destroy(): void;
@@ -16,23 +15,11 @@ export interface OpenPanel {
 }
 
 export function openAddonPanel(root: ParentNode, { title, content }: AddonPanelOptions, onClose: () => void): OpenPanel {
-  const grip = gripFor(`Move: ${title}`);
-  const close = el<HTMLButtonElement>("button", { type: "button", className: "quiet close-panel", title: "Close", onclick: onClose }, icon("close", 16));
-  close.setAttribute("aria-label", "Close");
-  const head = el<HTMLDivElement>("div", { className: "head" }, grip, document.createTextNode(title), close);
-  const panel = el<HTMLDivElement>("div", { className: "panel" }, head, content);
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", title);
-  guardKeys(panel);
-  root.append(panel);
-  const move = movable(panel, { grip, handles: [head], frame: false });
+  const close = closeButton("close-panel", "Close", onClose);
+  const box = el<HTMLDivElement>("div", { className: "panel" }, content);
+  const { move, contains, destroy } = createDialogFrame({ box, label: title, grip: `Move: ${title}`, head: [title, close], frame: false });
+  guardKeys(box);
+  root.append(box);
   (content.querySelector<HTMLElement>("[data-focus]") ?? close).focus({ preventScroll: true });
-  return {
-    destroy() {
-      move.destroy();
-      panel.remove();
-    },
-    clamp: move.clamp,
-    contains: (node) => (node ? panel.contains(node) : false),
-  };
+  return { destroy, clamp: move.clamp, contains };
 }
