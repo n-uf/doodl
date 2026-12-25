@@ -13,6 +13,8 @@ import { lineShape, rectShape } from "../entries/shapes";
 const ENTRIES: Record<string, () => Promise<object>> = {
   ".": () => import("../entries/index"),
   "./shapes": () => import("../entries/shapes"),
+  "./render": () => import("../entries/render"),
+  "./models": () => import("../entries/models"),
   "./text-layer": () => import("../entries/text-layer"),
   "./history": () => import("../entries/history"),
   "./keyboard": () => import("../entries/keyboard"),

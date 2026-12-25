@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { OrientedBox, Point } from "../contracts";
 import { rotatePoint } from "../kernel/geometry";
 import { anyAngle, anyPoint, anyShape, halfWide, schema, type StandardShape, TYPES } from "../shapes/__tests__/harness";
+import { createEllipse } from "../shapes/ellipse";
 
 const ORIGIN: Point = { x: 0, y: 0 };
 const EPSILON = 1e-6;
@@ -34,7 +35,12 @@ const placesIn = (shape: StandardShape, places: readonly (readonly [number, numb
   return places.map(([u, v]) => rotatePoint({ x: cx + u * width, y: cy + v * height }, { x: cx, y: cy }, rotation));
 };
 /** Whether a hit does not hang on the last digits: it is the same a little nearer and a little farther. */
-const isClear = (shape: StandardShape, point: Point): boolean => isHit(shape, point, 1e-4) === isHit(shape, point, 2e-4) && isHit(shape, point, 0) === isHit(shape, point, 1e-4) && [1e-4, -1e-4].every((d) => isHit(shape, { x: point.x + d, y: point.y }) === isHit(shape, point) && isHit(shape, { x: point.x, y: point.y + d }) === isHit(shape, point));
+const isClear = (shape: StandardShape, point: Point): boolean => {
+  const { cx, cy } = obb(shape);
+  // (a hole at the center narrower than the steps below: they go right across it, so the center is asked too)
+  if (Math.hypot(point.x - cx, point.y - cy) <= 1e-4 && isHit(shape, { x: cx, y: cy }) !== isHit(shape, point)) return false;
+  return isHit(shape, point, 1e-4) === isHit(shape, point, 2e-4) && isHit(shape, point, 0) === isHit(shape, point, 1e-4) && [1e-4, -1e-4].every((d) => isHit(shape, { x: point.x + d, y: point.y }) === isHit(shape, point) && isHit(shape, { x: point.x, y: point.y + d }) === isHit(shape, point));
+};
 
 describe.each(TYPES)("%s", (type) => {
   const shapes = anyShape(type);
@@ -116,6 +122,18 @@ describe.each(TYPES)("%s", (type) => {
         expect(cx >= x - EPSILON && cx <= x + width + EPSILON && cy >= y - EPSILON && cy <= y + height + EPSILON).toBe(true);
       })
     );
+  });
+});
+
+describe("a hole at the center", () => {
+  // (CI, seed 528093818: a stroked ellipse so small that its stroke leaves a hole of about 1e-16 in the middle)
+  it("is not a clear place", () => {
+    const radius = 1 + Number.EPSILON;
+    const shape = createEllipse({ cx: 0, cy: 0, rx: radius, ry: radius, style: { stroke: "#123456" } });
+    // (the place that was drawn, as parts of the height: just out of the hole, and on the center once moved by -4)
+    const point = { x: 0, y: -1.1102230257353797e-16 * (2 * radius) };
+    expect(isHit(shape, point)).not.toBe(isHit(shape, ORIGIN));
+    expect(isClear(shape, point)).toBe(false);
   });
 });
 
