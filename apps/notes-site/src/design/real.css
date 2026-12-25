@@ -34,8 +34,8 @@
 @media (max-height: 600px) and (max-width: 1099px) and (hover: hover) and (pointer: fine) {
   .js .stage:not([data-room]) { --dock-row: 70px; }
 }
-/* Two columns, as the design has them for a low window: the words beside the picture. */
-@media (max-height: 600px) and (min-width: 600px) and (max-width: 1099px) and (hover: hover) and (pointer: fine) {
+/* Two columns, as the design has them for a low window: the words beside the picture. (A wide one too, where it is lower still.) */
+@media (max-height: 600px) and (min-width: 600px) and (max-width: 1099px) and (hover: hover) and (pointer: fine), (max-height: 539px) and (min-width: 1100px) and (hover: hover) and (pointer: fine) {
   .js .stage:not([data-room]) { grid-template: 38px minmax(0, 1fr) auto var(--dock-row) / minmax(0, 40fr) minmax(0, 60fr); column-gap: 26px; }
   .js .stage header { grid-column: 1 / -1; }
   /* (The last row is the notes bar's, and the story's button's.) */
