@@ -86,24 +86,27 @@ async function bundle(subpath: Subpath, names?: readonly string[], without: read
 // ---------------------------------------------------------------------------
 
 /**
- * `estimate` is what the design council wrote down before there was any code, `ceiling` what is enforced. They are one
- * where the code came in under it. Where it did not, the ceiling is about 3 % above what the code weighed on 2026-12-25:
+ * `estimate` is what the design council wrote down before there was any code, `ceiling` what is enforced. Five leaf and
+ * stylesheet profiles stayed under their pre-code estimates. The four full-feature JS profiles were calibrated by
+ * `doodl · Council` on 2026-12-25 (`doodl-go-folio-council.md`, `Follow-up: Post-Implementation Budget Calibration`) at
+ * ~5 % above their post-R1 measurements (`24b3da2f`), as regression ratchets (not budget to grow into):
  *
- *   headless-full      9,613 B   (the 11 modules are all the hooks: none is there by mistake)
- *   blocks-stream      8,315 B   (the rail has the Data and Keys tabs in it)
- *   studio-no-pdf     29,935 B   (every block, their icons and all of the hooks)
- *   studio-pdf-addon   7,573 B   (6,773 B beside the studio, whose hooks it shares)
+ *   headless-full     10,228 B   -> 10,800 B  (11 hooks; R1 off-page undo, gesture history, stale-quote invalidation)
+ *   blocks-stream      8,456 B   ->  8,900 B  (full MarginRail + Stream + Card + Data + Keys tabs + icons)
+ *   studio-no-pdf     31,038 B   -> 32,600 B  (27 modules; icons already compacted, zero leaks or extra deps)
+ *   studio-pdf-addon   8,687 B   ->  9,200 B  (7,836 B beside the studio -> 8,300 B; lazy peer, ref-counted port, onPassword)
  *
- * These four wait for the council's word: lower a ceiling when the code gets smaller, and never raise one without a reason.
+ * Tighten ceilings when `shape-kind.ts` swaps to `@n-uf/doodl-react`'s Wave-2 hoist, and never raise one without approval.
  */
 const PROFILES = {
   "headless-mark-index": { subpath: "./headless", names: ["createMarkIndex", "useMarkIndex"], estimate: 2_500, ceiling: 2_500 },
-  "headless-full": { subpath: "./headless", names: undefined, estimate: 6_200, ceiling: 9_900 },
+  "headless-full": { subpath: "./headless", names: undefined, estimate: 6_200, ceiling: 10_800 },
   "blocks-tool-rail": { subpath: "./blocks", names: ["ToolRail"], estimate: 2_400, ceiling: 2_400 },
-  "blocks-stream": { subpath: "./blocks", names: ["MarginRail", "MarginStream", "MarginCard"], estimate: 6_000, ceiling: 8_550 },
-  "studio-no-pdf": { subpath: ".", names: ["DoodleGo"], estimate: 16_000, ceiling: 30_800 },
-  "studio-pdf-addon": { subpath: "./pdf", names: ["pdfMode", "PdfDesk", "PdfControls", "PdfFindBar"], estimate: 5_500, ceiling: 7_800 },
+  "blocks-stream": { subpath: "./blocks", names: ["MarginRail", "MarginStream", "MarginCard"], estimate: 6_000, ceiling: 8_900 },
+  "studio-no-pdf": { subpath: ".", names: ["DoodleGo"], estimate: 16_000, ceiling: 32_600 },
+  "studio-pdf-addon": { subpath: "./pdf", names: ["pdfMode", "PdfDesk", "PdfControls", "PdfFindBar"], estimate: 5_500, ceiling: 9_200 },
 } as const satisfies Record<string, { subpath: Subpath; names: readonly string[] | undefined; estimate: number; ceiling: number }>;
+const BESIDE_STUDIO_CEILING = 8_300;
 const SHEETS = { "styles.css": 7_500, "tokens.css": 1_400, "pdf.css": 1_800 } as const satisfies Record<(typeof STYLESHEETS)[number], number>;
 
 const rows: string[][] = [];
@@ -135,10 +138,10 @@ describe("sizes", () => {
   });
 
   it("the PDF part shares the hooks with the studio, so it adds less than it weighs alone", async () => {
-    const { names, estimate, ceiling } = PROFILES["studio-pdf-addon"];
+    const { names, estimate } = PROFILES["studio-pdf-addon"];
     const { gzip: bytes } = await bundle("./pdf", names, ["../headless/*"]);
-    note("  (beside the studio)", bytes, estimate, null);
-    expect(bytes).toBeLessThan(ceiling);
+    note("  (beside the studio)", bytes, estimate, BESIDE_STUDIO_CEILING);
+    expect(bytes).toBeLessThanOrEqual(BESIDE_STUDIO_CEILING);
   });
 
   it.each(Object.entries(SHEETS))("%s", (name, ceiling) => {
