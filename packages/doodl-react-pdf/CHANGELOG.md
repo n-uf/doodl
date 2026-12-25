@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Fix: with `react-pdf` 10 and `pdfjs-dist` 5.4.296 (the pair that `react-pdf` 10.5.0 installs) text is marked, found and selected where it is. `styles/text-layer.css` set every word to 16 px there, so highlights landed beside the words. Nothing changes with `react-pdf` 11 and `pdfjs-dist` 6.
+- New: `@n-uf/doodl-react-pdf/unstyled` has `PdfAnnotationPage`, `PdfAnnotationViewer`, `PdfDocument`, `pdfjs` and the worker helpers, and imports no CSS. Import `react-pdf/dist/Page/TextLayer.css` and then `@n-uf/doodl-react-pdf/styles.css` yourself.
+- New: `@n-uf/doodl-react-pdf/styles.css`, a shorter name for `styles/text-layer.css`, which stays.
+- Deprecated: `/components` loads the two stylesheets of the text layer by itself. It does so in every 27.x release, and stops in 28.1.0.
 - Change: the labels, icons and order of annotation types (`getAnnotationType`, `getAnnotationDisplayInfo` and the rest) are now in `@n-uf/doodl-react`. They are still exported here, and are the same ones.
 
 ## 27.1.0 — 2026-12-24

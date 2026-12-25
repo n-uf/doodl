@@ -87,9 +87,27 @@ layer), scoped to the `data-doodl-page` wrapper `PdfAnnotationPage` renders, so
 other `.textLayer` elements on your page keep their own styles. The import is in
 the published build (a side-effect import of that subpath, resolved through the
 package's `exports`), so a bundler that handles CSS (Next.js, Vite, webpack with
-a CSS loader) picks it up with no step from you. Where CSS imports from
-`node_modules` are not handled (a plain Node SSR build with no CSS loader), import
-that file in your own entry instead.
+a CSS loader) picks it up with no step from you.
+
+Where CSS imports from `node_modules` are not handled, or to order the stylesheets
+yourself, import the page and the viewer from `@n-uf/doodl-react-pdf/unstyled`. It
+imports no CSS. Import both stylesheets of the text layer once, in this order:
+
+```tsx
+import "react-pdf/dist/Page/TextLayer.css";
+import "@n-uf/doodl-react-pdf/styles.css";
+import { configureDefaultPdfWorker, PdfAnnotationViewer } from "@n-uf/doodl-react-pdf/unstyled";
+```
+
+`styles.css` is the same file as `styles/text-layer.css`, and does not contain
+react-pdf's. Without react-pdf's the words are not placed over the page, so they show
+and cannot be marked. `/unstyled` has `PdfAnnotationPage`, `PdfAnnotationViewer`,
+`PdfDocument`, `pdfjs` and the worker helpers; `FindBar` and `PdfZoomControls` are in
+`/components`. Like `/components` it is for the browser only, as pdf.js needs a page:
+where you render on a server, import it dynamically.
+
+`/components` loads the two stylesheets by itself in every 27.x release. That ends in
+28.1.0: import them yourself from then on.
 
 ## PDF.js worker (CDN)
 
