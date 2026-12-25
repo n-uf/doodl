@@ -1,6 +1,6 @@
 /**
- * Property test 10 of the v2 architecture council. The eight built subpaths load and work where there is
- * nothing but the language, and leave its globals as they were; and a bundle has only what it asks for.
+ * Property test 10 of the v2 architecture council, and 6 of its Wave 2. The ten built subpaths load and work where there
+ * is nothing but the language, and leave its globals as they were; and a bundle has only what it asks for.
  */
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -22,7 +22,7 @@ const HOST_NAMES = ["window", "self", "document", "navigator", "HTMLElement", "H
 
 /** What is done with the modules inside the context. It throws where something is wrong, and gives what it made. */
 const SCENARIO = /* js */ `
-  ({ index, history, keyboard, effects, exporting, state, shapes, textLayer }) => {
+  ({ index, history, keyboard, effects, exporting, state, shapes, render, models, textLayer }) => {
     const box = index.defineShape({
       type: "box",
       getOBB: (s) => ({ cx: s.x + 5, cy: s.y + 5, width: 10, height: 10, rotation: 0 }),
@@ -82,7 +82,29 @@ const SCENARIO = /* js */ `
     });
     const marker = { markupRenderer: shapes.organicMarker() };
     const [crisp, wavy] = [{}, marker].map((options) => exporting.toSVG(all, standard, options).match(/<path /g).length);
-    return JSON.stringify({ x, isSame: JSON.stringify(read.state) === saved, kind: old.pages[0].shapes[0].kind, svg, names, listeners: listeners.size, builtIn, marked: wavy - crisp });
+
+    // The same shapes by their halves: painted on a canvas that writes down its calls, and in a document of models.
+    const callsOf = (paint) => {
+      const calls = [];
+      paint(new Proxy({}, { get: (_, name) => (...values) => void calls.push([name, ...values]), set: (_, name, value) => calls.push([name, value]) > 0 }));
+      return JSON.stringify(calls);
+    };
+    const options = { scale: 2, dpr: 2, offset: { x: 3, y: 4 } };
+    const drawn = callsOf((ctx) => render.createRenderer(render.standardPainters).paint(ctx, all, options));
+    const isDrawnAlike = drawn === callsOf((ctx) => index.paintShapes(ctx, standard, all, options));
+    const headless = index.createDocument({
+      schema: models.createModelSchema(models.standardModels),
+      history: history.createHistory(),
+      plugins: [effects.createEffects({ animations: { ping: effects.ping } })],
+      pages: [{ id: "main", shapes: all }],
+    });
+    headless.selectAll();
+    headless.nudgeSelection(5, 0);
+    const isMovedAlike = all.every((shape) => JSON.stringify(headless.getShape(shape.id)) === JSON.stringify(standard.transform(shape, { kind: "translate", dx: 5, dy: 0 })));
+    headless.undo();
+    const again = state.parseV2State(JSON.stringify(state.serializeState(headless)), headless.schema);
+    const halves = [drawn.split('"fill"').length > 5, isDrawnAlike, isMovedAlike, again.state.pages[0].shapes.length, again.dropped.length];
+    return JSON.stringify({ x, isSame: JSON.stringify(read.state) === saved, kind: old.pages[0].shapes[0].kind, svg, names, listeners: listeners.size, builtIn, marked: wavy - crisp, halves });
   }
 `;
 
@@ -148,6 +170,7 @@ const RUNNER = /* js */ `
   const result = JSON.parse(inContext(scenario)({
     index: namespaces["."], history: namespaces["./history"], keyboard: namespaces["./keyboard"], effects: namespaces["./effects"],
     exporting: namespaces["./export"], state: namespaces["./state"], shapes: namespaces["./shapes"], textLayer: namespaces["./text-layer"],
+    render: namespaces["./render"], models: namespaces["./models"],
   }));
   const afterUse = differences(before, look());
 
@@ -157,7 +180,7 @@ const RUNNER = /* js */ `
   console.log(JSON.stringify({ present, exported, afterLoad, result, afterUse, control }));
 `;
 
-describe("property 10: the eight built subpaths", () => {
+describe("property 10: the ten built subpaths", () => {
   let dir: string;
   beforeAll(async () => {
     dir = await mkdtemp(path.join(tmpdir(), "doodl-purity-"));
@@ -167,7 +190,7 @@ describe("property 10: the eight built subpaths", () => {
   afterAll(() => rm(dir, { recursive: true, force: true }));
 
   it("load and work without a page, a worker or Node, and change no global", { timeout: 60_000 }, async () => {
-    expect(FILES).toHaveLength(8);
+    expect(FILES).toHaveLength(10);
     await writeFile(path.join(dir, "input.json"), JSON.stringify({ dir: path.join(dir, "dist"), files: FILES, hostNames: HOST_NAMES, scenario: `(${SCENARIO.trim()})` }));
     await writeFile(path.join(dir, "runner.mjs"), RUNNER);
     const { stdout } = await run(process.execPath, ["--experimental-vm-modules", "--no-warnings", path.join(dir, "runner.mjs"), path.join(dir, "input.json")]);
@@ -194,12 +217,15 @@ describe("property 10: the eight built subpaths", () => {
       builtIn: ["rect", "ellipse", "line", "freehand", "polygon", "text", "text-markup"].map((type) => [type, true, true, true, true, true]),
       // three layers in the place of one box
       marked: 2,
+      halves: [true, true, true, 7, 0],
     });
   });
 
   it("pass the size and tree-shaking gate", { timeout: 120_000 }, async () => {
     const { stdout } = await run(process.execPath, [path.join(root, "../../scripts/api-report.mjs")], { cwd: root });
     expect(stdout).toContain("api-report @n-uf/doodl: ok");
-    for (const label of ["single-shape", "lean-interactive"]) expect(stdout).toMatch(new RegExp(`tree-shaking "${label}": \\d+ source files, none of the \\d+ excluded parts`));
+    for (const label of ["single-shape", "lean-interactive", "render-single", "render-all", "models-headless", "effects-ping-only", "state-v2-only"]) {
+      expect(stdout).toMatch(new RegExp(`tree-shaking "${label}": \\d+ source files, none of the \\d+ excluded parts, no import from outside`));
+    }
   });
 });

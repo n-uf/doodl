@@ -6,6 +6,12 @@
 - New: `isSame`, which compares the data of shapes by value.
 - New types `ToolContext`, `ToolGesture`, `ToolPointerEvent`, `BoundsPolicy` and `SelectToolOptions`, to write a tool of your own with.
 - Change: a bundle without `toSVG` holds nothing any more of how a text is written as SVG. The SVG is the same.
+- Change: two more entries, `@n-uf/doodl/render` and `@n-uf/doodl/models`: the built-in shapes by halves, how they are painted and all the rest. `rectShape` and the others are the two in one, as they were.
+- New: `createRenderer`, which paints shapes as `paintShapes` does, for a page that only shows them, with `rectPainter`, `standardPainters` and the others of `/render`. New: `definePainter`, for a shape of your own.
+- New: `createModelSchema`, for a document on a server or in a worker, with `rectModel`, `standardModels` and the others of `/models`. No view can show such a document, and its type says so. New: `defineModel`, for a shape of your own.
+- New: `createEffects`, which is `effectsPlugin` with none but the animations you give it.
+- New: `parseV2State`, which is `parseState` for files of version 2 alone.
+- New: `transformBox`, where a change takes a box that can be turned, for the `applyTransform` of a shape of your own.
 
 ## 27.1.0 — 2026-12-24
 
