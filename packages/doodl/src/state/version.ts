@@ -5,6 +5,15 @@ export const STATE_VERSION = 2;
 
 const FORMAT = "doodl.state";
 
+/** A shape of a file, with what it was there. (Internal.) */
+export interface Entry {
+  /** Its place in the file's list. */
+  readonly index: number;
+  readonly raw: unknown;
+  /** Not checked yet. */
+  readonly shape: unknown;
+}
+
 /** Whether it is an object with fields, and no list. (Internal.) */
 export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

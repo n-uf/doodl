@@ -1,15 +1,6 @@
 import type { BaseShape, MigrateOptions, PageId, SerializedDocument, SerializedPage } from "../contracts";
 import { generateShapeId } from "../kernel/ids";
-import { createState, isRecord, readVersion } from "./version";
-
-/** A shape of a file, with what it was there. (Internal.) */
-export interface Entry {
-  /** Its place in the file's list. */
-  readonly index: number;
-  readonly raw: unknown;
-  /** Not checked yet. */
-  readonly shape: unknown;
-}
+import { createState, type Entry, isRecord, readVersion } from "./version";
 
 /** The types version 1 had, and those that are new in version 2. For any other one the host is asked. */
 const KNOWN = /^(rect|ellipse|polygon|freehand|text|text-highlight|line|text-markup)$/;
