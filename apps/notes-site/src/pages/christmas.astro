@@ -3,6 +3,7 @@
 import Greeting from "../layouts/Greeting.astro";
 import { CHRISTMAS } from "../data/greetings";
 import { christmas } from "../design/greetings/christmas";
+import { warmChristmas } from "../design/greetings/warm-christmas";
 ---
 
-<Greeting greeting={CHRISTMAS} kind="christmas" pictures={christmas} />
+<Greeting greeting={CHRISTMAS} kind="christmas" pictures={{ ...christmas, ...warmChristmas }} />
