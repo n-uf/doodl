@@ -1,6 +1,6 @@
 // The New Year cards' pictures, by the ids in src/data/greetings.ts. Links that were sent show them again, so what is
 // drawn on has to stay where it is: a change of a picture moves nothing. No picture names a year: the visitor does.
-import { arrow, dashes, disc, house, land, paper, type Picture, plain, put, says, sheet, sky, stars } from "./paper.ts";
+import { allYours, arrow,dashes, disc, house, land, paper, type Picture, plain, put, says, sheet, sky, stars } from "./paper.ts";
 
 const TWO = "M-37 -112C-36 -150 38 -156 38 -112C38 -78 -37 -50 -38 -20H42";
 const ZERO = "M0 -140C-30 -140 -39 -108 -39 -79S-30 -18 0 -18 39 -50 39 -79 30 -140 0 -140Z";
@@ -81,7 +81,7 @@ const cat: Picture = {
 const BITS: [number, number, number, string][] = [[96, 110, 20, "#ffd23f"], [170, 86, -30, "#ff9ed2"], [122, 190, 60, "#8fb4ff"], [230, 130, 10, "#3ddc84"], [900, 104, 40, "#ff8a3d"], [830, 88, -20, "#ffd23f"], [884, 186, 75, "#ff9ed2"], [776, 132, 15, "#8fb4ff"], [104, 896, -40, "#3ddc84"], [180, 914, 25, "#ffd23f"], [116, 812, 80, "#ff8a3d"], [896, 890, 12, "#ff9ed2"], [822, 912, -55, "#3ddc84"], [890, 806, 35, "#ffd23f"]];
 const violet: Picture = {
   scene: plain("#3b1f78", "#8f6fd6", BITS.map(([x, y, turn, color], i) => put(x, y, 1, i % 3 ? `<path d="M-15-7H15V7H-15Z" fill="${color}"/>` : `<circle r="11" fill="${color}"/>`, turn)).join("")),
-  hint: says(500, 510, "All yours"),
+  hint: allYours,
 };
 
 export const newYear: Readonly<Record<string, Picture>> = { year, sky: night, clock, list, cat, violet };
