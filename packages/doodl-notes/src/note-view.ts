@@ -17,10 +17,10 @@
 import { changedBesideComment, commentForm, guardKeys } from "./comment";
 import type { CommentField } from "./comment";
 import { el } from "./dom";
-import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
+import { SCREEN_MARGIN } from "./drag";
 import type { Note } from "./notes";
 import { colorOf, pressSwatch, swatches } from "./palette";
-import { action, draftLine, placeNear } from "./ui";
+import { action, avoidRect, createDialogFrame, draftLine, placeNear, putBox } from "./ui";
 import type { PeerDraft, Span } from "./ui";
 
 export interface NoteViewOptions {
@@ -83,28 +83,15 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   let note = options.note;
   let form: CommentField | undefined;
 
-  const dot = el<HTMLElement>("i", { className: "dot" });
-  const grip = gripFor("Move this box");
-  const head = el<HTMLDivElement>("div", { className: "head" }, grip, dot, el("span", { className: "name", textContent: `Note ${options.number}` }));
-  // A long status shortens with an ellipsis (its full text is the title), so it never pushes the button out of the row.
-  let status: HTMLElement | undefined;
-  const showStatus = (text: string | undefined): void => {
-    if (!text) {
-      status?.remove();
-      status = undefined;
-      return;
-    }
-    if (!status) {
-      status = el<HTMLElement>("span", { className: "muted" });
-      // (Before the box's one button, at the right end of the header.)
-      const last = head.querySelector("button");
-      if (last) last.before(status);
-      else head.append(status);
-    }
-    status.textContent = text;
-    status.title = text;
+  const name = el("span", { className: "name", textContent: `Note ${options.number}` });
+  // Beside the name. A long status shortens with an ellipsis (its full text is the title), so it never pushes the button
+  // out of the row.
+  const status = el("span", { className: "muted" });
+  const showStatus = (text = ""): void => {
+    status.textContent = status.title = text;
+    if (text) name.after(status);
+    else status.remove();
   };
-  showStatus(options.status);
   // The comment: a button that starts the edit (focusable, Enter works), or plain text when it can't be changed.
   const text = readOnly
     ? el<HTMLElement>("p", { className: "text" })
@@ -119,7 +106,6 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const remove = action("Delete", { kind: "quiet", name: "danger head-action", onclick: options.onDelete });
   const button = readOnly ? close : remove;
   guardKeys(button);
-  head.append(button);
   // The colours are made once; `paint` shows which one the note has, also when it was changed elsewhere.
   const colors = swatches(colorOf(note), options.onColor, "esc to finish");
   // (The tip is there while the text is being edited: Esc ends the edit then.)
@@ -130,84 +116,41 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   colors.addEventListener("mousedown", (event) => event.preventDefault());
 
   const draft = draftLine();
-  const card = el<HTMLDivElement>("div", { className: "card" }, head);
-  card.setAttribute("role", "dialog");
-  card.setAttribute("aria-label", `Note ${options.number}`);
+  const card = el<HTMLDivElement>("div", { className: "card" });
   card.style.width = `${WIDTH}px`;
-  const move = movable(card, {
-    grip,
-    handles: [head],
-    // The person's move wins, but a box dropped on the list is pushed off it (see `pushOffList`).
+  const frame = createDialogFrame({
+    box: card,
+    label: `Note ${options.number}`,
+    grip: "Move this box",
+    head: [el("i", { className: "dot" }), name, button],
+    // The person's move wins, but a box dropped on the list is pushed off it (see `place`).
     moved: (phase) => phase === "settled" && place(),
   });
-  /** Is the box over the list of notes (`options.avoid`)? */
-  const overlapsList = (list: DOMRect): boolean => {
-    const c = card.getBoundingClientRect();
-    return c.left < list.right && c.right > list.left && c.top < list.bottom && c.bottom > list.top;
-  };
-  /**
-   * The list of notes keeps its place, and the box does not sit on it: first the other side of the pin, then to the
-   * right or the left of it, and when none of those is clear of the list the box is clamped to the list's free side.
-   * (A box the person moved stays where they put it.)
-   */
-  function clearOfList(near: { x: number; y: number; width: number; height: number } | undefined): void {
-    const list = options.avoid?.();
-    const shifted = move.shift();
-    if (!list || shifted.x || shifted.y || !overlapsList(list)) return;
-    const { width: vw, height: vh } = viewportSize();
-    const h = card.offsetHeight;
-    const [from, to] = options.span?.(h) ?? [0, vh];
-    const put = (left: number, top: number): void => {
-      card.style.left = `${clampTo(left, SCREEN_MARGIN, vw - WIDTH - SCREEN_MARGIN)}px`;
-      card.style.top = `${clampTo(top, from + SCREEN_MARGIN, to - h - SCREEN_MARGIN)}px`;
-    };
-    const here = card.getBoundingClientRect();
-    if (near?.width) {
-      const below = here.top >= near.y + near.height - 1;
-      const tries: [number, number][] = [
-        [here.left, below ? near.y - 8 - h : near.y + near.height + 8],
-        [near.x + near.width + 8, near.y],
-        [near.x - 8 - WIDTH, near.y],
-      ];
-      for (const [left, top] of tries) {
-        put(left, top);
-        if (!overlapsList(list)) return;
-      }
-    }
-    if (list.right + 8 + WIDTH <= vw - SCREEN_MARGIN) put(list.right + 8, here.top);
-    else if (list.left - 8 - WIDTH >= SCREEN_MARGIN) put(list.left - 8 - WIDTH, here.top);
-    else put(here.left, list.top - 8 - h >= SCREEN_MARGIN ? list.top - 8 - h : list.bottom + 8);
-  }
-  /**
-   * A box the person moved keeps the place they gave it, unless it sits on the list (they dropped it there, or the list
-   * was dropped on it): then it is pushed off the list, the shortest way that keeps it on screen. When there is no such
-   * way it stays where it is.
-   */
-  function pushOffList(): void {
-    const list = options.avoid?.();
-    const shifted = move.shift();
-    if (!list || !(shifted.x || shifted.y) || !overlapsList(list)) return;
-    const { width: vw, height: vh } = viewportSize();
-    const c = card.getBoundingClientRect();
-    const pushes: [number, number][] = [
-      [list.right + 8 - c.left, 0],
-      [list.left - 8 - c.right, 0],
-      [0, list.bottom + 8 - c.top],
-      [0, list.top - 8 - c.bottom],
+  const { head, move } = frame;
+  showStatus(options.status);
+  /** Around the mark, for a box that is below it or above it now: the other side of it, then its right and its left. */
+  const around = (near: ReturnType<NoteViewOptions["near"]>): [number, number][] => {
+    if (!near?.width) return [];
+    const { left, top, height } = card.getBoundingClientRect();
+    const below = top >= near.y + near.height - 1;
+    return [
+      [left, below ? near.y - SCREEN_MARGIN - height : near.y + near.height + SCREEN_MARGIN],
+      [near.x + near.width + SCREEN_MARGIN, near.y],
+      [near.x - SCREEN_MARGIN - WIDTH, near.y],
     ];
-    const fits = ([dx, dy]: [number, number]): boolean =>
-      c.left + dx >= SCREEN_MARGIN && c.right + dx <= vw - SCREEN_MARGIN && c.top + dy >= SCREEN_MARGIN && c.bottom + dy <= vh - SCREEN_MARGIN;
-    const best = pushes.filter(fits).sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - (Math.abs(b[0]) + Math.abs(b[1])))[0];
-    if (best) move.shiftBy(best[0], best[1]);
-  }
-  // Beside the badge (not on the list of notes), inside the window, plus the person's move (not on the list either):
-  // again whenever the box changes its height, the page scrolls, the list moves or changes, or the window is resized.
+  };
+  // Beside the badge, inside the window, plus the person's move: again whenever the box changes its height, the page scrolls,
+  // the list of notes moves or changes, or the window is resized.
+  // The list keeps its place, and the box does not sit on it: it goes to another side of the mark, or else to a free side of
+  // the list. A box the person moved keeps the place they gave it; when that is on the list (they dropped it there, or the
+  // list on it), it is pushed off the shortest way that keeps it on screen.
   const place = (): void => {
     const near = options.near();
-    placeNear(card, near, WIDTH, options.span?.(card.offsetHeight));
-    clearOfList(near);
+    const span = options.span?.(card.offsetHeight);
+    placeNear(card, near, WIDTH, span);
+    if (!move.moved) avoidRect(card, options.avoid?.(), { first: around(near), upDown: true, inOrder: true, to: (left, top) => putBox(card, left, top, WIDTH, span) });
     move.clamp();
-    pushOffList();
+    if (move.moved) avoidRect(card, options.avoid?.(), { upDown: true, to: (left, top, from) => move.shiftBy(left - from.left, top - from.top) });
   };
 
   /** The box with the header, the comment (as text, or as the field while it is edited) and the colours. */
@@ -264,9 +207,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   show();
   // (The focus goes to the comment, not to Delete; a read-only note has no comment to edit, so it goes to Close.)
   if (options.focus !== false) (readOnly ? close : text).focus({ preventScroll: true });
-  let frame = 0;
+  /** The animation frame that places the box. */
+  let next = 0;
   const onScroll = (): void => {
-    if (!frame) frame = window.requestAnimationFrame(() => ((frame = 0), place()));
+    next ||= window.requestAnimationFrame(() => ((next = 0), place()));
   };
   const gone = new AbortController();
   // Capturing: a panel's scroll does not bubble, but the window sees it.
@@ -306,10 +250,9 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       edit?.abort();
       form?.destroy();
       form = undefined;
-      if (frame) window.cancelAnimationFrame(frame);
+      if (next) window.cancelAnimationFrame(next);
       gone.abort();
-      move.destroy();
-      card.remove();
+      frame.destroy();
     },
   };
 }

@@ -17,12 +17,11 @@
  */
 
 import { guardKeys } from "./comment";
-import { el } from "./dom";
-import { gripFor, movable } from "./drag";
+import { attrs, el } from "./dom";
 import { parseNotes } from "./notes";
 import type { NotesDocument } from "./notes";
 import { withoutStatus } from "./storage";
-import { ESCAPE_KEY, action } from "./ui";
+import { ESCAPE_KEY, action, createDialogFrame } from "./ui";
 
 export interface MergeResult {
   /** The notes after the merge (the same document, when the text was not a notes file). */
@@ -102,17 +101,14 @@ export interface ImportPanelOptions {
  * or its frame (not stored). Returns a way to remove it, and to put it back on screen.
  */
 export function openImportPanel({ root, onText, onClose }: ImportPanelOptions): { destroy(): void; clamp(): void } {
-  const grip = gripFor("Move the import panel");
-  const head = el<HTMLDivElement>("div", { className: "head" }, grip, document.createTextNode("Import notes"));
   const file = el<HTMLInputElement>("input", { type: "file", accept: ".json,application/json" });
   const field = el<HTMLTextAreaElement>("textarea", { rows: 5, placeholder: "Or paste notes JSON here", dir: "auto" });
-  const message = el<HTMLDivElement>("div", { className: "status" });
+  const message = attrs(el<HTMLDivElement>("div", { className: "status" }), { role: "alert" });
   // What is typed here is not the page's: it stays inside the overlay (Escape goes on to the overlay's own listener).
   guardKeys(field);
   const form = el<HTMLFormElement>(
     "form",
     { className: "import" },
-    head,
     file,
     field,
     message,
@@ -123,8 +119,7 @@ export function openImportPanel({ root, onText, onClose }: ImportPanelOptions): 
       action("Import", { kind: "primary", type: "submit" }),
     ),
   );
-  form.setAttribute("aria-label", "Import notes");
-  message.setAttribute("role", "alert");
+  const frame = createDialogFrame({ box: form, label: "Import notes", grip: "Move the import panel", head: ["Import notes"] });
 
   const run = (text: string): void => {
     const result = onText(text);
@@ -144,14 +139,12 @@ export function openImportPanel({ root, onText, onClose }: ImportPanelOptions): 
     else message.textContent = "Choose a file or paste JSON first.";
   };
   root.append(form);
-  const move = movable(form, { grip, handles: [head] });
   field.focus({ preventScroll: true });
   return {
     destroy() {
       open = false;
-      move.destroy();
-      form.remove();
+      frame.destroy();
     },
-    clamp: move.clamp,
+    clamp: frame.move.clamp,
   };
 }
