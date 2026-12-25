@@ -9,7 +9,7 @@ import { film } from "./film.js";
 import { handy } from "./handy.js";
 import { INKS, MAX_WORDS, PAPERS, SIZES, backTo, readLink, writeLink } from "./link.js";
 import { READY } from "./ready.js";
-import { SIDE, SIGN, createSticker, lettersFor, look, measure, paint, schema, signLook, toShapes, toSign, toThing, write } from "./shapes.js";
+import { HAND, SIDE, SIGN, createSticker, lettersFor, look, measure, paint, schema, signLook, toShapes, toSign, toThing, write } from "./shapes.js";
 import { $, calm, cheer, clip, fall, fit, ink, perform, put, root, show, sign, tint, vanish } from "./show.js";
 
 const all = (what) => [...document.querySelectorAll(what)];
@@ -78,7 +78,8 @@ async function make(back) {
   const climate = (warm) => { root.classList.toggle("warm", warm); south.setAttribute("aria-checked", String(warm)); };
   let card = cards.find(({ value }) => value === (kept.card ?? theirs?.card)) ?? cards[0];
   if (theirs) {
-    const { name } = theirs, isShort = name.length > 0 && name.length <= 14; clip(theirs);
+    // (The envelope has two lines: a name that is wide does not go into them.)
+    const { name } = theirs, isShort = name !== "" && measure.measureWidth(name, `600 16px ${HAND}`) <= 78; root.classList.add("answers"); clip(theirs);
     document.querySelector(".words p.if-make").textContent = `${name ? `${name} drew you a card.` : "Somebody drew you a card."} Draw one back: theirs is clipped to yours and goes along.`;
     unsaid[0].textContent = `Send the link back${isShort ? ` to ${name}` : ""}. They open it and watch you draw.`;
     $("unclip").addEventListener("click", () => { to = undefined; const card = $("theirs"); $("send").focus({ preventScroll: true }); card.animate([{}, { translate: "-14px 60px", rotate: "-32deg", opacity: 0 }], { duration: calm ? 0 : 380, easing: "cubic-bezier(.5,0,.8,.5)" }).finished.finally(() => clip()); });
@@ -186,6 +187,8 @@ async function make(back) {
   function save() {
     if (!saving) return;
     clearTimeout(saving); saving = 0;
+    // (Another window has begun another answer in this place: then all of this one is written, or what was kept before would be gone.)
+    if (theirs && stored().to !== location.hash) for (const what of ["card", "words", ...cards.map(({ value }) => `#${value}`)]) touched.add(what);
     const now = own(), pictures = { ...now.pictures };
     for (const { value: id } of cards) if (touched.has(`#${id}`)) { const made = things(id), paper = papers.get(id); if (made.length || paper) pictures[id] = writeLink({ card: id, paper, things: made }, "").url; else delete pictures[id]; }
     try { if (touched.has("signature")) localStorage.setItem(SIGNATURE, JSON.stringify({ link: writeLink({ card: "signature", ...signature }, "").url })); localStorage.setItem(KEY, JSON.stringify({ ...(theirs && { to: location.hash }), card: touched.has("card") ? card.value : now.card, warm: touched.has("card") ? isWarm() : now.warm, words: touched.has("words") ? words.value : now.words, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
