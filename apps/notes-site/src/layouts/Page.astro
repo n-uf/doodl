@@ -12,6 +12,8 @@ interface Props {
   unlisted?: boolean;
   /** the page's own share card */
   image?: typeof SHARE_IMAGE;
+  /** the colour of the browser's own bars */
+  theme?: string;
   schema?: object[];
   /** script elements that have to run before anything is drawn (src/design/port.ts) */
   head?: string;
@@ -22,7 +24,7 @@ interface Props {
   /** /install/: the tool has the sides as its own option, so the sketch's stand-in for them stays off */
   toolSides?: boolean;
 }
-const { title, description, path, unlisted = false, image = SHARE_IMAGE, schema = [], head, css, siteCss, body, toolSides } = Astro.props;
+const { title, description, path, unlisted = false, image = SHARE_IMAGE, theme = "#f8f9fc", schema = [], head, css, siteCss, body, toolSides } = Astro.props;
 ---
 
 <!doctype html>
@@ -35,7 +37,7 @@ const { title, description, path, unlisted = false, image = SHARE_IMAGE, schema 
     <meta name="robots" content={!path ? "noindex" : unlisted ? "noindex, follow" : "index, follow"} />
     {path && <link rel="canonical" href={urlOf(path)} />}
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f8f9fc" />
+    <meta name="theme-color" content={theme} />
     {ICONS.map((icon) => <link {...icon} />)}
     <link rel="sitemap" href="/sitemap.xml" />
     <meta property="og:type" content="website" />

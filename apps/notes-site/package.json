@@ -24,6 +24,7 @@
     "astro": "^7.5.2"
   },
   "devDependencies": {
+    "@n-uf/doodl": "workspace:*",
     "@n-uf/doodl-notes": "workspace:*",
     "@n-uf/doodl-notes-live": "workspace:*",
     "esbuild": "^0.28.2",

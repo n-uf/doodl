@@ -11,6 +11,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { writeLink } from "../src/design/greetings/link.js";
+import { SAMPLES } from "./greeting-samples.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -74,18 +76,31 @@ async function og(browser) {
   await site.close();
 }
 
-/** A greeting as it stands when everything is drawn: its name, its first wish and the picture, without the buttons and the tool. */
+/** Three finished cards on each greeting page's desk, as the page shows them to who opens their links (greeting-samples.mjs). */
 async function greetings(browser) {
   const site = await serveDist();
-  for (const name of ["christmas", "new-year"]) {
+  for (const [path, samples] of Object.entries(SAMPLES)) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
-    await context.route("**/doodl-notes.js", (route) => route.abort());
+    const cards = [];
+    for (const sample of samples) {
+      const page = await context.newPage();
+      await page.goto(writeLink(sample, site.url + path).url);
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(300); // (the ink is painted when the card has its size)
+      cards.push(await page.evaluate(() => { const card = document.getElementById("card"), ink = card.querySelector("canvas"); return { html: card.outerHTML, ink: ink.toDataURL() }; }));
+      await page.close();
+    }
+    // The page's own desk and symbols, with the three cards where its content was.
     const page = await context.newPage();
-    await page.goto(`${site.url}/${name}/`);
-    // (Networks show a card small: larger words, and the site's name where the buttons were.)
-    await page.addStyleTag({ content: ".side, footer, nav { display: none !important } .card { --pad: 40px; grid-template-rows: auto minmax(0, 1fr) !important; padding: 26px 40px 30px !important } header { position: absolute; right: 40px; top: 32px } .card header .brand { font-size: 24px } .band { padding: 0 0 18px } h1 { font-size: 66px } .wishes { font-size: 25px; margin-top: 4px }" });
+    await page.goto(writeLink({ card: samples[0].card, words: "", strokes: [] }, site.url + path).url);
+    await page.addStyleTag({ content: `:root { --side: 372px } header, footer { display: none !important } main.og { position: absolute; inset: 0; display: block } .og .card { position: absolute; animation: none !important; left: 399px; top: 78px; scale: 1.13 } .og .card:nth-child(1) { left: 58px; top: 122px; rotate: -8deg; scale: 1 } .og .card:nth-child(2) { left: 756px; top: 122px; rotate: 8deg; scale: 1 } .og #read { padding: 0; font-size: 32px; white-space: nowrap }` });
+    await page.evaluate(async (all) => {
+      const desk = document.querySelector("main"); desk.className = "og"; desk.innerHTML = all.map(({ html }) => html).join("");
+      await Promise.all([...desk.children].map(async (card, i) => { const ink = new Image(); ink.src = all[i].ink; await ink.decode(); card.querySelector("canvas").replaceWith(ink); }));
+    }, cards);
     await page.waitForTimeout(300);
-    await writeFile(join(out, `og-${name}.png`), await sharp(await page.screenshot()).png({ palette: true, quality: 92 }).toBuffer());
+    // (Whole colours: 256 of them are too few for three pictures and their shadows.)
+    await writeFile(join(out, `og-${path.replaceAll("/", "")}.png`), await sharp(await page.screenshot()).png({ compressionLevel: 9 }).toBuffer());
     await context.close();
   }
   await site.close();

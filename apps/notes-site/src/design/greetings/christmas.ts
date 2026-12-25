@@ -1,56 +1,82 @@
-// The Christmas picture: a quiet paper night that somebody has drawn on. The star, the snowman's hat and the reindeer
-// are the ink; each has its note.
-import { at, balloon, hill, house, ink, note, paper, present, rings, spruce, stars, tallOnly } from "./paper.ts";
+// The Christmas cards' pictures, by the ids in src/data/greetings.ts. Links that were sent show them again, so what is
+// drawn on has to stay where it is: a change of a picture moves nothing.
+import { arrow, dashes, disc, house, land, paper, type Picture, plain, put, says, sheet, sky, spruce, stars } from "./paper.ts";
 
 const tier = (top: number, foot: number, half: number) => `M0 ${top}C${half * 0.2} ${top + (foot - top) * 0.45} ${half * 0.55} ${foot - 18} ${half} ${foot}Q${half * 0.5} ${foot + 15} 0 ${foot + 9}Q${-half * 0.5} ${foot + 15} ${-half} ${foot}C${-half * 0.55} ${foot - 18} ${-half * 0.2} ${top + (foot - top) * 0.45} 0 ${top}Z`;
-const BALLS: [number, number, string][] = [[-52, -34, "#ff5a5f"], [4, -26, "#ffd23f"], [55, -38, "#fff0d2"], [-30, -84, "#fff0d2"], [31, -88, "#ff5a5f"], [-20, -138, "#ffd23f"], [19, -142, "#fff0d2"], [0, -190, "#ff5a5f"]];
-const tree =
-  `<path d="M-10-24h20V6h-20Z" fill="#6e3d22"/>${paper(tier(-168, -20, 98), "#11604f")}${paper(tier(-212, -74, 78), "#19765a")}${paper(tier(-248, -128, 58), "#228b65")}${paper(tier(-276, -180, 38), "#2fa173")}` +
-  BALLS.map(([x, y, c]) => `<circle class="sh" cx="${x + 1.5}" cy="${y + 3}" r="7" fill-opacity=".25"/><circle cx="${x}" cy="${y}" r="7" fill="${c}"/>`).join("") +
-  present(-92, 10, 40, 30, "#e2341f", "#fff0d2") + present(48, 12, 34, 42, "#3e63dd", "#ffd23f") + present(84, 12, 26, 22, "#ffd23f", "#e2341f");
-/** One line, five points, as anybody draws a star. */
-const STAR = "M-18 -262C-12 -280 -5 -300 1 -320C8 -302 14 -282 21 -264C6 -276 -14 -290 -30 -299C-10 -301 14 -301 33 -299C16 -286 -2 -274 -20 -261";
+const bigTree = `<path d="M-11-24h22V14h-22Z" fill="#6e3d22"/>${paper(tier(-168, -20, 112), "#11604f", 0.5)}${paper(tier(-212, -74, 90), "#19765a", 0.5)}${paper(tier(-248, -128, 67), "#228b65", 0.5)}${paper(tier(-276, -180, 44), "#2fa173", 0.5)}`;
 
-const snowman =
-  `<g fill="#fff">${[[0, -36, 43], [0, -98, 32], [0, -147, 24]].map(([x, y, r]) => `<circle class="sh" cx="${x + 3}" cy="${y + 5}" r="${r}" fill-opacity=".14"/><circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g><g fill="#262a55"><circle cx="-8" cy="-152" r="3"/><circle cx="8" cy="-152" r="3"/><circle cx="0" cy="-104" r="3.2"/><circle cx="0" cy="-90" r="3.2"/></g><path d="M-1-148L-24-141-1-140Z" fill="#ff8a3d"/>`;
-const HAT = ["M-27 -161C-12 -171 13 -172 28 -162", "M-22 -168C-18 -194 0 -216 38 -206C28 -200 24 -186 23 -168", "M38 -206C46 -214 54 -204 46 -198C38 -193 32 -202 40 -207"];
-const SCARF = ["M-26 -124C-10 -114 12 -114 27 -125", "M14 -118C20 -106 21 -96 17 -84M22 -120C30 -108 32 -98 30 -88"];
-const ARMS = ["M-31 -104C-46 -108 -58 -120 -68 -138M-60 -125L-76 -124", "M31 -104C46 -108 56 -118 66 -136M58 -123L74 -124"];
+const tree: Picture = {
+  scene: [
+    sky(["#171b60", "#1d2370", "#252d82", "#303a96", "#3f4bac"], 500, 420),
+    stars([[96, 120, 0.9], [240, 210, 0.6], [180, 400, 0.7], [820, 90, 0.8], [940, 190, 0.6], [330, 80, 0.6], [690, 200, 0.5], [60, 540, 0.6], [930, 470, 0.8]]),
+    land(0, "#8f9ae6"), put(120, 690, 1.9, spruce("#22456f")), put(210, 712, 2.6, spruce("#1b3a63")), put(900, 690, 2.4, spruce("#1b3a63")), put(800, 676, 1.6, spruce("#22456f")),
+    land(1, "#c3ccf8"), put(500, 912, 2.7, bigTree), land(2, "#f4f6ff", 14),
+  ].join(""),
+  hint: dashes("M500 44L522 96 578 100 535 136 549 190 500 160 451 190 465 136 422 100 478 96Z") + says(800, 300, "Decorate me") + arrow([780, 330], [764, 410], [664, 432]),
+};
 
-const DEER = [
-  "M-38 2C-34 -14 16 -17 32 -7C42 2 38 17 25 19C4 23 -28 21 -38 12Z",
-  "M-36 4C-44 -8 -48 -20 -51 -31C-60 -32 -72 -27 -75 -20C-73 -13 -60 -13 -52 -17",
-  "M-52 -32C-51 -46 -58 -55 -68 -60M-53 -45C-46 -51 -42 -58 -42 -67M-56 -50L-70 -47M-46 -54L-34 -57",
-  "M-28 17C-36 27 -48 29 -57 25M-18 20C-22 34 -32 42 -41 45",
-  "M20 19C28 30 39 33 50 30M10 21C17 34 21 42 32 47",
-  "M34 -4C40 -8 43 -13 44 -19",
-];
-const load = `<path d="M66 192v-14h12v14Z" fill="#3e63dd"/><path d="M76 192v-20h11v20Z" fill="#ffd23f"/><path d="M85 192v-12h9v12Z" fill="#30a46c"/><path d="M71 178v14M81 172v20" stroke="#fff" stroke-width="2.4"/>`;
-const sleigh =
-  `<g transform="scale(.82)">${balloon("shine", load)}</g><g transform="translate(-72 148)">${ink("yellow", 3.1, DEER, 4.6, 0.34)}<circle class="pop" style="--d:4.9s" cx="-76" cy="-20" r="5.5" fill="#ff5a5f"/><circle class="pop" style="--d:4.7s" cx="-62" cy="-24" r="2.4" fill="#ffd23f"/></g>` +
-  ink("yellow", 5, ["M-37 148C-14 164 20 170 54 160"], 3.2);
+const ball = (y: number, r: number) => `${paper(disc(0, y, r), "#d5dff8")}<circle cx="${-r * 0.07}" cy="${y - r * 0.07}" r="${r * 0.92}" fill="#fff"/>`;
+const snowman: Picture = {
+  scene: [
+    sky(["#0b3d4d", "#0f4c5e", "#145d70", "#1b7083", "#268496"], 500, 380),
+    stars([[110, 110, 0.8], [260, 260, 0.6], [800, 120, 0.7], [900, 330, 0.8], [140, 440, 0.5], [660, 70, 0.5], [370, 90, 0.5]], "#d9f4f5"),
+    land(0, "#7fbfca"), put(150, 700, 2.3, spruce("#0f4a55")), put(870, 690, 2, spruce("#145863")), put(790, 672, 1.3, spruce("#0f4a55")),
+    land(1, "#c4e4ea"),
+    `<path d="M392 606C330 590 280 540 246 468M296 548L232 552M608 606C670 590 720 540 754 468M704 548L768 552" fill="none" stroke="#5b3420" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>`,
+    put(500, 0, 1, ball(806, 166) + ball(592, 124) + ball(402, 104)), land(2, "#f5fcfd", 30),
+  ].join(""),
+  hint: says(786, 214, "I can’t see") + says(786, 268, "a thing") + arrow([708, 296], [666, 372], [598, 388]) + dashes("M388 304H612M420 300V170H580V300"),
+};
 
-/** Where a flake stands is where it lies with less motion; else it falls from above the picture (`--from`). */
-const FLAKES = Array.from({ length: 40 }, (_, i) => {
-  const [x, r] = [(i * 263) % 1300 - 30, 2 + ((i * 7) % 5) * 0.75];
-  const y = (i * 137) % 400;
-  return `<circle cx="${x}" cy="${y}" r="${r}" style="--from:${-y - 24}px;--w:${((i * 0.61) % 4.4).toFixed(2)}s;--t:${(5 + ((i * 5) % 7) * 0.7).toFixed(1)}s"/>`;
-}).join("");
+const deer: Picture = {
+  scene: [
+    sky(["#3a1536", "#4a1b43", "#5e2452", "#743064", "#8d3f78"], 500, 470),
+    stars([[90, 160, 0.8], [170, 560, 0.6], [880, 130, 0.7], [930, 520, 0.8], [840, 700, 0.5], [120, 760, 0.6]], "#ffe3f1"),
+    paper("M262 1040C270 880 350 800 500 800S730 880 738 1040Z", "#87502c"),
+    paper("M338 500C268 480 206 498 158 548C220 600 300 604 356 566Z", "#9a5f36") + `<path d="M322 520C278 510 236 520 204 548C246 574 300 578 336 556Z" fill="#e2a9a0"/>`,
+    paper("M662 500C732 480 794 498 842 548C780 600 700 604 644 566Z", "#9a5f36") + `<path d="M678 520C722 510 764 520 796 548C754 574 700 578 664 556Z" fill="#e2a9a0"/>`,
+    paper("M500 420C606 420 676 486 668 586C660 672 624 704 612 770C600 844 560 884 500 884S400 844 388 770C376 704 340 672 332 586C324 486 394 420 500 420Z", "#b0703f"),
+    `<path d="M500 420C470 440 462 470 470 506C482 490 492 486 500 488C508 486 518 490 530 506C538 470 530 440 500 420Z" fill="#87502c"/>`,
+    paper("M500 690C572 690 606 736 598 792C590 852 554 880 500 880S410 852 402 792C394 736 428 690 500 690Z", "#e6b98a", 0.4),
+    `<g fill="#23264d"><ellipse cx="424" cy="606" rx="21" ry="26"/><ellipse cx="576" cy="606" rx="21" ry="26"/></g><g fill="#fff"><circle cx="431" cy="596" r="7"/><circle cx="583" cy="596" r="7"/></g>`,
+    `<path d="M396 556Q420 540 446 552M604 556Q580 540 554 552" fill="none" stroke="#6b3c1f" stroke-width="9" stroke-linecap="round"/>`,
+    paper("M500 700C540 700 562 720 562 744S536 792 500 792 438 768 438 744 460 700 500 700Z", "#e5343f", 0.5) + `<ellipse cx="482" cy="724" rx="15" ry="9" fill="#fff" fill-opacity=".55" transform="rotate(-18 482 724)"/>`,
+    `<path d="M452 826Q500 858 548 826" fill="none" stroke="#6b3c1f" stroke-width="8" stroke-linecap="round"/>`,
+    paper("M306 908C420 960 580 960 694 908L716 966C590 1026 410 1026 284 966Z", "#2f9a68"), `<path d="M360 930L348 990M430 948L424 1004M500 952V1010M570 948L576 1004M640 930L652 990" stroke="#fff" stroke-width="9" stroke-opacity=".8"/>`,
+  ].join(""),
+  hint: dashes("M430 416C410 330 350 300 330 190M372 300C320 296 280 270 262 220M350 250C340 210 350 170 372 140M570 416C590 330 650 300 670 190M628 300C680 296 720 270 738 220M650 250C660 210 650 170 628 140") + says(500, 92, "I had antlers yesterday"),
+};
 
-export const christmas = [
-  rings(["#171b60", "#1d2370", "#252d82", "#303a96", "#3f4bac", "#5563c4"], 752, 104, "#fdf6dc"),
-  stars([[118, 60, 0.9], [246, 120, 0.6], [330, 40, 0.7], [560, 30, 0.5], [900, 40, 0.6], [1120, 130, 0.8], [1150, 40, 0.5], [30, 150, 0.7], [1230, 210, 0.7], [470, 150, 0.4], [180, -34, 0.6], [420, -52, 0.8], [690, -30, 0.5], [960, -58, 0.7], [1090, -20, 0.5]]),
-  hill(0, "#8f9ae6"),
-  at({ x: 96, y: 336, s: 0.62 }, null, spruce("#22456f")), at({ x: 134, y: 330, s: 0.84 }, null, spruce("#1b3a63")), at({ x: 300, y: 326, s: 0.72 }, null, spruce("#22456f")),
-  at({ x: 976, y: 338, s: 0.5 }, { x: 626, y: 318, s: 0.5 }, spruce("#22456f")), at({ x: 1092, y: 338, s: 0.62 }, { x: 762, y: 318, s: 0.62 }, spruce("#1b3a63")), at({ x: 1128, y: 332, s: 0.44 }, null, spruce("#22456f")),
-  at({ x: 214, y: 366, s: 2.5 }, { x: 486, y: 372, s: 1.5 }, house("#b3301f", "#ffe9c9", true) + ink("pink", 6.2, ["M8 -45C2 -51 14 -56 8 -62C4 -67 8 -70 9 -72", "M9 -72C1 -82 -4 -76 0 -71C2 -67 6 -65 9 -62C12 -66 18 -69 19 -73C21 -80 13 -82 9 -72"], 2)),
-  hill(1, "#c3ccf8"),
-  at({ x: 440, y: 404 }, { x: 556, y: 410, s: 0.8 }, tree + ink("yellow", 0.7, [STAR], 5.5, 1.1)),
-  at({ x: 700, y: 416 }, { x: 716, y: 420, s: 0.86 }, snowman + ink("red", 1.9, HAT) + ink("green", 2.5, SCARF) + ink("orange", 2.8, ARMS, 4.5) + ink("red", 3, ["M-10 -136C-5 -129 5 -129 11 -136"], 3.4)),
-  hill(2, "#f4f6ff"),
-  `<g class="snow" fill="#fff">${FLAKES}</g>`,
-  at({ x: 1000, y: 16 }, { x: 664, y: 4, s: 0.74 }, sleigh, "bob"),
-  `<g id="bursts"></g>`,
-  at({ x: 0, y: 0 }, null, note(1, "yellow", 1.7, [402, 84], { x: 562, y: 78, s: 0.98 }, "Star goes here.") + note(2, "red", 3.6, [660, 214], { x: 868, y: 266, s: 0.98 }, "He looked cold.") + note(3, "orange", 5.4, [838, 92], { x: 1064, y: 252, s: 0.98 }, "One deer will do.")),
-  tallOnly(note(1, "yellow", 1.7, [522, 152], { x: 652, y: 200, s: 0.8 }, "Star goes here.") + note(2, "orange", 5.4, [540, 72], { x: 538, y: 34, s: 0.8 }, "One deer will do.")),
-].join("");
+const stocking = "M0 0H128V196C130 222 146 236 176 246C226 264 226 340 166 340H66C22 340 0 316 0 274Z";
+const sock = (color: string, toe: string) => `${paper(stocking, color)}<path d="M0 262V274C0 316 22 340 66 340H92C70 300 40 274 0 262Z" fill="${toe}"/><path d="M176 246C226 264 226 340 166 340H150C176 316 184 280 176 246Z" fill="${toe}"/>${paper(sheet(-13, -18, 154, 70, 16), "#fff8ea", 0.5)}`;
+const bricks = Array.from({ length: 13 }, (_, row) => { const y = 336 + row * 54, off = row % 2 ? 0 : 62; return `M130 ${y}H870${Array.from({ length: 7 }, (_, i) => { const x = 130 + off + i * 124; return x > 130 && x < 870 ? `M${x} ${y}V${Math.min(y + 54, 1000)}` : ""; }).join("")}`; }).join("");
+const socks: Picture = {
+  scene: [
+    `<rect width="1000" height="1000" fill="#1c5560"/>`, `<path d="M0 0V1000M100 0V1000M200 0V1000M300 0V1000M400 0V1000M500 0V1000M600 0V1000M700 0V1000M800 0V1000M900 0V1000" stroke="#236672" stroke-width="34" transform="translate(50 0)"/>`,
+    paper("M130 300H870V1040H130Z", "#a2412f"), `<path d="${bricks}" stroke="#7f2e21" stroke-width="6" fill="none"/>`,
+    paper("M270 1040V660C270 560 370 520 500 520S730 560 730 660V1040Z", "#2a1224", 0.3),
+    paper("M350 1040C320 930 390 900 400 800C450 840 460 870 470 900C490 830 470 760 520 690C540 780 610 800 610 890C625 870 630 850 632 830C680 900 680 980 650 1040Z", "#f0672f", 0.4), paper("M410 1040C390 970 440 940 446 890C480 920 484 940 490 960C510 920 506 880 526 840C540 900 586 930 580 1040Z", "#ffc53a", 0.4), `<path d="M470 1040C462 1000 490 980 496 950C520 980 534 1000 528 1040Z" fill="#fff1b8"/>`,
+    put(180, 356, 1, sock("#d9353f", "#fff8ea"), 3), put(424, 356, 1, sock("#f2b632", "#d9353f")), put(668, 356, 1, sock("#2f9a68", "#fff8ea"), -3),
+    paper("M84 268H916V344H84Z", "#8a4c2a"), paper("M56 236H944V288H56Z", "#b26a3c", 0.6),
+  ].join(""),
+  hint: says(500, 88, "Nobody has filled us yet") + arrow([300, 118], [262, 160], [256, 214]) + arrow([500, 118], [494, 160], [496, 214]) + arrow([700, 118], [742, 160], [746, 214]),
+};
+
+const snow: Picture = {
+  scene: [
+    sky(["#241c5c", "#2f2470", "#3f2f88", "#563f9f", "#7355b5"], 730, 200, "#fdf0cf"),
+    stars([[90, 90, 0.9], [220, 200, 0.6], [340, 70, 0.7], [470, 180, 0.5], [120, 320, 0.6], [560, 60, 0.6], [930, 90, 0.6], [930, 330, 0.5]]),
+    `<g transform="translate(0 -230)">${land(0, "#a7a0e8")}</g>`, put(236, 442, 2.7, house("#b3301f", "#ffe9c9", true)), put(120, 440, 1.5, spruce("#2c2a6b")), put(328, 460, 1.1, spruce("#2c2a6b")), put(840, 398, 1.4, spruce("#2c2a6b")), put(906, 410, 1.9, spruce("#24235c")),
+    `<g transform="translate(0 -300)">${land(1, "#dfe1fb")}</g>`, `<g transform="translate(0 -290)">${land(2, "#f8f9ff")}</g>`,
+    `<path d="M-20 740C200 700 380 790 620 742S900 716 1020 744M-20 880C240 846 420 920 660 880S920 862 1020 880" fill="none" stroke="#e6e8fa" stroke-width="10" stroke-linecap="round"/>`,
+  ].join(""),
+  hint: says(500, 736, "Nobody has written here yet", "middle", "#6a63c4") + `<path d="M190 768C330 756 420 782 560 768S740 760 812 772" stroke="#6a63c4"/>`,
+};
+
+const flake = (s: number) => `<g transform="scale(${s})" fill="none" stroke="#bfe8d3" stroke-width="6" stroke-linecap="round">${[0, 60, 120, 180, 240, 300].map((a) => `<path transform="rotate(${a})" d="M0 0V-50M0-30L-14-43M0-30L14-43"/>`).join("")}</g>`;
+const green: Picture = {
+  scene: plain("#0f5a45", "#6cc09e", put(118, 118, 0.7, flake(1)) + put(882, 118, 0.5, flake(1)) + put(118, 882, 0.5, flake(1)) + put(882, 882, 0.7, flake(1), 30)),
+  hint: says(500, 490, "All yours"),
+};
+
+export const christmas: Readonly<Record<string, Picture>> = { tree, snowman, deer, socks, snow, green };
