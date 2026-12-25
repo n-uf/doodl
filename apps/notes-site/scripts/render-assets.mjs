@@ -2,8 +2,9 @@
 //
 //   node scripts/render-assets.mjs icons   # public/favicon.ico, favicon-96/-192.png, apple-touch-icon.png, from favicon.svg
 //   node scripts/render-assets.mjs og      # public/og.png, the 1200x630 share card: the home's first screen (build first)
+//   node scripts/render-assets.mjs greetings # public/og-christmas.png, og-new-year.png: the greeting pages' cards (build first)
 //
-// After a changed icon or card, raise its `?v=` in src/data/site.mjs: networks and browsers cache them by address.
+// After a changed icon or card, raise its `?v=` in src/data/site.mjs (a greeting's: src/data/greetings.ts): networks and browsers cache them by address.
 // It drives the Chrome installed on this machine; sharp is Astro's, not a dependency of this app.
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -73,7 +74,24 @@ async function og(browser) {
   await site.close();
 }
 
-const jobs = { icons, og };
+/** A greeting as it stands when everything is drawn: its name, its first wish and the picture, without the buttons and the tool. */
+async function greetings(browser) {
+  const site = await serveDist();
+  for (const name of ["christmas", "new-year"]) {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
+    await context.route("**/doodl-notes.js", (route) => route.abort());
+    const page = await context.newPage();
+    await page.goto(`${site.url}/${name}/`);
+    // (Networks show a card small: larger words, and the site's name where the buttons were.)
+    await page.addStyleTag({ content: ".side, footer, nav { display: none !important } .card { --pad: 40px; grid-template-rows: auto minmax(0, 1fr) !important; padding: 26px 40px 30px !important } header { position: absolute; right: 40px; top: 32px } .card header .brand { font-size: 24px } .band { padding: 0 0 18px } h1 { font-size: 66px } .wishes { font-size: 25px; margin-top: 4px }" });
+    await page.waitForTimeout(300);
+    await writeFile(join(out, `og-${name}.png`), await sharp(await page.screenshot()).png({ palette: true, quality: 92 }).toBuffer());
+    await context.close();
+  }
+  await site.close();
+}
+
+const jobs = { icons, og, greetings };
 const names = process.argv.slice(2);
 if (names.length === 0 || names.some((name) => !(name in jobs))) {
   console.error(`usage: node scripts/render-assets.mjs ${Object.keys(jobs).join(" | ")}`);

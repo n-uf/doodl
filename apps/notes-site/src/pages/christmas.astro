@@ -1,0 +1,8 @@
+---
+// /christmas/: a card to send. Not in search, not in the sitemap (src/data/greetings.ts).
+import Greeting from "../layouts/Greeting.astro";
+import { CHRISTMAS } from "../data/greetings";
+import { christmas } from "../design/greetings/christmas";
+---
+
+<Greeting greeting={CHRISTMAS} kind="christmas" picture={christmas} />

@@ -1,0 +1,36 @@
+---
+// A greeting page: the words, the buttons and the window with its picture. What differs comes from src/data/greetings.ts
+// and from the picture (src/design/greetings/).
+import Page from "./Page.astro";
+import type { Greeting } from "../data/greetings";
+import { REPO_URL } from "../data/site.mjs";
+import { address } from "../design/built";
+import { UNSCRIPTED } from "../design/port";
+import css from "../design/greetings/greeting.css?inline";
+
+interface Props {
+  greeting: Greeting;
+  /** the class that gives the page its colours */
+  kind: "christmas" | "new-year";
+  picture: string;
+}
+const { greeting, kind, picture } = Astro.props;
+const { h1, wishes } = greeting;
+
+// The tool, before it starts: no first-run hint over the card, and the words of a wish stand next to its drawing at once.
+// What the visitor has chosen for themselves stays.
+const SETTINGS = `<script>try{const k="doodl-notes:settings",s=JSON.parse(localStorage.getItem(k)??"{}");s.hint??=true;s.text??=true;localStorage.setItem(k,JSON.stringify(s))}catch{}</script>`;
+const head = `<script>document.documentElement.classList.add("js",...(/[#&]doodl/.test(location.hash)?["linked"]:[]))</script>${UNSCRIPTED}${SETTINGS}`;
+const body = `<div class="card ${kind}">
+<header><a class="brand" href="/">doodl-notes</a><nav aria-label="Main"><a href="/install/">Install</a><a href="${REPO_URL}">GitHub</a></nav></header>
+<main style="display:contents">
+<div class="band"><div><h1>${h1}</h1><div class="wishes" id="wishes" aria-live="polite">${wishes.map((wish, i) => `<p${i === 0 ? " data-on" : ""}>${wish}</p>`).join("")}</div></div>
+<div class="side"><p class="mouse">Draw your own wish on the picture and copy the link.<br>Your drawing travels inside it.</p><p class="touch got">Somebody has drawn on this card for you. Swipe the picture to see all of it.</p><p class="touch blank">Tap the picture. On a computer you can also draw your own wish on it and send it as a link.</p>
+<div class="acts"><button type="button" class="do main mouse" id="draw">Draw a wish</button><button type="button" class="do mouse" id="link"><span class="one">Copy link</span><span class="two" aria-hidden="true">Copied</span></button><button type="button" class="do main touch" id="send"><span class="one">Send this card</span><span class="two" aria-hidden="true">Copied</span></button><button type="button" class="do" id="wish">Another wish</button></div><span class="unseen" id="said" role="status"></span></div></div>
+<div class="window"><div class="picture" id="picture"><div class="view"><svg class="scene" id="scene" viewBox="0 0 1242 444" role="img" aria-label="${greeting.picture}">${picture}</svg><div class="sheet" id="sheet"></div></div></div></div>
+</main>
+<footer><p>Made by <a href="https://n-uf.com">n-uf</a> with <a href="/">doodl-notes</a>, a website annotation tool you embed with one script tag.</p></footer>
+</div><script src="${address("greetings/greeting.js")}" defer></script>`;
+---
+
+<Page title={greeting.title} description={greeting.description} path={greeting.path} image={greeting.image} unlisted head={head} css={css} body={body} />
