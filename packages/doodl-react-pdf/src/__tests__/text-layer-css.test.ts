@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
-const css = readFileSync(resolve("src/styles/text-layer.css"), "utf8");
+const css = readFileSync(resolve(import.meta.dirname, "../styles/text-layer.css"), "utf8");
 
 /** The selectors of every rule that sets a property. */
 let selectorsOf: (property: string) => string[];
