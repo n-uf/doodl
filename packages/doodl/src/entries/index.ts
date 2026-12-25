@@ -7,6 +7,7 @@ export { getBoxBounds, getBoxCorners, isPointInBox, rotatePoint, unionBounds } f
 export { generateShapeId } from "../kernel/ids";
 export { createSchema } from "../kernel/schema";
 export { ANNOTATION_STYLE, DEFAULT_STYLE, HIGHLIGHT_STYLE, REDACT_HIGHLIGHT_STYLE, REDACT_ZONE_STYLE } from "../kernel/styles";
+export { isSame } from "../kernel/transaction";
 export { createDoodl } from "../view/create-doodl";
 export { getHandleCursor, hitTestHandle } from "../view/handles";
 export { mountView } from "../view/mount-view";
@@ -16,6 +17,7 @@ export { selectTool } from "../view/select-tool";
 export type {
   BaseShape,
   Bounds,
+  BoundsPolicy,
   CursorDescriptor,
   CursorName,
   DocumentOptions,
@@ -37,6 +39,7 @@ export type {
   RenderConfig,
   Schema,
   SelectionChangeEvent,
+  SelectToolOptions,
   ShapeBehavior,
   ShapeClickEvent,
   ShapeDef,
@@ -46,6 +49,9 @@ export type {
   ShapeStyle,
   TextMeasurer,
   TextStyle,
+  ToolContext,
   ToolDef,
+  ToolGesture,
+  ToolPointerEvent,
   TransformOp,
 } from "../contracts";

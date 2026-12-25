@@ -10,7 +10,7 @@ import type {
   ShapeId,
   ShapePatch,
 } from "../contracts";
-import { isSameList } from "../kernel/same-list";
+import { isSame } from "../kernel/transaction";
 
 /** What one undo takes back: one transaction, or several that were joined. */
 interface Step<TShape extends BaseShape> {
@@ -145,17 +145,7 @@ function createController<TShape extends BaseShape>(
       };
       const key = isPerPage ? pageId : undefined;
       const last = states.get(key);
-      if (
-        last &&
-        last.canUndo === state.canUndo &&
-        last.canRedo === state.canRedo &&
-        last.undoLabel === state.undoLabel &&
-        last.redoLabel === state.redoLabel &&
-        isSameList(last.undoPageIds, state.undoPageIds) &&
-        isSameList(last.redoPageIds, state.redoPageIds)
-      ) {
-        return last;
-      }
+      if (last && isSame(last, state)) return last;
       states.set(key, state);
       return state;
     },
