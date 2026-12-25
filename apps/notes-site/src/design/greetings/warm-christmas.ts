@@ -2,7 +2,7 @@
 // and one thing in it is of the place: that is the whole joke. Links that were sent show them again, so what is drawn on
 // has to stay where it is (christmas.ts says more).
 import { antlers, ball, fireside, reindeer } from "./christmas.ts";
-import { arrow, dashes, disc, land, paper, type Picture, put, says, sheet, sky, stars } from "./paper.ts";
+import { arrow, dashes, land, paper, type Picture, put, says, sheet, sky, stars } from "./paper.ts";
 import { bulb, garland, litPalm, sun, wave } from "./warm.ts";
 
 /** The hints' ink on a bright sky. */
