@@ -11,7 +11,7 @@ const SIDE = 1000;
 const $ = (id) => document.getElementById(id), all = (what) => [...document.querySelectorAll(what)];
 const root = document.documentElement, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const picture = $("picture"), scene = $("scene"), hint = $("hint"), canvas = $("canvas"), said = $("said"), words = $("words");
-const cards = all('input[name="card"]'), wishes = JSON.parse($("wishes").textContent);
+const cards = all('input[name="card"]'), wishes = all(".wish:not(#mine)").map((row) => row.textContent);
 const schema = createSchema([freehandShape]);
 
 const look = (ink, size) => ({ stroke: INKS[ink].color, strokeWidth: SIZES[size].width, strokeLineCap: "round", strokeLineJoin: "round", fill: "none" });
@@ -127,15 +127,31 @@ function make() {
   clear.addEventListener("click", () => doc.transact("Start over", (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" }));
   addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z" && document.activeElement !== words) { e.preventDefault(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); } });
 
-  /* The wish: two lines at most. What the visitor wrote comes round again after the last of ours. */
-  let own = "";
-  const wrote = () => { fit(words, words.value); state(); };
+  /* The wish: picked from the list or written on the line, two lines at most. What the visitor wrote stays in the list, as its last one. */
+  const list = $("wishes"), opener = $("pick"), mine = $("mine"), rows = [...list.children];
+  const isOpen = () => !list.inert;
+  function unfold(open) { list.inert = !open; opener.setAttribute("aria-expanded", String(open)); if (open) (rows.find((row) => row.hasAttribute("aria-current")) ?? rows[0]).focus({ preventScroll: true }); }
+  function wrote() {
+    if (words.value.trim() && !wishes.includes(words.value)) mine.textContent = words.value;
+    mine.hidden = !mine.textContent; for (const row of rows) { if (row.textContent === words.value) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); }
+    fit(words, words.value); state();
+  }
   if (typeof kept.words === "string") words.value = kept.words.slice(0, MAX_WORDS);
-  if (!wishes.includes(words.value)) own = words.value;
-  words.addEventListener("input", () => { const [a, ...rest] = words.value.split("\n"); if (rest.length > 1) words.value = `${a}\n${rest.join(" ")}`; own = words.value; wrote(); });
-  $("wish").addEventListener("click", () => {
-    const list = own.trim() && !wishes.includes(own) ? [...wishes, own] : wishes; words.value = list[(list.indexOf(words.value) + 1) % list.length]; wrote();
+  words.addEventListener("input", () => { const [a, ...rest] = words.value.split("\n"); if (rest.length > 1) words.value = `${a}\n${rest.join(" ")}`; wrote(); });
+  words.addEventListener("focus", () => unfold(false));
+  opener.addEventListener("click", () => unfold(!isOpen()));
+  $("write").addEventListener("click", () => { unfold(false); words.focus(); words.select(); });
+  for (const row of rows) row.addEventListener("click", () => {
+    words.value = row.textContent; wrote(); unfold(false); opener.focus({ preventScroll: true });
     words.animate({ opacity: [0, 1], translate: ["0 8px", "0 0"] }, { duration: calm ? 0 : 280, easing: "ease-out" });
+  });
+  // A press beside the list, or Escape, folds it; the arrow keys go through it.
+  // (On the picture that press only folds the list, and draws nothing.)
+  addEventListener("pointerdown", (e) => { if (!isOpen() || list.contains(e.target) || opener.contains(e.target)) return; unfold(false); if (e.target === canvas) e.stopPropagation(); }, true);
+  list.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { unfold(false); return opener.focus({ preventScroll: true }); }
+    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!by) return;
+    const seen = rows.filter((row) => !row.hidden); e.preventDefault(); seen[(seen.indexOf(document.activeElement) + by + seen.length) % seen.length].focus();
   });
 
   let soon;

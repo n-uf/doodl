@@ -77,9 +77,7 @@ test("the greeting pages are cards to send: their own head and share card, and n
     assert.equal(meta(html, "twitter:image"), page.image.url);
     const png = await readFile(join(dist, new URL(page.image.url).pathname));
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [page.image.width, page.image.height]);
-    assert.ok(words(html).includes(page.wishes[0]));
-    assert.deepEqual(JSON.parse(/<script type="application\/json" id="wishes">([\s\S]*?)<\/script>/.exec(html)[1]), page.wishes);
-    for (const wish of page.wishes) assert.ok(wish.length <= MAX_WORDS, wish);
+    for (const wish of page.wishes) assert.ok(words(html).includes(wish) && wish.length <= MAX_WORDS, wish);
     for (const { id, name, pen } of page.cards) {
       assert.match(id, /^[a-z]+$/, "an id that a link can carry");
       assert.ok(html.includes(`<symbol id="card-${id}"`) && html.includes(`<symbol id="hint-${id}"`) && words(html).includes(name), id);
