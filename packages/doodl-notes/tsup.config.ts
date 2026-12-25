@@ -4,7 +4,7 @@ import manifest from "./package.json";
 import { minifyAgain } from "./scripts/minify-again.mjs";
 
 /** A file for a plain <script> tag: one minified IIFE with everything in it, that says whose it is in its first line. */
-const script = {
+export const script = {
   format: ["iife"],
   platform: "browser",
   target: "es2022",
@@ -18,7 +18,8 @@ const script = {
 } satisfies Options;
 
 // `pnpm build` makes `src/overlay-css.ts` of `src/overlay.css` and clears `dist` first: the configs below run side by side, so none may clean.
-// (Four: the library, the React wrapper, and the two script files.)
+// (Four: the library, the two entries that load it later, and two script files. The third, `doodl-notes.loader.js`, has the hash
+// of `doodl-notes.js` in it, so it is built after these: `tsup.loader.config.ts`.)
 export default defineConfig([
   {
     // The library: ESM and CJS, the core stays an external dependency.
@@ -33,11 +34,12 @@ export default defineConfig([
     }),
   },
   {
-    // `./react`: the wrapper only. It loads the overlay with a dynamic `import()`, and that import must reach the
-    // library's own built entry (`index.mjs` / `index.cjs`, next to it) rather than a copy of the overlay bundled into
-    // the wrapper, so the wrapper stays tiny and the overlay is one file for the app. `react` stays external.
+    // `./react`: the wrapper only, and `./lazy`: the button that loads the rest. They load the overlay with a dynamic
+    // `import()`, and that import must reach the library's own built entry (`index.mjs` / `index.cjs`, next to them) rather
+    // than a copy of the overlay bundled into them, so they stay small and the overlay is one file for the app. In the same
+    // way the wrapper's `lazy` reaches `lazy.mjs` / `lazy.cjs`. `react` stays external.
     // (The "use client" directive of the source stays at the top of both outputs.)
-    entry: { react: "src/react.ts" },
+    entry: { react: "src/react.ts", lazy: "src/lazy.ts" },
     format: ["esm", "cjs"],
     dts: true,
     clean: false,
@@ -50,6 +52,7 @@ export default defineConfig([
         setup(build) {
           const extension = build.initialOptions.format === "cjs" ? "cjs" : "mjs";
           build.onResolve({ filter: /^\.\/overlay$/ }, () => ({ path: `./index.${extension}`, external: true }));
+          build.onResolve({ filter: /^\.\/lazy$/ }, () => ({ path: `./lazy.${extension}`, external: true }));
         },
       },
     ],

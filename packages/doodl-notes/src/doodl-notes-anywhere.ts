@@ -15,6 +15,7 @@
 
 import type { AddonHost, NotesAddon } from "./addons";
 import { attrs, el } from "./dom";
+import { MANUAL } from "./handoff";
 import { action, isApple } from "./ui";
 
 const CSS = `
@@ -100,11 +101,15 @@ function setup(host: AddonHost, script: string | undefined): void {
   host.setButton({ icon: "globe", label: "Use on another site", run: () => (panel ? panel.close() : open()) });
 }
 
-const anywhere = (script: string | undefined): NotesAddon => ({ name: "anywhere", setup: (host) => setup(host, script) });
-
 const own = document.currentScript as HTMLScriptElement | null;
-// (By the path alone: a query or a fragment may follow it, and one of another script may name it.)
-const notes = [...document.scripts].find(({ src }) => /^[^?#]*\/doodl-notes(\.min)?\.js([?#]|$)/.test(src));
+const named = own?.dataset.script ? new URL(own.dataset.script, document.baseURI).href : undefined;
+/**
+ * The script of the notes on this page. Looked for when the add-on is put on: with `doodl-notes.loader.js` that is when the
+ * notes have loaded, and not before is their script here (under any name: it has the loader's mark).
+ * (By the path alone: a query or a fragment may follow it, and one of another script may name it.)
+ */
+const notes = (): string | undefined => [...document.scripts].find((script) => script.hasAttribute(MANUAL) || /^[^?#]*\/doodl-notes(\.min)?\.js([?#]|$)/.test(script.src))?.src;
+const anywhere: NotesAddon = { name: "anywhere", setup: (host) => setup(host, named ?? notes()) };
 const overlay = window.doodlNotes;
-if (overlay) overlay.use(anywhere(own?.dataset.script ? new URL(own.dataset.script, document.baseURI).href : notes?.src));
+if (overlay) overlay.use(anywhere);
 else console.warn("doodl-notes: doodl-notes.js has to be on the page, before doodl-notes-anywhere.js.");

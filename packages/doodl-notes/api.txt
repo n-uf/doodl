@@ -86,3 +86,8 @@ type WriterNote
 ## ./react
 value DoodlNotes
 type DoodlNotesProps
+
+## ./lazy
+value mountLazy
+type LazyMountOptions
+type LazyNotesOverlay
