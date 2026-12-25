@@ -61,7 +61,7 @@ async function copy(page) {
   await page.waitForFunction(() => window.copied.length);
   return page.evaluate(() => window.copied.pop());
 }
-const BOXES = () => [...document.querySelectorAll("h1, .pick, .pen, .size, .tool, .do, .wish, .card, .picture, .said")].filter((e) => e.getClientRects().length).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [`${e.tagName}.${e.className}`, x, y, width, height]; });
+const BOXES = () => [...document.querySelectorAll("h1, .pick, .pen, .size, .tool, .do, .tag button, .card, .picture, .said")].filter((e) => e.getClientRects().length).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [`${e.tagName}.${e.className}`, x, y, width, height]; });
 
 for (const { path, wishes, cards } of GREETINGS) {
   const [first, second] = cards;
@@ -100,7 +100,8 @@ for (const { path, wishes, cards } of GREETINGS) {
       await take(page, "Rubber"); await same("the rubber");
       await page.locator('.size[title="Broad"]').click(); await same("a width");
       await take(page, "Red"); await draw(page, [200, 200], [400, 300]); await same("a stroke");
-      await page.click("#wish"); await same("another wish");
+      await page.click("#pick"); await same("the list of wishes"); await page.locator(".wish").nth(2).click(); await same("a wish");
+      await page.click("#write"); await page.keyboard.type("Our own"); await same("a wish that is written");
       await copy(page); await same("the link");
       await page.click("#undo"); await same("undo");
       await context.close();
@@ -211,13 +212,31 @@ for (const { path, wishes, cards } of GREETINGS) {
     await context.close();
   });
 
-  test(`${path}: "Another wish" goes through all of them, and one's own comes round again`, async () => {
-    const { context, page } = await open(path), next = async () => { await page.click("#wish"); return page.inputValue("#words"); };
-    assert.equal(await page.inputValue("#words"), wishes[0]);
-    for (let i = 1; i <= wishes.length; i++) assert.equal(await next(), wishes[i % wishes.length]);
-    await page.fill("#words", "One\nTwo\nThree"); assert.equal(await page.inputValue("#words"), "One\nTwo Three", "two lines");
-    for (const wish of wishes) assert.equal(await next(), wish);
-    assert.equal(await next(), "One\nTwo Three");
+  test(`${path}: a wish is picked from the list, or written, and one's own stays in the list`, async () => {
+    const { context, page, errors } = await open(path), list = page.locator("#wishes"), rows = page.locator(".wish:visible"), current = page.locator(".wish[aria-current]");
+    const opener = page.getByRole("button", { name: "Pick a wish" }), value = () => page.inputValue("#words"), isOpen = () => opener.getAttribute("aria-expanded").then((v) => v === "true");
+    assert.equal(await list.isVisible(), false);
+    for (const wish of [...wishes.slice(1), wishes[0]]) {
+      await opener.click();
+      assert.deepEqual(await rows.allTextContents(), wishes);
+      await rows.getByText(wish, { exact: true }).click();
+      assert.deepEqual([await value(), await isOpen(), await current.textContent()], [wish, false, wish]);
+    }
+    // Written on the line: the words that were there give way to what is typed.
+    await page.getByRole("button", { name: "Write your own" }).click(); await page.keyboard.type("Hello Львів");
+    assert.equal(await value(), "Hello Львів");
+    await page.fill("#words", "One\nTwo\nThree"); assert.equal(await value(), "One\nTwo Three", "two lines");
+    await opener.click(); assert.deepEqual(await rows.allTextContents(), [...wishes, "One\nTwo Three"]);
+    await rows.nth(1).click(); assert.equal(await value(), wishes[1]);
+    // By the keys alone: up from the second is the first, up again the last, which is one's own.
+    await page.keyboard.press("Enter"); await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp"); await page.keyboard.press("Enter");
+    assert.deepEqual([await value(), await isOpen()], ["One\nTwo Three", false]);
+    await page.keyboard.press("Enter"); assert.equal(await isOpen(), true); await page.keyboard.press("Escape"); assert.equal(await isOpen(), false);
+    assert.equal(await opener.evaluate((e) => e === document.activeElement), true);
+    // A press on the picture folds the list, and draws nothing.
+    await opener.click(); await draw(page, [500, 60]); assert.equal(await isOpen(), false); assert.equal((await ink(page, 500, 60))[3], 0);
+    await draw(page, [500, 60]); assert.equal((await ink(page, 500, 60))[3], 255);
+    assert.deepEqual(errors, []);
     // Every wish, and the longest there can be, has its place on the line.
     for (const words of [...wishes, "Wonderful winter wishes to the whole warm household, Wilma".slice(0, MAX_WORDS)]) {
       await page.fill("#words", words);
