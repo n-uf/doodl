@@ -6,7 +6,7 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { BaseShape, PaintOptions, RectShape, ShapeBehaviorValue, ShapeRenderContext, ShapeRenderer, ShapeStyle } from "../contracts";
 import { createSchema, defineShape, extendBehavior, paintShapes } from "../entries";
-import { createRenderer, definePainter, drawingPainters, linePainter, organicMarker, rectPainter, standardPainters } from "../entries/render";
+import { type AnyShapePainter, createRenderer, definePainter, drawingPainters, linePainter, organicMarker, rectPainter, standardPainters } from "../entries/render";
 import { drawingShapes, lineShape, rectShape, standardShapes } from "../entries/shapes";
 import { anyShape, halfWide, oneOfEach, type StandardShape, TYPES } from "../shapes/__tests__/harness";
 
@@ -224,5 +224,7 @@ describe("createRenderer", () => {
     expectTypeOf(createRenderer([rectPainter])).toEqualTypeOf<ShapeRenderer<RectShape>>();
     expectTypeOf(renderer).toEqualTypeOf<ShapeRenderer<StandardShape>>();
     expectTypeOf(createRenderer([rectShape])).toEqualTypeOf<ShapeRenderer<RectShape>>();
+    const all: readonly AnyShapePainter[] = standardPainters;
+    expect(all).toHaveLength(standardShapes.length);
   });
 });

@@ -8,6 +8,7 @@ import type {
   HistoryController,
   HistoryPlugin,
   HistorySnapshot,
+  ModelSchema,
   ShapeBehavior,
   ShapeBehaviorValue,
   ShapeDef,
@@ -72,7 +73,7 @@ export function createTestHistory(): HistoryPlugin & { readonly recorded: Docume
   return {
     name: "history",
     recorded,
-    attach<TShape extends BaseShape>(doc: DoodlDocument<TShape>) {
+    attach<TShape extends BaseShape>(doc: DoodlDocument<TShape, ModelSchema<TShape>>) {
       interface Step {
         readonly transaction: DocumentTransaction<TShape>;
         readonly patches: ShapePatch<TShape>[];
