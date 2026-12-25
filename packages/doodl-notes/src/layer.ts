@@ -56,7 +56,7 @@
 import { resolveTargets } from "./anchor";
 import { fitCanvas } from "./canvas";
 import { openAround } from "./disclosure";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { clampTo, draggable, viewportSize } from "./drag";
 import { schema, stretchMarks, toMarks } from "./marks";
 import type { Mark } from "./marks";
@@ -719,7 +719,7 @@ export function createNotesLayer(
       if (button.textContent !== words) button.textContent = words;
       const numbers = list.map(({ number }) => number).join(", ");
       button.title = `Show ${list.length === 1 ? "note" : "notes"} ${numbers}`;
-      button.setAttribute("aria-label", `${words}: ${numbers}. Show`);
+      attrs(button, { "aria-label": `${words}: ${numbers}. Show` });
       button.classList.toggle("fix", rollup.pin.mode === "fixed");
       placeRollup(rollup);
     }
@@ -1084,11 +1084,11 @@ export function createNotesLayer(
         entry.badge.toggleAttribute("data-movable", pins?.own(note.id) === true);
         entry.badge.textContent = String(index + 1);
         entry.badge.title = note.comment;
-        entry.badge.setAttribute("aria-label", `Open note ${index + 1}`);
+        attrs(entry.badge, { "aria-label": `Open note ${index + 1}` });
         entry.element.style.setProperty("--c", colorOf(note));
         // The badge's digits: black or white, whichever reads on the colour.
         entry.element.style.setProperty("--c-fg", inkOn(colorOf(note)));
-        entry.element.setAttribute("aria-label", note.comment ? `Note ${index + 1}: ${note.comment}` : `Note ${index + 1}`);
+        attrs(entry.element, { "aria-label": note.comment ? `Note ${index + 1}: ${note.comment}` : `Note ${index + 1}` });
       });
       if (entries.size > 0) {
         startWatching();

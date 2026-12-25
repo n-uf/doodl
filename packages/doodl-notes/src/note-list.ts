@@ -17,7 +17,7 @@
  * goes to the row that took the place of the one deleted (or the one before it, for the last), or to × when none is left.
  */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { gripFor, movable } from "./drag";
 import { icon } from "./icons";
 import type { Note } from "./notes";
@@ -111,11 +111,9 @@ export function openNoteList({ root, onPick, onDelete, onDeleteAll, onClose, onM
         snip,
         ...(state ? [el("span", { className: "muted", textContent: state })] : []),
       );
-      const trash = deletable(note)
-        ? el<HTMLButtonElement>("button", { type: "button", className: "quiet trash", title: "Delete", onclick: () => onDelete(note.id) }, icon("trash", 16))
-        : undefined;
-      trash?.setAttribute("aria-label", `Delete note ${index + 1}`);
-      return el<HTMLDivElement>("div", { className: "row" }, pick, ...(trash ? [trash] : []));
+      const trash = (): HTMLElement =>
+        attrs(el<HTMLButtonElement>("button", { type: "button", className: "quiet trash", title: "Delete", onclick: () => onDelete(note.id) }, icon("trash", 16)), { "aria-label": `Delete note ${index + 1}` });
+      return el<HTMLDivElement>("div", { className: "row" }, pick, ...(deletable(note) ? [trash()] : []));
     });
     deleteAll.disabled = !notes.some(deletable);
     count.textContent = String(notes.length + unsupported.length);

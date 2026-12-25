@@ -24,7 +24,7 @@
  */
 
 import { guardKeys, MAX_COMMENT_CHARS, swapText, typingTeller } from "./comment";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { draggable } from "./drag";
 import { haloFor } from "./label-halo";
 import { LABEL_FONT, defaultSpot, factorFor, keepIn, keepRoom, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "./label-geometry";
@@ -356,7 +356,7 @@ export function createNoteLabels(hooks: LabelHooks | undefined): NoteLabels {
     if (editing || !can(label)) return;
     const comment = label.target.note().comment;
     const area = el<HTMLTextAreaElement>("textarea", { className: "label-edit", rows: 1, maxLength: MAX_COMMENT_CHARS, value: comment });
-    area.setAttribute("aria-label", `Text of note ${label.number}`);
+    attrs(area, { "aria-label": `Text of note ${label.number}` });
     area.dir = "auto";
     area.style.width = `${wrapWidth(label.scale)}px`;
     guardKeys(area);
@@ -461,17 +461,9 @@ export function createNoteLabels(hooks: LabelHooks | undefined): NoteLabels {
       const own = mine(label);
       label.box.toggleAttribute("data-own", own);
       if (own) {
-        label.box.tabIndex = 0;
-        label.box.setAttribute("role", "button");
         // The name has the comment (a name replaces the content for a screen reader); Enter edits it.
-        label.box.setAttribute("aria-label", `Note ${number} text: ${note.comment}`);
-        label.box.setAttribute("aria-keyshortcuts", "Enter");
-      } else {
-        label.box.removeAttribute("tabindex");
-        label.box.removeAttribute("role");
-        label.box.removeAttribute("aria-label");
-        label.box.removeAttribute("aria-keyshortcuts");
-      }
+        attrs(label.box, { tabindex: "0", role: "button", "aria-label": `Note ${number} text: ${note.comment}`, "aria-keyshortcuts": "Enter" });
+      } else attrs(label.box, { tabindex: null, role: null, "aria-label": null, "aria-keyshortcuts": null });
       if (label.text.textContent !== note.comment) {
         label.text.textContent = note.comment;
         if (open && !open.typed) open.show(note.comment);

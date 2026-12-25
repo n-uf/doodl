@@ -13,7 +13,7 @@ import type { CursorDescriptor } from "@n-uf/doodl";
 import type { PeerEphemeral } from "./addons";
 import { elementOf } from "./anchor";
 import { fitCanvas } from "./canvas";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { schema, toMarks } from "./marks";
 import { inkOn } from "./palette";
 import { anchorScale } from "./project";
@@ -45,16 +45,14 @@ const NS = "http://www.w3.org/2000/svg";
  * requires Trusted Types does not block it.
  */
 function drawingOf(cursor: CursorDescriptor, color: string): SVGElement {
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
+  const svg = attrs(document.createElementNS(NS, "svg"), { viewBox: "0 0 24 24" });
   let at: Element = svg;
   for (const [, closes, tag, attributes, empty] of cursor.svg(color).matchAll(/<(\/?)([a-z]+)([^>]*?)(\/?)>/gi)) {
     if (closes) {
       at = at.parentElement ?? svg;
       continue;
     }
-    const part = document.createElementNS(NS, tag!);
-    for (const [, name, value] of attributes!.matchAll(/([\w-]+)="([^"]*)"/g)) part.setAttribute(name!, value!);
+    const part = attrs(document.createElementNS(NS, tag!), Object.fromEntries([...attributes!.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => [name!, value!])));
     at.append(part);
     if (!empty) at = part;
   }
