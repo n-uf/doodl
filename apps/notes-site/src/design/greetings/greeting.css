@@ -115,6 +115,5 @@ html.got .desk { grid-template: ". card" 1fr "words card" auto "send card" auto 
 /* A window that is wide and low, as a phone held sideways: the page is scrolled, and the card fits into the window. */
 @media (max-width: 1019px) and (max-height: 540px) and (orientation: landscape) { :root { --side: 300px; } }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; animation: none !important; }
-}
+/* (`none`, and not a very short time: that would be a transition of everything, and greeting.js would measure a wish at the size it had before.) */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
