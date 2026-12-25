@@ -4,13 +4,15 @@
  */
 import * as fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { AnyShapeModel, DocumentOptions, DoodlDocument, ModelSchema, OrientedBox, Point, RectShape, Schema, ShapeModel, TransformOp } from "../contracts";
+import type { AnyShapeModel, DocumentOptions, DoodlDocument, ModelSchema, OrientedBox, Point, RectShape, Schema, ShapeModel, TextLayerIndex, TransformOp } from "../contracts";
 import { createDocument, createSchema, getBoxCorners, mountView, rotatePoint, transformBox } from "../entries";
 import { createEffects, ping } from "../entries/effects";
 import { createHistory } from "../entries/history";
+import { bindKeyboard } from "../entries/keyboard";
 import { createModelSchema, defineModel, drawingModels, ellipseModel, rectModel, standardModels } from "../entries/models";
 import { createRect, drawingShapes, rectShape, standardShapes } from "../entries/shapes";
 import { parseState, parseV2State, repairState, serializeState, validateShapes } from "../entries/state";
+import { extractTextInShape } from "../entries/text-layer";
 import { anyAngle, anyOfType, anyPoint, anyShape, halfWide, NO_KEYS, oneOfEach, type StandardShape, TYPES } from "../shapes/__tests__/harness";
 
 const whole = createSchema(standardShapes);
@@ -238,6 +240,16 @@ describe("a document of models", () => {
     expect(show).toBeTypeOf("function");
     // @ts-expect-error nor has it a `render`
     expect(headless.schema.render).toBeUndefined();
+    // history, keyboard and text extraction accept a `ModelSchema` document / model without a cast
+    const handle = createHistory().attach(headless);
+    expect(handle.history).toBeDefined();
+    const unbind = bindKeyboard(headless, new EventTarget());
+    unbind();
+    const emptyIndex: TextLayerIndex = { layer: null as unknown as HTMLElement, text: "", getRects: () => [], nodes: [] };
+    expect(extractTextInShape(emptyIndex, rect, headless.schema)).toBe("");
+    expect(extractTextInShape(emptyIndex, rect, rectModel)).toBe("");
+    expect(extractTextInShape(emptyIndex, rect, createSchema([rectShape]))).toBe("");
+    expect(extractTextInShape(emptyIndex, rect, rectShape)).toBe("");
   });
 
   it("changes no type of code that has whole shapes", () => {

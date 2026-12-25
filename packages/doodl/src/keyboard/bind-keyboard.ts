@@ -1,4 +1,4 @@
-import type { BaseShape, DoodlDocument, KeyboardCommand, KeyboardOptions } from "../contracts";
+import type { BaseShape, DoodlDocument, KeyboardCommand, KeyboardOptions, ModelSchema } from "../contracts";
 import { isEditableKeyboardTarget } from "./editable-target";
 
 const ARROWS: Readonly<Record<string, readonly [dx: number, dy: number]>> = {
@@ -40,7 +40,7 @@ function commandOf(event: KeyboardEvent): KeyboardCommand | null {
  * arrow keys when nothing is selected, and undo stays the host's where the document has no history.
  */
 export const bindKeyboard = <TShape extends BaseShape>(
-  doc: DoodlDocument<TShape>,
+  doc: DoodlDocument<TShape, ModelSchema<TShape>>,
   target: EventTarget,
   { commands, accept = (event) => !isEditableKeyboardTarget(event), nudgeStep = 1, nudgeStepShift = 10 }: KeyboardOptions = {}
 ): (() => void) => {

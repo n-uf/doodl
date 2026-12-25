@@ -12,6 +12,7 @@ import type {
   HistorySnapshot,
   ModelSchema,
   PageId,
+  PluginHandle,
   RenderConfig,
   Schema,
   SelectionOptions,
@@ -587,13 +588,16 @@ export function createDocument<TShape extends BaseShape, TSchema extends ModelSc
   applyChanges(load.finish());
 
   // Last, so that a plugin finds a whole document.
-  const handles = [...(options.history ? [options.history] : []), ...(options.plugins ?? [])].map((plugin) => {
-    // (see `DocumentPlugin`: its schema may have no `render`)
-    const handle = plugin.attach(doc as unknown as DoodlDocument<TShape>);
+  const attach = (handle: PluginHandle<TShape>): PluginHandle<TShape> => {
     history ??= handle.history ?? null;
     effects ??= handle.effects ?? null;
     return handle;
-  });
+  };
+  const handles = [
+    ...(options.history ? [attach(options.history.attach(doc))] : []),
+    // (see `DocumentPlugin`: its schema may have no `render`)
+    ...(options.plugins ?? []).map((plugin) => attach(plugin.attach(doc as unknown as DoodlDocument<TShape>))),
+  ];
   syncHistory();
 
   return doc;
