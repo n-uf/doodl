@@ -62,7 +62,7 @@
 
 import type { AddonButton } from "./addons";
 import { clampTo, draggable, gripFor, SCREEN_MARGIN, viewportSize } from "./drag";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { icon } from "./icons";
 import type { IconName } from "./icons";
 import { COLORS } from "./palette";
@@ -238,8 +238,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
   const share = button("quiet share", "", [icon("link")], handlers.share);
   share.dataset.icon = "link";
   // Copy for agent: the copy icon and the word "AI" (hidden from a screen reader: the name says it) on a tint.
-  const ai = el<HTMLSpanElement>("span", { className: "ai", textContent: "AI" });
-  ai.setAttribute("aria-hidden", "true");
+  const ai = attrs(el<HTMLSpanElement>("span", { className: "ai", textContent: "AI" }), { "aria-hidden": "true" });
   const copy = button("quiet copy", "", [icon("copy"), ai], handlers.copy);
   // The one button of the menu, with and without notes.
   const handoff = button("quiet handoff", "More", [icon("chevron")], handlers.menu);
@@ -267,9 +266,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
   const done = action("Done", { kind: "primary", name: "done", onclick: handlers.done });
   done.dataset.action = "done";
   const rule = (): HTMLElement => el("i", { className: "rule" });
-  const colors = el<HTMLDivElement>("div", { className: "swatches" }, ...dots);
-  colors.setAttribute("role", "group");
-  colors.setAttribute("aria-label", "Colour");
+  const colors = attrs(el<HTMLDivElement>("div", { className: "swatches" }, ...dots), { role: "group", "aria-label": "Colour" });
   const adding = el<HTMLDivElement>("div", { className: "group adding" }, ...tools, rule(), colors, rule(), done);
 
   // The tail of the idle bar: the add-ons' buttons, then Copy for agent, the very last control (the add-ons' buttons are
@@ -291,14 +288,11 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
   const strip = button("strip", "Show notes", [], handlers.show);
   strip.title = "Show notes";
   strip.hidden = true;
-  const bar = el<HTMLDivElement>("div", { className: "dock" }, grip, idle, adding, addons, strip);
-  bar.setAttribute("role", "toolbar");
+  const bar = attrs(el<HTMLDivElement>("div", { className: "dock" }, grip, idle, adding, addons, strip), { role: "toolbar" });
 
   const tip = el<HTMLDivElement>("div", { className: "tip", hidden: true });
   const hint = el<HTMLDivElement>("div", { className: "hint", hidden: true }, el("span", { textContent: "Mark what should change on this page, then copy it for your coding agent." }));
-  hint.setAttribute("role", "region");
-  hint.setAttribute("aria-label", "First steps");
-  hint.append(action("Got it", { name: "got-it", onclick: handlers.dismissHint }));
+  attrs(hint, { role: "region", "aria-label": "First steps" }).append(action("Got it", { name: "got-it", onclick: handlers.dismissHint }));
 
   let said: string | undefined;
   /** The button whose reason for being off is what is said now. */
@@ -413,7 +407,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
     // (A strip is flat: the person's choice to stand the bar up is kept, and it stands again when the bar is shown.)
     upright = !folded() && standsUp();
     bar.classList.toggle("up", upright);
-    bar.setAttribute("aria-orientation", upright ? "vertical" : "horizontal");
+    attrs(bar, { "aria-orientation": upright ? "vertical" : "horizontal" });
   };
   const sides = (s: DockSpot): { top: boolean; left: boolean } => ({ top: s.corner.startsWith("top"), left: s.corner.endsWith("left") });
   /** Keep a spot's offsets on screen (8 px margin). */
@@ -703,7 +697,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
       writing = view.busy;
       idle.hidden = addons.hidden = view.adding;
       adding.hidden = !view.adding;
-      bar.setAttribute("aria-label", view.adding ? "Add a note" : "Notes");
+      attrs(bar, { "aria-label": view.adding ? "Add a note" : "Notes" });
       listText.textContent = view.total > 99 ? "99+" : String(view.total);
       listText.hidden = view.total === 0;
       const none = view.total ? "" : ": no notes yet";
@@ -711,7 +705,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
       if (view.total) list.ariaLabel = `${count(view.total)}${view.lost ? `, ${view.lost} not found` : ""}`;
       warn.hidden = view.lost === 0;
       need(showText, "Show note text", none);
-      showText.setAttribute("aria-pressed", String(view.text));
+      attrs(showText, { "aria-pressed": String(view.text) });
       // Sharing and copying need the person's own notes.
       const noneOwn = view.own ? "" : ": no notes of your own yet";
       need(share, "Copy share link", noneOwn);
@@ -731,10 +725,10 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
       handoff.ariaExpanded = String(view.menuOpen);
       for (const made of tools) {
         // (Also while a note's box is open: the tool is the next mark's. The colours wait, the open note's is its own.)
-        made.setAttribute("aria-pressed", String(made.dataset.tool === view.tool));
+        attrs(made, { "aria-pressed": String(made.dataset.tool === view.tool) });
       }
       for (const made of dots) {
-        made.setAttribute("aria-pressed", String(made.dataset.color === view.color));
+        attrs(made, { "aria-pressed": String(made.dataset.color === view.color) });
         made.disabled = view.busy;
       }
       // A key changed the tool (or the colour) while a tool button (or a colour dot) had the focus: the focus goes to

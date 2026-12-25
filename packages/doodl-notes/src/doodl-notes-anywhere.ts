@@ -14,7 +14,7 @@
  */
 
 import type { AddonHost, NotesAddon } from "./addons";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { action, isApple } from "./ui";
 
 const CSS = `
@@ -57,8 +57,7 @@ function setup(host: AddonHost, script: string | undefined): void {
       } else host.notify("Could not copy the script. Press Copy script to try again.", "error");
     };
     idle();
-    const problem = el<HTMLParagraphElement>("p", { className: "fine", hidden: true });
-    problem.setAttribute("role", "status");
+    const problem = attrs(el<HTMLParagraphElement>("p", { className: "fine", hidden: true }), { role: "status" });
 
     const content = el<HTMLDivElement>(
       "div",

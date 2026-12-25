@@ -5,7 +5,7 @@
  * menu itself, inside the overlay's shadow root, so it works with the shortcuts turned off.
  */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { icon } from "./icons";
 import type { IconName } from "./icons";
 
@@ -37,18 +37,15 @@ export function openMenu(options: { root: ParentNode; label: string; items: read
     const button = el<HTMLButtonElement>("button", { type: "button", className: `item quiet ${item.name}` }, icon(item.icon, 18), el("span", { textContent: item.label }));
     if (item.title) button.title = item.title;
     if (item.note) button.append(el("small", { className: "muted", textContent: item.note }));
-    button.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemcheckbox");
-    if (item.checked !== undefined) button.setAttribute("aria-checked", String(item.checked));
-    if (item.disabled) button.setAttribute("aria-disabled", "true");
+    attrs(button, item.checked === undefined ? { role: "menuitem" } : { role: "menuitemcheckbox", "aria-checked": String(item.checked) });
+    if (item.disabled) attrs(button, { "aria-disabled": "true" });
     if (item.separated) button.classList.add("sep");
     button.onclick = () => {
       if (button.getAttribute("aria-disabled") !== "true") item.run();
     };
     return button;
   });
-  const menu = el<HTMLDivElement>("div", { className: "menu" }, ...buttons);
-  menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", options.label);
+  const menu = attrs(el<HTMLDivElement>("div", { className: "menu" }, ...buttons), { role: "menu", "aria-label": options.label });
   menu.addEventListener("keydown", (event) => {
     const at = buttons.indexOf((menu.getRootNode() as ShadowRoot).activeElement as HTMLButtonElement);
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: buttons.length - 1 }[event.key];
