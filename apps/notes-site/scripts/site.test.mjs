@@ -9,6 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { HOME_FAQ } from "../src/data/faq.ts";
+import { GREETINGS } from "../src/data/greetings.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
 import { HINT_SEEN, edit, homePage, installPage } from "../src/design/port.ts";
@@ -22,7 +23,8 @@ const home = await read("index.html");
 const install = await read("install/index.html");
 const notFound = await read("404.html");
 const llms = await read("llms.txt");
-const PAGES = { "/": home, "/install/": install, "/404.html": notFound };
+const greetings = Object.fromEntries(await Promise.all(GREETINGS.map(async ({ path }) => [path, await read(`${path.slice(1)}index.html`)])));
+const PAGES = { "/": home, "/install/": install, "/404.html": notFound, ...greetings };
 /** What the build made of the designs' files, and where each is served. */
 const built = JSON.parse(await read("_design/manifest.json"));
 
@@ -58,6 +60,25 @@ test("each page has one h1 and its own head; only the home and /install/ are ind
   assert.doesNotMatch(notFound, /rel="canonical"/);
   assert.match(await read(built["home/pane.html"]), /<meta name="robots" content="noindex">/);
   assert.deepEqual([...(await read("sitemap.xml")).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [`${SITE_URL}/`, `${SITE_URL}/install/`]);
+});
+
+test("the greeting pages are cards to send: their own head and share card, and no way into search", async () => {
+  const sitemap = await read("sitemap.xml");
+  for (const page of GREETINGS) {
+    const html = greetings[page.path];
+    assert.equal(meta(html, "robots"), "noindex, follow");
+    assert.ok(!sitemap.includes(page.path) && !llms.includes(page.path), `${page.path} is offered to search`);
+    assert.equal(markup(html).match(/<h1[\s>]/g)?.length, 1);
+    assert.equal(decode(/<title>([^<]*)<\/title>/.exec(html)[1]), page.title);
+    assert.equal(meta(html, "og:url"), SITE_URL + page.path);
+    assert.equal(meta(html, "og:image"), page.image.url);
+    assert.equal(meta(html, "twitter:image"), page.image.url);
+    const png = await readFile(join(dist, new URL(page.image.url).pathname));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [page.image.width, page.image.height]);
+    for (const wish of page.wishes) assert.ok(words(html).includes(wish), wish);
+  }
+  // (robots.txt has to let them be read, or a crawler would never see the noindex, nor a network the card.)
+  assert.doesNotMatch(await read("robots.txt"), /Disallow/);
 });
 
 test("the share card is 1200 x 630, at a new address, with its words", async () => {
@@ -138,7 +159,7 @@ test("no local address and nothing of the sketches is left", async () => {
 });
 
 test("words the site never says", () => {
-  for (const [where, text] of [["/", words(home)], ["/install/", words(install)], ["/404", words(notFound)], ["llms.txt", llms]]) {
+  for (const [where, text] of [["/", words(home)], ["/install/", words(install)], ["/404", words(notFound)], ["llms.txt", llms], ...Object.entries(greetings).map(([path, html]) => [path, words(html)])]) {
     for (const word of [/\bprivate\b/i, /\bsecure/i, /serverless/i, /\bMCP\b/, /\b(?:still|go|goes|going) live\b/i, /\blive page\b/i, /\bsite is live\b/i]) assert.doesNotMatch(text, word, `${where}: ${word}`);
   }
 });
