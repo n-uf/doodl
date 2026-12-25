@@ -193,3 +193,15 @@ type PdfSource
 type PdfViewMode
 type UsePdfAnnotationsReturn
 type UsePdfTextLayerReturn
+
+## ./unstyled
+value PdfAnnotationPage
+value PdfAnnotationViewer
+value PdfDocument
+value configureDefaultPdfWorker
+value pdfWorkerCdnUrl
+value pdfjs
+type ConfigureDefaultPdfWorkerOptions
+type PdfAnnotationPageProps
+type PdfAnnotationViewerHandle
+type PdfAnnotationViewerProps

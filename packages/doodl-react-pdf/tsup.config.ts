@@ -11,6 +11,7 @@ export default defineConfig({
     components: "src/components/index.ts",
     hooks: "src/hooks/index.ts",
     types: "src/types.ts",
+    unstyled: "src/unstyled/index.ts",
   },
   format: ["esm", "cjs"],
   dts: true,
@@ -34,7 +35,7 @@ export default defineConfig({
   },
   esbuildPlugins: [
     {
-      // `PdfAnnotationPage` imports its stylesheet by a relative path. esbuild
+      // `/components` imports the stylesheet by a relative path. esbuild
       // would fold that into a `dist/components.css` that nothing references, so
       // the published build would never load it. Keep it as a side-effect import
       // of the package's own public subpath instead (copied to dist below), which
@@ -49,7 +50,7 @@ export default defineConfig({
     },
   ],
   // The text-layer stylesheet is a public subpath export
-  // (`@n-uf/doodl-react-pdf/styles/text-layer.css`).
+  // (`@n-uf/doodl-react-pdf/styles.css`, and `/styles/text-layer.css`).
   async onSuccess() {
     const destDir = join(root, "dist");
     mkdirSync(destDir, { recursive: true });

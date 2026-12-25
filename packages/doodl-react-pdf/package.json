@@ -52,6 +52,16 @@
       "import": "./dist/types.mjs",
       "require": "./dist/types.cjs"
     },
+    "./unstyled": {
+      "@n-uf/source": "./src/unstyled/index.ts",
+      "types": "./dist/unstyled.d.ts",
+      "import": "./dist/unstyled.mjs",
+      "require": "./dist/unstyled.cjs"
+    },
+    "./styles.css": {
+      "@n-uf/source": "./src/styles/text-layer.css",
+      "default": "./dist/text-layer.css"
+    },
     "./styles/text-layer.css": {
       "@n-uf/source": "./src/styles/text-layer.css",
       "default": "./dist/text-layer.css"
@@ -68,7 +78,11 @@
     "**/pdf-annotation-page.tsx",
     "**/pdf-annotation-page.js",
     "**/pdf-annotation-page.mjs",
-    "**/pdf-annotation-page.cjs"
+    "**/pdf-annotation-page.cjs",
+    "**/pdf-annotation-viewer.tsx",
+    "**/pdf-annotation-viewer.js",
+    "**/pdf-annotation-viewer.mjs",
+    "**/pdf-annotation-viewer.cjs"
   ],
   "scripts": {
     "build": "tsup",
