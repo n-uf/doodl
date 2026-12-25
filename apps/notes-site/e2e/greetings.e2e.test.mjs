@@ -61,7 +61,8 @@ async function copy(page) {
   await page.waitForFunction(() => window.copied.length);
   return page.evaluate(() => window.copied.pop());
 }
-const BOXES = () => [...document.querySelectorAll("h1, .pick, .pen, .size, .tool, .do, .tag button, .card, .picture, .said")].filter((e) => e.getClientRects().length).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [`${e.tagName}.${e.className}`, x, y, width, height]; });
+/** Where the controls stand on the page, however far it is scrolled. */
+const BOXES = () => [...document.querySelectorAll("h1, .pick, .pen, .size, .tool, .do, .tag button, .card, .picture, .said")].filter((e) => e.getClientRects().length).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [`${e.tagName}.${e.className}`, x + scrollX, y + scrollY, width, height]; });
 
 for (const { path, wishes, cards } of GREETINGS) {
   const [first, second] = cards;
@@ -270,11 +271,12 @@ for (const { path, wishes, cards } of GREETINGS) {
     await take(page, "White"); await draw(page, [200, 150], [500, 150]); await page.fill("#words", "From the first");
     await page.waitForTimeout(400);
     await other.goto(site.url + path); await pick(other, second.id); await take(other, "White"); await draw(other, [200, 600], [500, 600]); await other.waitForTimeout(400);
-    // The first one is only looked at, then closed: it had nothing new to say.
-    await page.locator("h1").click(); await page.goto("about:blank");
+    await other.fill("#words", "From the second"); await other.waitForTimeout(400);
+    // The first one goes on with its drawing, and is closed: of the rest it had nothing new to say.
+    await draw(page, [200, 250], [500, 250]); await page.goto("about:blank");
     await other.reload(); await settle(other);
-    assert.equal(await at(other, 350, 600), true); assert.equal(await other.inputValue("#words"), "From the first");
-    await pick(other, first.id); await settle(other); assert.equal(await at(other, 350, 150), true);
+    assert.equal(await at(other, 350, 600), true); assert.equal(await other.inputValue("#words"), "From the second");
+    await pick(other, first.id); await settle(other); assert.deepEqual([await at(other, 350, 150), await at(other, 350, 250)], [true, true]);
     assert.deepEqual(errors, []);
     await context.close();
   });
@@ -291,20 +293,23 @@ for (const { path, wishes, cards } of GREETINGS) {
 
   test(`${path}: a link that was cut, or cannot be made, says so`, async () => {
     const whole = writeLink(SAMPLES[path][0], path).url, { context, page, errors } = await open(whole.slice(0, whole.length - 40));
-    assert.match(await page.locator("#said[data-wrong]").innerText(), /the end of this link is missing/i);
+    /** What is said has two lines, also where they are shortest: it moves nothing and covers nothing. */
+    const isShort = async (where) => { for (const [width, height] of [[320, 640], [1024, 768], [1440, 900]]) { await where.setViewportSize({ width, height }); await settle(where); assert.ok(await where.locator("#said").evaluate((e) => e.scrollHeight <= e.clientHeight + 1), `${width} x ${height}: ${await where.locator("#said").innerText()}`); } };
+    assert.match(await page.locator("#said[data-wrong]").innerText(), /its link was cut/); await isShort(page);
     assert.equal(await page.locator("#read").innerText(), SAMPLES[path][0].words, "what did arrive is shown");
     // No card at all: the page as it is for everybody.
     await page.goto(`${site.url}${path}#card=`); await page.locator("#send").waitFor();
     // The clipboard is refused: the link is there all the same.
     await page.evaluate(() => { window.noClipboard = true; }); await page.click("#send");
     await page.locator("#said[data-wrong] a").waitFor();
-    assert.match(await page.locator("#said a").getAttribute("href"), /#card=/);
+    assert.match(await page.locator("#said a").getAttribute("href"), /#card=/); await isShort(page);
+    await page.evaluate(() => { window.noClipboard = false; }); await copy(page); await isShort(page);
     // More ink than a link can hold.
     const scribble = Array.from({ length: 400 }, (_, i) => ({ ink: 1, size: 0, points: Array.from({ length: 12 }, (_, k) => ({ x: (i * 37 + k * 83) % 1000, y: (i * 91 + k * k * 47) % 1000 })) }));
     const full = await context.newPage();
     await full.addInitScript(([key, value]) => localStorage.setItem(key, value), [`doodl-cards:${path}`, JSON.stringify({ card: first.id, words: "", drawings: { [first.id]: writeLink({ card: first.id, words: "", strokes: scribble }, "").url } })]);
     await full.goto(site.url + path); await full.click("#send");
-    assert.match(await full.locator("#said[data-wrong]").innerText(), /too much ink/);
+    assert.match(await full.locator("#said[data-wrong]").innerText(), /Too much ink/); await isShort(full);
     assert.deepEqual(errors, []);
     await context.close();
   });
