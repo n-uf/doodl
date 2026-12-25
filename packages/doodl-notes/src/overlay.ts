@@ -308,7 +308,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const NO_IDS: ReadonlySet<string> = new Set();
   /** The notes whose text is not on the page now: the one whose comment box is open, and the one whose card is open (its comment is in the card). */
   const hiddenText = (): ReadonlySet<string> => {
-    const ids = [writing, viewerId, selCardId].filter((id): id is string => id !== undefined);
+    const ids = [writing, activeView?.id].filter((id): id is string => id !== undefined);
     return ids.length > 0 ? new Set(ids) : NO_IDS;
   };
 
@@ -433,9 +433,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let returnFocus: HTMLElement | undefined;
   let menu: Menu | undefined;
   let commentField: CommentBox | undefined;
-  /** What `viewing` shows: an open note, or the list of notes. The element to give the focus back to when it closes. */
-  let viewer: NoteView | undefined;
+  /**
+   * The note's box that is open, and the note it is for: an open note at rest (`view`: the state is `viewing`), or with the
+   * Select tool the box of the selected note's mark (`select`: the same box, beside the mark, which it follows). One at a
+   * time, as the first is only there while no notes are added, and the second only while they are.
+   */
+  let activeView: { kind: "view" | "select"; id: string; box: NoteView } | undefined;
+  /** What is typed on the page or in the note's box is being edited (not the comment box of a new note). */
+  const editingNote = (): boolean => activeView?.box.editing === true || layer.labels.editing;
   let listPanel: NoteList | undefined;
+  /** What the open note was opened from: it gets the focus back when that closes. */
   let opener: HTMLElement | undefined;
   /**
    * What the person did to the notes of this path in this visit, one step each (see `history.ts`). The one model behind
@@ -445,14 +452,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const history = createHistory();
   /** The step the message line offers to undo ("Note 2 deleted. Undo"): it counts only while it is still the last one. */
   let toastStep: Step | undefined;
-  /**
-   * With the Select tool on: the box of the selected note's mark (the same box as an open note, beside the mark, which it
-   * follows). `selCardId` is the note it is for.
-   */
-  let selCard: NoteView | undefined;
-  let selCardId: string | undefined;
-  /** The note the open note's box (`viewer`) is for. */
-  let viewerId: string | undefined;
   /** The ids of the notes whose marks the draw session shows (the notes layer does not draw those). */
   let shownIds = new Set<string>();
   /** Set by `unmount()`: after it, the handle does nothing and nothing is added back. */
@@ -500,7 +499,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     {
       // The note's text: the person's own notes only, and not while the same comment is edited in a box (or the import panel is open).
       own: (id) => notes.some((item) => item.id === id),
-      can: (id) => notes.some((item) => item.id === id) && state !== "importing" && !viewer?.editing && !selCard?.editing,
+      can: (id) => notes.some((item) => item.id === id) && state !== "importing" && !activeView?.box.editing,
       set(id, label, what) {
         change(
           id,
@@ -634,7 +633,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // (The menu's items were for the notes as they were.)
     closeMenu();
     // An open shared note (or the list, which names them) goes with them; a note being edited stays.
-    if (state === "viewing" && !viewer?.editing) stop();
+    if (state === "viewing" && !activeView?.box.editing) stop();
     else showNotes();
   }
 
@@ -742,10 +741,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const drafts = new Map([...peerDrafts.values()].map((draft) => [draft.noteId, draft]));
     const of = (id: string | undefined): PeerDraft | undefined => (id === undefined ? undefined : drafts.get(id));
     commentField?.setDraft(of(writing));
-    viewer?.setDraft(of(viewerId));
-    selCard?.setDraft(of(selCardId));
+    activeView?.box.setDraft(of(activeView.id));
     // (Not at the pin of a note whose box is open: it says so.)
-    for (const id of [writing, viewerId, selCardId]) if (id !== undefined) drafts.delete(id);
+    for (const id of [writing, activeView?.id]) if (id !== undefined) drafts.delete(id);
     layer.setDrafts(drafts);
   }
 
@@ -874,7 +872,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let storageWarned = false;
   let pullTimer: number | undefined;
   /** Nothing is being pressed, dragged or typed, and no note is open: what came from another tab can be shown. */
-  const quiet = (): boolean => stepAllowed() && !viewer && !selCard && !session?.gesturing() && !session?.drawing() && !dragOn();
+  const quiet = (): boolean => stepAllowed() && !activeView && !session?.gesturing() && !session?.drawing() && !dragOn();
   /** Wait for quiet (looking only at that, not at storage), then take in what came from the other tab. */
   const poll = (): void => {
     pullTimer = window.setTimeout(() => (quiet() ? reconcile(false, true) : poll()), 250);
@@ -950,7 +948,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Save this path's notes and swap to the notes of `next`, re-resolving them on the page. */
   function changePath(next: string): void {
     if (unmounted) return;
-    if (state === "commenting" || viewer?.editing || selCard?.editing || layer.labels.editing) {
+    if (state === "commenting" || editingNote()) {
       // A comment is being typed on a note of this path: leave it alone. The swap happens when the field closes
       // (the note is saved under this path first), or is dropped if the page came back to this path. What is typed
       // is saved now, so it is in storage whatever happens next.
@@ -993,7 +991,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   function closeSession(): void {
     // (The tool and the colours chosen stay chosen for the next note: `tool` and `colors` outlive the session.)
-    closeSelCard();
+    closeView("select");
     session?.destroy();
     session = undefined;
     // The notes layer draws every mark again, each where its note is (a move that was under way when the session ended has
@@ -1012,8 +1010,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Save what is typed in a comment box now, if it was not saved yet (the path changes, the page is left). */
   function flushTyping(force = false): void {
     commentField?.flush(force);
-    viewer?.flush(force);
-    selCard?.flush(force);
+    activeView?.box.flush(force);
   }
 
   // ── Import: a panel with a file picker and a field for pasted JSON ──
@@ -1024,8 +1021,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     importPanel?.clamp();
     addonPanel?.panel.clamp();
     // The list moved with the dock: an open note keeps clear of it, and of the bar.
-    viewer?.place();
-    selCard?.place();
+    activeView?.box.place();
     commentField?.place();
   };
   function closeImport(): void {
@@ -1036,15 +1032,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (unmounted) return { ok: false, added: 0, message: "Unmounted." };
     // What is typed in a box is in its note first: the step holds it, and Undo does not blank the note being written.
     flushTyping();
-    const before = [...notes];
     const merged = mergeNotes(overlay.getDocument(), text);
     if (merged.ok && merged.added > 0) {
-      document_ = merged.document;
-      notes = document_.notes;
-      record(`import ${merged.added} ${merged.added === 1 ? "note" : "notes"}`, before);
-      showNotes();
-      scheduleSave();
-      tellChanged();
+      applyLocalMutation((before) => {
+        document_ = merged.document;
+        notes = document_.notes;
+        record(`import ${merged.added} ${merged.added === 1 ? "note" : "notes"}`, before);
+      }, false);
     }
     return { ok: merged.ok, added: merged.added, message: merged.message };
   }
@@ -1104,18 +1098,28 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let copying: Promise<boolean> | undefined;
   let copies = 0;
   // ── Viewing: one open note (the `viewing` state), and the list of notes, which is open on its own until it is closed on purpose ──
-  function closeView(): void {
-    viewer?.destroy();
-    viewer = undefined;
-    viewerId = undefined;
+  /** Close the note's box that is open (`kind`: only if it is that one). What was typed in it is saved first. */
+  function closeView(kind?: "select"): void {
+    if (!activeView || (kind && activeView.kind !== kind)) return;
+    activeView.box.destroy();
+    activeView = undefined;
+    if (peerDrafts.size > 0) showDrafts();
     layer.setLabels(textOn, hiddenText());
+    syncKeys();
+  }
+  /** The box of a note is open now: its text on the page is not shown, and it says what others type in the note. */
+  function openView(view: NonNullable<typeof activeView>): void {
+    activeView = view;
+    layer.setLabels(textOn, hiddenText());
+    if (peerDrafts.size > 0) showDrafts();
+    syncKeys();
   }
   /** Close the list (`focus`: the focus goes back to the Notes button). Only the person does this: its × button, the Notes button, Esc in it. */
   function closeList(focus = false): void {
     if (!listPanel) return;
     listPanel.destroy();
     listPanel = undefined;
-    viewer?.place();
+    activeView?.box.place();
     syncDock();
     syncKeys();
     if (focus && notesButton.checkVisibility?.() !== false) notesButton.focus({ preventScroll: true });
@@ -1129,7 +1133,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function refreshList(): void {
     if (!listPanel) return;
     listPanel.update(listData());
-    viewer?.place();
+    activeView?.box.place();
   }
   /** Every note shown on the page, in badge order: the page's own, then the shared ones (read-only). */
   const shownNotes = (): Note[] => [...notes, ...sharedNotes()];
@@ -1144,7 +1148,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * list and the badges work from it.)
    */
   function leaveView(): boolean {
-    if (viewer?.editing) return false;
+    if (activeView?.box.editing) return false;
     if (state === "viewing" || state === "highlighting") stop();
     return true;
   }
@@ -1159,16 +1163,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     opener = from ?? opener;
     setState("viewing");
     const own = notes.includes(note);
-    viewer = openNoteView({
-      ...noteViewBasics(id, own),
-      note,
-      number: shownNotes().indexOf(note) + 1,
-      readOnly: !own,
-      onClose: stop,
-    });
-    viewerId = id;
-    layer.setLabels(textOn, hiddenText());
-    if (peerDrafts.size > 0) showDrafts();
+    openView({ kind: "view", id, box: openNoteView({ ...noteViewBasics(id, own), note, number: shownNotes().indexOf(note) + 1, readOnly: !own, onClose: stop }) });
     if (own && !layer.hidden(id)) takeInHand(id);
   }
 
@@ -1184,13 +1179,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     loadMarks([id]);
     session!.setOffMark("page");
     // (The pin has moved out of the mark's corner: the box that opened a moment ago is put beside the whole of it again.)
-    viewer?.place();
+    activeView?.box.place();
   }
 
-  /** The note's status beside its number (not found, page changed here) as it is now, in the boxes that are open. */
+  /** The note's status beside its number (not found, page changed here) as it is now, in the box that is open. */
   function refreshStatus(): void {
-    if (viewer && viewerId !== undefined) viewer.setStatus(boxStateText(viewerId, notes.some((item) => item.id === viewerId)));
-    if (selCard && selCardId !== undefined) selCard.setStatus(boxStateText(selCardId, true));
+    const { id, box } = activeView ?? {};
+    if (id !== undefined) box?.setStatus(boxStateText(id, notes.some((item) => item.id === id)));
   }
 
   /** Where an open note's box goes, and what it does with its comment and its colour (the box of a mark selected with Select does the same). */
@@ -1225,17 +1220,29 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const index = unmounted ? -1 : notes.findIndex((item) => item.id === id);
     const old = notes[index];
     if (old && old.comment !== comment) {
-      const next = { ...old, comment };
-      notes[index] = next;
-      wrote(id, comment);
-      history.retext(id, old.comment, comment);
-      showNotes();
-      scheduleSave();
-      tellChanged();
-      if (viewerId === id) viewer?.update(next);
-      if (selCardId === id) selCard?.update(next);
+      // (The marks are as they were: one that is being dragged goes on.)
+      applyLocalMutation(() => {
+        wrote(id, comment);
+        history.retext(id, old.comment, comment);
+        return (notes[index] = { ...old, comment });
+      }, false);
     }
     if (leaving && !unmounted) flushSave();
+  }
+
+  /**
+   * A change of the person's to the notes of this page: `mutate` makes it and puts it in the history (it is given the notes as
+   * they were), and returns the note that changed if it is one. Then all that shows the notes or keeps them has it, in this
+   * order: the page and the list, storage, the site and the add-ons, the box that is open on that note, and the marks that
+   * the draw session shows (unless `marks` is false).
+   */
+  function applyLocalMutation(mutate: (before: Note[]) => Note | void, marks = true): void {
+    const changed = mutate([...notes]);
+    showNotes();
+    scheduleSave();
+    tellChanged();
+    if (changed && activeView?.id === changed.id) activeView.box.update(changed);
+    if (marks) reloadMarks();
   }
 
   /**
@@ -1251,18 +1258,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     flushTyping();
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
-    const before = [...notes];
     const next = update(notes[index]!);
     if (JSON.stringify(next) === JSON.stringify(notes[index])) return;
-    if (next.comment !== notes[index]!.comment) wrote(id, next.comment);
-    notes[index] = next;
-    if (label) record(`${label} ${index + 1}`, before, edit ? id : undefined);
-    showNotes();
-    scheduleSave();
-    tellChanged();
-    if (viewerId === id) viewer?.update(next);
-    // With Select on, the marks shown are made again from the layer (the colour or the place may have changed).
-    reloadMarks();
+    applyLocalMutation((before) => {
+      if (next.comment !== notes[index]!.comment) wrote(id, next.comment);
+      notes[index] = next;
+      if (label) record(`${label} ${index + 1}`, before, edit ? id : undefined);
+      return next;
+    });
   }
 
   /** The notes changed: the site (`onChange`) and the add-ons are told. */
@@ -1291,7 +1294,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (unmounted) return [];
     const { edited } = layer.labels;
     const typing = (id: string): boolean =>
-      (id === writing && commentField?.typed() === true) || (id === viewerId && viewer?.typed === true) || (id === selCardId && selCard?.typed === true) || (id === edited?.id && edited.typed);
+      (id === writing && commentField?.typed() === true) || (id === activeView?.id && activeView.box.typed) || (id === edited?.id && edited.typed);
     const typedIn = new Set(remove.filter(typing));
     if (typedIn.size > 0) flushTyping(true);
     const ids = remove.filter((id) => !typedIn.has(id));
@@ -1336,7 +1339,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // A box that is open on a note that is gone closes; one that is open on a changed note shows it (what is typed in it
     // and not saved yet stays, and is saved over the change: see `CommentField.take`).
     if (typedIn.size > 0) notify("The note you are typing in was deleted elsewhere. It stays, with what you typed.");
-    else if ([writing, viewerId, selCardId, edited?.id].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
+    else if ([writing, activeView?.id, edited?.id].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
     // (A mark in the hand, with no box.)
     else if (session?.selection().some((id) => gone.has(noteIdOf(id)))) notify("The note you had selected was deleted elsewhere.");
     if (writing !== undefined && gone.has(writing)) closeWriting();
@@ -1346,14 +1349,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       commentField?.take(changed.comment, was !== undefined && changedBesideComment(was, changed));
       commentField?.recolor(colorOf(changed));
     }
-    if (viewerId !== undefined && gone.has(viewerId)) {
+    if (activeView && gone.has(activeView.id)) {
       if (state === "viewing") stop();
       else closeView();
     } else {
-      const open = viewerId === undefined ? undefined : fresh.get(viewerId);
-      if (open) viewer?.update(open);
+      const open = activeView && fresh.get(activeView.id);
+      if (open) activeView?.box.update(open);
     }
-    if (selCardId !== undefined && gone.has(selCardId)) closeSelCard();
     showNotes();
     reloadMarks();
     for (const { id, was } of replaced) changedElsewhere(id, false, was);
@@ -1418,7 +1420,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   /** Undo and redo act when the notes are at rest: not while a note is being written or edited, or the import panel is open. */
   function stepAllowed(): boolean {
-    return !unmounted && state !== "commenting" && state !== "importing" && !viewer?.editing && !selCard?.editing && !layer.labels.editing;
+    return !unmounted && state !== "commenting" && state !== "importing" && !editingNote();
   }
   /** "Show note text": the notes' comments on the page, or not. Remembered per site. */
   function toggleText(): void {
@@ -1436,17 +1438,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     for (const id of ids) if (!was.includes(id)) revived[id] = Date.now();
     const had = new Map(notes.map((note) => [note.id, note.comment]));
     for (const { id, comment } of next) if (had.has(id) && had.get(id) !== comment) wrote(id, comment);
-    notes.splice(0, notes.length, ...next);
-    // An open note stays while it is still there in the same place; otherwise (its number may have changed) it closes.
-    if (viewer) {
-      const open = notes.find((note) => note.id === viewerId);
-      if (open && was.length === next.length && was.every((id, at) => id === next[at]!.id)) viewer.update(open);
-      else stop();
-    }
-    showNotes();
-    scheduleSave();
-    tellChanged();
-    reloadMarks();
+    applyLocalMutation(() => {
+      notes.splice(0, notes.length, ...next);
+      // An open note stays while it is still there in the same place; otherwise (its number may have changed) it closes.
+      if (activeView?.kind !== "view") return;
+      const { id } = activeView;
+      const open = notes.find((note) => note.id === id);
+      if (open && was.length === next.length && was.every((each, at) => each === next[at]!.id)) return open;
+      stop();
+    });
   }
   /** `expect`: only if that is still the step to undo (the message's button, after something else was done, does nothing). */
   function undoStep(expect?: Step): void {
@@ -1487,40 +1487,28 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     flushTyping(true);
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
-    const before = [...notes];
-    notes.splice(index, 1);
-    const step = record(`delete note ${index + 1}`, before);
-    // Saved before the view closes: closing may carry out a route change that waited, and that swaps the notes.
-    scheduleSave();
-    tellChanged();
-    if (adding) {
-      // (The note was selected with Select: the session goes on without it.)
-      closeSelCard();
-      showNotes();
-      reloadMarks();
-    } else stop();
-    notify(`Note ${index + 1} deleted.`, { act: { label: "Undo", run: () => undoStep(step) }, ms: UNDO_TOAST_MS });
+    takeAway(index, 1, `delete note ${index + 1}`, `Note ${index + 1} deleted`, UNDO_TOAST_MS);
+  }
+  /** Delete `count` notes from the `index`th on, as one step of the history (`label`), and say so (`said`), with "Undo" for `ms`. */
+  function takeAway(index: number, count: number, label: string, said: string, ms: number): void {
+    let step: Step | undefined;
+    applyLocalMutation((before) => {
+      notes.splice(index, count);
+      step = record(label, before);
+      // (With Select the note's box is open: the session goes on without it.)
+      closeView("select");
+    }, adding);
+    // (After it is saved: leaving the open note may carry out a route change that waited, and that swaps the notes.)
+    if (!adding) stop();
+    notify(`${said}.`, { act: { label: "Undo", run: () => undoStep(step) }, ms });
     toastStep = step;
-    announce(`Note ${index + 1} deleted`);
+    announce(said);
   }
   /** "Delete all notes…" in the menu, or "Delete all" in the list (`fromList`): at once, with "Undo" for 8 s. */
   function removeAll(fromList = false): void {
     if (notes.length === 0) return;
     flushTyping(true);
-    const before = [...notes];
-    notes.splice(0);
-    const step = record("delete all notes", before);
-    scheduleSave();
-    tellChanged();
-    if (adding) {
-      // (From the list, while notes are added: the session goes on without them.)
-      closeSelCard();
-      showNotes();
-      reloadMarks();
-    } else stop();
-    notify("All notes deleted.", { act: { label: "Undo", run: () => undoStep(step) }, ms: UNDO_ALL_TOAST_MS });
-    toastStep = step;
-    announce("All notes deleted");
+    takeAway(0, notes.length, "delete all notes", "All notes deleted", UNDO_ALL_TOAST_MS);
     // (The list looks after its own focus.)
     if (!fromList) dock.handoff.focus({ preventScroll: true });
   }
@@ -1543,10 +1531,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       onDeleteAll: () => stepAllowed() && removeAll(true),
       onClose: () => closeList(true),
       // An open note keeps clear of the list as it is moved.
-      onMoved: () => viewer?.place(),
+      onMoved: () => activeView?.box.place(),
     });
     // A note that is open is put beside its pin, not on the list.
-    viewer?.place();
+    activeView?.box.place();
     syncDock();
     syncKeys();
   }
@@ -1560,7 +1548,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * has finished its box opens beside the pin and its mark pulses once. The list stays open throughout.
    */
   async function pickNote(id: string): Promise<void> {
-    if (unmounted || (state !== "idle" && state !== "viewing" && state !== "highlighting") || viewer?.editing) return;
+    if (unmounted || (state !== "idle" && state !== "viewing" && state !== "highlighting") || activeView?.box.editing) return;
     const token = ++pickToken;
     if (state === "viewing") stop();
     if (!(await layer.reveal(id, { smooth: !reducedMotion() }))) return;
@@ -1787,12 +1775,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (focusInList()) closeList(true);
     else if (focusInAddonPanel()) closeAddonPanel();
     else if (menu) closeMenu(true);
-    else if (state === "viewing" && viewer) viewer.dismiss();
+    else if (state === "viewing" && activeView) activeView.box.dismiss();
     else if (state === "commenting" && adding) closeWriting();
     // Select: an edit of the selected note's comment is left first, then the selection (Esc deselects).
-    else if (state === "drawing" && selCard?.editing) selCard.dismiss();
-    else if (state === "drawing" && tool === "select" && session && (session.selection().length > 0 || selCard)) {
-      closeSelCard();
+    else if (state === "drawing" && activeView?.box.editing) activeView.box.dismiss();
+    else if (state === "drawing" && tool === "select" && session && (session.selection().length > 0 || activeView)) {
+      closeView();
       session.deselect();
     } else stop();
   }
@@ -1801,7 +1789,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function toggleMenu(): void {
     if (unmounted) return;
     if (menu) return closeMenu(true);
-    if (viewer?.editing || adding) return;
+    if (activeView?.box.editing || adding) return;
     if (state === "viewing") stop();
     if (state !== "idle") return;
     const items: MenuItem[] = [];
@@ -2060,15 +2048,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const index = notes.findIndex((item) => item.id === id);
     const old = notes[index];
     if (unmounted || !old || colorOf(old) === color) return;
-    const next = withColor(old, color);
-    notes[index] = next;
-    history.amend(id, next);
-    showNotes();
-    scheduleSave();
-    tellChanged();
-    // (The marks on the canvas are made again from the layer, the mark still selected.)
-    reloadMarks();
+    amend(index, withColor(old, color));
     commentField?.recolor(color);
+  }
+  /** Another state of the note being written: part of the step that added it. */
+  function amend(index: number, next: Note): void {
+    applyLocalMutation(() => {
+      notes[index] = next;
+      history.amend(next.id, next);
+    });
   }
 
   /**
@@ -2141,7 +2129,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const markedNotes = (): Note[] => {
     if (state === "commenting" && written()) return [written()!];
     if (adding && tool === "select") return notes.filter((note) => note.kind === "drawing" && note.shapes.length > 0);
-    const open = state === "viewing" ? notes.find((note) => note.id === viewerId) : undefined;
+    const open = state === "viewing" ? notes.find((note) => note.id === activeView?.id) : undefined;
     return open && open.kind === "drawing" && open.shapes.length > 0 ? [open] : [];
   };
 
@@ -2178,24 +2166,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function reloadMarks(): void {
     if (!session || !((adding && state === "drawing" && tool === "select") || (adding && state === "commenting") || state === "viewing")) return;
     // (At rest the open note's mark is in hand: it stays selected, also when the selection was lost.)
-    const held = state === "viewing" ? (viewerId !== undefined ? [viewerId] : []) : session.selection().map(noteIdOf);
+    const held = state === "viewing" ? (activeView ? [activeView.id] : []) : session.selection().map(noteIdOf);
     loadMarks(held, false);
-    if (selCardId === undefined) return;
-    const now = notes.find((note) => note.id === selCardId);
+    if (activeView?.kind !== "select") return;
+    const { id, box } = activeView;
+    const now = notes.find((note) => note.id === id);
     // (A note with no mark, a highlight, has nothing to select: its box stays while it is open.)
     const marked = now?.kind === "drawing" && now.shapes.length > 0;
-    if (now && (!marked || session.selection().some((id) => noteIdOf(id) === selCardId))) selCard?.update(now);
-    else closeSelCard();
-  }
-
-  function closeSelCard(): void {
-    if (!selCard) return;
-    selCard.destroy();
-    selCard = undefined;
-    selCardId = undefined;
-    if (peerDrafts.size > 0) showDrafts();
-    layer.setLabels(textOn, hiddenText());
-    syncKeys();
+    if (now && (!marked || session.selection().some((each) => noteIdOf(each) === id))) box.update(now);
+    else closeView();
   }
 
   /**
@@ -2203,7 +2182,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * it; it does not open the note's box (the note's pin does, see `openMarkBox`).
    */
   function markSelected(_ids: string[]): void {
-    closeSelCard();
+    closeView("select");
     if (holding()) layer.hideMarks(shownIds, handIds());
   }
 
@@ -2213,24 +2192,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * then, as before), not for a shared note, and not while a comment is typed.
    */
   function openMarkBox(id: string): void {
-    if (!session || state !== "drawing" || tool !== "select" || selCard?.editing) return;
+    if (!session || state !== "drawing" || tool !== "select" || activeView?.box.editing) return;
     const note = notes.find((item) => item.id === id);
-    if (!note || selCardId === id) return;
+    if (!note || activeView?.id === id) return;
     loadMarks([id]);
-    closeSelCard();
-    selCardId = id;
-    selCard = openNoteView({
-      ...noteViewBasics(id, true),
-      note,
-      number: notes.indexOf(note) + 1,
-      readOnly: false,
-      // Escape, with no edit open: the box goes, and the mark is deselected.
-      onClose: () => (closeSelCard(), session?.deselect()),
-      focus: false,
-    });
-    if (peerDrafts.size > 0) showDrafts();
-    layer.setLabels(textOn, hiddenText());
-    syncKeys();
+    closeView();
+    // Escape, with no edit open: the box goes, and the mark is deselected.
+    const onClose = (): void => (closeView(), session?.deselect());
+    openView({ kind: "select", id, box: openNoteView({ ...noteViewBasics(id, true), note, number: notes.indexOf(note) + 1, readOnly: false, onClose, focus: false }) });
   }
 
   /** What a mark moved or resized with Select does to its note, as the press goes on (`move`: the pin and the boxes follow) and once it is let go (`end`: the note is kept, anchored where the mark is now). */
@@ -2251,8 +2220,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         // The pin goes with the mark, and so do the box of a note being written and the box of the selected one.
         layer.shift(id, { x: to.x - from.x, y: to.y - from.y });
         if (writing === id) commentField?.follow(to);
-        if (selCardId === id) selCard?.place();
-        if (viewerId === id) viewer?.place();
+        if (activeView?.id === id) activeView.box.place();
         continue;
       }
       const note = notes.find((item) => item.id === id);
@@ -2286,12 +2254,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       }
       if (writing === id) {
         // The note's box is still open: moving its mark is part of the step that added it.
-        notes[notes.indexOf(note)] = fresh;
-        history.amend(id, fresh);
-        showNotes();
-        scheduleSave();
-        tellChanged();
-        reloadMarks();
+        amend(notes.indexOf(note), fresh);
         commentField?.follow(to);
       } else {
         change(id, () => fresh, resized ? "resize mark of note" : "move mark of note");
@@ -2306,8 +2269,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const box = shapesBox(session.shapes().filter((shape) => noteIdOf(shape.id) === writing));
       if (box) commentField?.follow(box);
     }
-    selCard?.place();
-    viewer?.place();
+    activeView?.box.place();
   }
 
   /** A note with its marks (viewport px) anchored on the page again: what they enclose or touch now. */
@@ -2359,20 +2321,20 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       stepBack();
       return true;
     }
-    if (inside && event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && (state === "commenting" || state === "importing" || state === "viewing" || selCard?.editing === true)) {
+    if (inside && event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && (state === "commenting" || state === "importing" || state === "viewing" || activeView?.box.editing === true)) {
       handled.add(event);
       event.preventDefault();
       event.stopPropagation();
       // (The comment box closes and the note stays; an open note's edit, from the list or with Select, is left, with its text.)
       if (state === "commenting") closeWriting();
-      else (viewer ?? selCard)?.submit();
+      else activeView?.box.submit();
       return true;
     }
     return false;
   }
 
   /** A field of the overlay is open (the comment box, the import panel, an open note): what is typed there is not the page's, and not the shortcuts'. */
-  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing" || selCard?.editing === true || layer.labels.editing;
+  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing" || editingNote();
 
   /** Ctrl or ⌘ with Z is undo, with Shift too it is redo; Ctrl+Y is redo where that is not a Mac. */
   const historyKeyOf = (event: KeyboardEvent): "undo" | "redo" | undefined => {
@@ -2570,7 +2532,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       unmark = css ? addSheet(css, document) : undefined;
     }
     // (Also while the list is open: its keys are hidden from the page, those of the dock are not.)
-    const field = fieldState() || listPanel !== undefined || addonPanel !== undefined || selCard !== undefined;
+    const field = fieldState() || listPanel !== undefined || addonPanel !== undefined || activeView !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
     hold.enable(keys && adding);
