@@ -25,6 +25,7 @@ value getBoxCorners
 value getHandleCursor
 value hitTestHandle
 value isPointInBox
+value isSame
 value mountView
 value paintShapes
 value resolveBehavior
@@ -33,6 +34,7 @@ value selectTool
 value unionBounds
 type BaseShape
 type Bounds
+type BoundsPolicy
 type CursorDescriptor
 type CursorName
 type DocumentOptions
@@ -53,6 +55,7 @@ type PageViewOptions
 type Point
 type RenderConfig
 type Schema
+type SelectToolOptions
 type SelectionChangeEvent
 type ShapeBehavior
 type ShapeClickEvent
@@ -63,7 +66,10 @@ type ShapeRenderContext
 type ShapeStyle
 type TextMeasurer
 type TextStyle
+type ToolContext
 type ToolDef
+type ToolGesture
+type ToolPointerEvent
 type TransformOp
 
 ## ./shapes
