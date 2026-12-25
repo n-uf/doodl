@@ -344,10 +344,10 @@ export interface SvgRenderContext extends RenderConfig {
 }
 
 /**
- * Everything the engine needs to know about one type of shape. Pure: no DOM is read, and nothing is
- * registered anywhere. It holds no tool, so a renderer that takes only shapes gets no input code.
+ * What one type of shape is, without how it is painted: its boxes, hits, changes, handles and validity. Enough for a
+ * document on a server or in a worker, see `createModelSchema` of `@n-uf/doodl/models`.
  */
-export interface ShapeDef<TType extends string = string, TShape extends BaseShape<TType> = BaseShape<TType>> {
+export interface ShapeModel<TType extends string = string, TShape extends BaseShape<TType> = BaseShape<TType>> {
   readonly type: TType;
   readonly capabilities?: ShapeCapabilities;
   /** The box the selection frame and its handles follow. */
@@ -357,8 +357,34 @@ export interface ShapeDef<TType extends string = string, TShape extends BaseShap
   /** `tolerance` is in page units. */
   hitTest(shape: TShape, point: Point, tolerance: number, measure?: TextMeasurer): HitTestResult;
   applyTransform(shape: TShape, op: TransformOp, measure?: TextMeasurer): TShape;
+  getHandles?(shape: TShape, editMode: "select" | "vertex"): readonly HandleDef[];
+  applyHandle?(shape: TShape, handleId: string, point: Point, mods: DrawModifiers): TShape;
+  /** `null`: this handle cannot be deleted. */
+  deleteHandle?(shape: TShape, handleId: string): TShape | null;
+  validate(raw: unknown): raw is TShape;
+}
+
+/** Any shape model. (Methods compare their parameters both ways, so every `ShapeModel` is one.) */
+export type AnyShapeModel = ShapeModel<string, BaseShape>;
+
+/** How one type of shape is painted, and nothing else: enough to show a drawing, see `createRenderer` of `@n-uf/doodl/render`. */
+export interface ShapePainter<TType extends string = string, TShape extends BaseShape<TType> = BaseShape<TType>> {
+  readonly type: TType;
   /** `ctx` is already in page units. */
   render(ctx: CanvasRenderingContext2D, shape: TShape, renderCtx: ShapeRenderContext): void;
+}
+
+/** Any shape painter. */
+export type AnyShapePainter = ShapePainter<string, BaseShape>;
+
+/**
+ * Everything the engine needs to know about one type of shape: its model and its painter in one. Pure: no DOM is
+ * read, and nothing is registered anywhere. It holds no tool, so a renderer that takes only shapes gets no input code.
+ */
+export interface ShapeDef<TType extends string = string, TShape extends BaseShape<TType> = BaseShape<TType>>
+  extends ShapeModel<TType, TShape>,
+    ShapePainter<TType, TShape> {
+  readonly type: TType;
   /**
    * SVG markup in page units, for `toSVG` of `@n-uf/doodl/export`.
    *
@@ -369,11 +395,6 @@ export interface ShapeDef<TType extends string = string, TShape extends BaseShap
    *   `toSVG: undefined` leaves the shape out, and one that does not name it is written as the built-in shape.
    */
   toSVG?(shape: TShape, renderCtx: SvgRenderContext): string;
-  getHandles?(shape: TShape, editMode: "select" | "vertex"): readonly HandleDef[];
-  applyHandle?(shape: TShape, handleId: string, point: Point, mods: DrawModifiers): TShape;
-  /** `null`: this handle cannot be deleted. */
-  deleteHandle?(shape: TShape, handleId: string): TShape | null;
-  validate(raw: unknown): raw is TShape;
 }
 
 /** Any shape definition. (Methods compare their parameters both ways, so every `ShapeDef` is one.) */
@@ -383,8 +404,13 @@ export type AnyShapeDef = ShapeDef<string, BaseShape>;
 // SCHEMA
 // =============================================================================
 
-/** The shape a definition defines. */
+/** The shape a definition, or a model, defines. */
 export type ShapeOf<TDef> = TDef extends { validate(raw: unknown): raw is infer TShape extends BaseShape } ? TShape : never;
+
+/** The shape a painter paints. */
+export type PaintedBy<TPainter> = TPainter extends { render(ctx: CanvasRenderingContext2D, shape: infer TShape extends BaseShape, renderCtx: ShapeRenderContext): void }
+  ? TShape
+  : never;
 
 export interface PaintOptions extends Partial<ShapeRenderContext> {
   /** Shapes that are not painted, a dragged one's old place for instance. */
@@ -400,15 +426,13 @@ export interface HitTestOptions {
 }
 
 /**
- * A closed set of shape types. It belongs to whoever made it: there is no list shared by the page.
- * All of its methods are pure, so a renderer needs no document.
+ * A closed set of shape types that nobody paints: what a document needs of its schema, and no more. `createModelSchema`
+ * of `@n-uf/doodl/models` makes one. A `Schema` is one too; `mountView` asks for that.
  */
-export interface Schema<TShape extends BaseShape = BaseShape> {
-  readonly defs: readonly AnyShapeDef[];
-  /** The definition of a type, or `undefined` for one that is not in this schema. */
-  getDef(type: string): AnyShapeDef | undefined;
-  /** Paints in paint order: by the behavior's tier, then by place in the list. */
-  render(ctx: CanvasRenderingContext2D, shapes: readonly TShape[], options?: PaintOptions): void;
+export interface ModelSchema<TShape extends BaseShape = BaseShape> {
+  readonly defs: readonly AnyShapeModel[];
+  /** The model of a type, or `undefined` for one that is not in this schema. */
+  getDef(type: string): AnyShapeModel | undefined;
   bounds(shape: TShape, measure?: TextMeasurer): Bounds;
   /** `null` for an empty list. */
   combinedBounds(shapes: readonly TShape[], measure?: TextMeasurer): Bounds | null;
@@ -417,6 +441,32 @@ export interface Schema<TShape extends BaseShape = BaseShape> {
   findTopmost(shapes: readonly TShape[], point: Point, options?: HitTestOptions): TShape | null;
   transform<TOne extends TShape>(shape: TOne, op: TransformOp, measure?: TextMeasurer): TOne;
   validate(raw: unknown): raw is TShape;
+}
+
+/**
+ * A closed set of shape types. It belongs to whoever made it: there is no list shared by the page.
+ * All of its methods are pure, so a renderer needs no document.
+ */
+export interface Schema<TShape extends BaseShape = BaseShape> extends ModelSchema<TShape> {
+  readonly defs: readonly AnyShapeDef[];
+  /** The definition of a type, or `undefined` for one that is not in this schema. */
+  getDef(type: string): AnyShapeDef | undefined;
+  /** Paints in paint order: by the behavior's tier, then by place in the list. */
+  render(ctx: CanvasRenderingContext2D, shapes: readonly TShape[], options?: PaintOptions): void;
+}
+
+/** A closed set of painters, to show shapes with and nothing else. `createRenderer` of `@n-uf/doodl/render` makes one. */
+export interface ShapeRenderer<TShape extends BaseShape = BaseShape> {
+  readonly painters: readonly AnyShapePainter[];
+  /** The painter of a type, or `undefined` for one that is not in this renderer. */
+  getPainter(type: string): AnyShapePainter | undefined;
+  /** As `Schema.render`: in paint order, on a canvas that is in page units already. */
+  render(ctx: CanvasRenderingContext2D, shapes: readonly TShape[], options?: PaintOptions): void;
+  /**
+   * As `paintShapes`: sets up the canvas for `scale`, `offset` (CSS pixels) and `dpr`, on top of what it is set to, and
+   * wipes nothing. It has no `clip`: a painter does not know how far its shape reaches.
+   */
+  paint(ctx: CanvasRenderingContext2D, shapes: readonly TShape[], options?: PaintOptions & { readonly offset?: Point }): void;
 }
 
 /** The union of a schema's shapes: `type NotesShape = InferShape<typeof schema>`. */
@@ -752,7 +802,10 @@ export interface PluginHandle<TShape extends BaseShape = BaseShape> {
   detach?(): void;
 }
 
-/** An optional part of a document. One plugin object can be attached to several documents: it keeps its state per `attach`. */
+/**
+ * An optional part of a document. One plugin object can be attached to several documents: it keeps its state per `attach`.
+ * The schema of a document that no view shows can be a `ModelSchema`: then `doc.schema` has no `render` here either.
+ */
 export interface DocumentPlugin {
   readonly name: string;
   attach<TShape extends BaseShape>(doc: DoodlDocument<TShape>): PluginHandle<TShape>;
@@ -773,9 +826,12 @@ export interface HistoryOptions {
 }
 
 export interface EffectsOptions {
-  /** What `ping` plays when it names no type (default `"ping"`). */
+  /** What `ping` plays when it names no type (default `"ping"`, or with `createEffects` the first of `animations` if it has no such). */
   readonly defaultType?: string;
-  /** Your own animations by name, beside the built-in ones or in their place. A function is one that only has a `render`. */
+  /**
+   * With `effectsPlugin` your own animations by name, beside the built-in ones or in their place; with `createEffects`
+   * all there are. A function is one that only has a `render`.
+   */
   readonly animations?: Readonly<Record<string, EffectAnimation | NonNullable<EffectAnimation["render"]>>>;
 }
 
@@ -889,8 +945,9 @@ export interface PageInit<TShape extends BaseShape = BaseShape> {
   readonly shapes?: readonly TShape[];
 }
 
-export interface DocumentOptions<TShape extends BaseShape = BaseShape> {
-  readonly schema: Schema<TShape>;
+export interface DocumentOptions<TShape extends BaseShape = BaseShape, TSchema extends ModelSchema<TShape> = Schema<TShape>> {
+  /** Of `createSchema`; or of `createModelSchema`, for a document that no view shows. */
+  readonly schema: TSchema;
   /** Default: one page, `"main"`. */
   readonly pages?: readonly PageInit<TShape>[];
   readonly tools?: readonly ToolDef[];
@@ -954,10 +1011,11 @@ export interface DocumentEvents<TShape extends BaseShape = BaseShape> {
 
 /**
  * The shapes of one or many pages, the selection, the tool and the undo. It touches no DOM, so it
- * works on a server and in a worker. Any number of views show it.
+ * works on a server and in a worker. Any number of views show it, if its schema can paint: one of a `ModelSchema` is
+ * a `DoodlDocument<TShape, ModelSchema<TShape>>`, which `mountView` does not take.
  */
-export interface DoodlDocument<TShape extends BaseShape = BaseShape> {
-  readonly schema: Schema<TShape>;
+export interface DoodlDocument<TShape extends BaseShape = BaseShape, TSchema extends ModelSchema<TShape> = Schema<TShape>> {
+  readonly schema: TSchema;
   readonly tools: readonly ToolDef[];
   /** `false` with a host that keeps its own undo: `undo`, `redo` and `amendTransaction` do nothing. */
   readonly hasHistory: boolean;

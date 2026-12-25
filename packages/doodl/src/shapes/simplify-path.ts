@@ -1,5 +1,5 @@
 import type { Point } from "../contracts";
-import { distanceToSegment } from "./common/path";
+import { distanceToSegment } from "./common/path-geometry";
 
 /**
  * Leaves out points that are at most `epsilon` off the line (Ramer-Douglas-Peucker; default 2 page units).

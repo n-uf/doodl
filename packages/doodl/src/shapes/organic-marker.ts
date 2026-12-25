@@ -1,7 +1,8 @@
 import type { Bounds, MarkupRenderer } from "../contracts";
 import { toBox, unionBounds } from "../kernel/geometry";
 import type { SvgCanvas } from "./common/built-in";
-import { paint, type PathSink } from "./common/paint";
+import type { PathSink } from "./common/metrics";
+import { paint } from "./common/paint";
 
 /** How the strokes of `organicMarker` look. */
 export interface OrganicMarkerSettings {
