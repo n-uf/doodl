@@ -15,12 +15,12 @@ export interface OpenPanel {
   contains(node: Node | null | undefined): boolean;
 }
 
-export function openAddonPanel(doc: Document, root: ParentNode, { title, content }: AddonPanelOptions, onClose: () => void): OpenPanel {
-  const grip = gripFor(doc, `Move: ${title}`);
-  const close = el<HTMLButtonElement>(doc, "button", { type: "button", className: "quiet close-panel", title: "Close", onclick: onClose }, icon(doc, "close", 16));
+export function openAddonPanel(root: ParentNode, { title, content }: AddonPanelOptions, onClose: () => void): OpenPanel {
+  const grip = gripFor(`Move: ${title}`);
+  const close = el<HTMLButtonElement>("button", { type: "button", className: "quiet close-panel", title: "Close", onclick: onClose }, icon("close", 16));
   close.setAttribute("aria-label", "Close");
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, doc.createTextNode(title), close);
-  const panel = el<HTMLDivElement>(doc, "div", { className: "panel" }, head, content);
+  const head = el<HTMLDivElement>("div", { className: "head" }, grip, document.createTextNode(title), close);
+  const panel = el<HTMLDivElement>("div", { className: "panel" }, head, content);
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", title);
   guardKeys(panel);

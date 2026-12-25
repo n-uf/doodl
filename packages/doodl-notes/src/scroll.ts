@@ -12,8 +12,8 @@ import type { Note, NoteTarget, PlacementMode } from "./notes";
  * A note's target as `resolveTargets` wants it. A `fixed` note records its anchor's box in viewport px, and resolving
  * compares document px (the distance of a quote to the box): the box is moved by the page's scroll, here, now.
  */
-export function resolvable({ mode, target }: Pick<Note, "mode" | "target">, win: Window): NoteTarget {
-  return mode === "fixed" ? { ...target, box: { ...target.box, x: target.box.x + win.scrollX, y: target.box.y + win.scrollY } } : target;
+export function resolvable({ mode, target }: Pick<Note, "mode" | "target">): NoteTarget {
+  return mode === "fixed" ? { ...target, box: { ...target.box, x: target.box.x + window.scrollX, y: target.box.y + window.scrollY } } : target;
 }
 
 const SCROLLS = /auto|scroll/;
@@ -54,7 +54,8 @@ export function pinOf(anchor: Element, self = false): Pin {
  * The scrollers a point of the viewport is in, innermost first: those of the top-most element there (not the overlay
  * `host`), the element itself included, the way the browser would scroll them.
  */
-export function scrollersAt(doc: Document, host: Element, x: number, y: number): Element[] {
+export function scrollersAt(host: Element, x: number, y: number): Element[] {
+  const page = host.ownerDocument;
   // (With nothing there, `body` has no scrollers.)
-  return pinOf(doc.elementsFromPoint(x, y).find((n) => n !== host) ?? doc.body, true).scrollers;
+  return pinOf(page.elementsFromPoint(x, y).find((n) => n !== host) ?? page.body, true).scrollers;
 }

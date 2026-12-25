@@ -19,7 +19,6 @@ async function choose(delay: number, closeBefore: boolean): Promise<{ texts: str
   const root = host.attachShadow({ mode: "open" });
   const texts: string[] = [];
   const panel = openImportPanel({
-    doc: document,
     root,
     onText(text) {
       texts.push(text);
@@ -53,7 +52,6 @@ async function chooseBig(megabytes: number): Promise<{ message: string; longestG
   const root = host.attachShadow({ mode: "open" });
   const current = createNotesDocument({ url: "https://example.com/" });
   openImportPanel({
-    doc: document,
     root,
     onText(text) {
       const result = mergeNotes(current, text);

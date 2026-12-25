@@ -36,7 +36,6 @@ export interface NoteListData {
 }
 
 export interface NoteListOptions extends NoteListData {
-  doc: Document;
   /** Where the panel goes: the overlay's stack of panels above the dock. */
   root: ParentNode;
   onPick(id: string): void;
@@ -62,17 +61,17 @@ export interface NoteList {
   rect(): DOMRect;
 }
 
-export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose, onMoved, ...first }: NoteListOptions): NoteList {
+export function openNoteList({ root, onPick, onDelete, onDeleteAll, onClose, onMoved, ...first }: NoteListOptions): NoteList {
   /** One element for each note: the row, with its note's button first and its trash button, if it has one, second. */
   let rows: HTMLDivElement[] = [];
-  const count = el<HTMLSpanElement>(doc, "span", { className: "muted" });
-  const grip = gripFor(doc, "Move the list of notes");
-  const deleteAll = el<HTMLButtonElement>(doc, "button", { type: "button", className: "quiet danger delete-all", textContent: "Delete all", onclick: onDeleteAll });
+  const count = el<HTMLSpanElement>("span", { className: "muted" });
+  const grip = gripFor("Move the list of notes");
+  const deleteAll = el<HTMLButtonElement>("button", { type: "button", className: "quiet danger delete-all", textContent: "Delete all", onclick: onDeleteAll });
   deleteAll.setAttribute("aria-label", "Delete all notes");
-  const close = el<HTMLButtonElement>(doc, "button", { type: "button", className: "quiet close-list", title: "Close notes list", onclick: onClose }, icon(doc, "close", 16));
+  const close = el<HTMLButtonElement>("button", { type: "button", className: "quiet close-list", title: "Close notes list", onclick: onClose }, icon("close", 16));
   close.setAttribute("aria-label", "Close notes list");
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, doc.createTextNode("Notes on this page"), count, deleteAll, close);
-  const list = el<HTMLDivElement>(doc, "div", { className: "list" }, head);
+  const head = el<HTMLDivElement>("div", { className: "head" }, grip, document.createTextNode("Notes on this page"), count, deleteAll, close);
+  const list = el<HTMLDivElement>("div", { className: "list" }, head);
   list.setAttribute("role", "dialog");
   list.setAttribute("aria-label", "Notes");
 
@@ -99,25 +98,24 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
     words = [];
     ids = notes.map((note) => note.id);
     rows = notes.map((note, index) => {
-      const dot = el<HTMLElement>(doc, "i", { className: "dot" });
+      const dot = el<HTMLElement>("i", { className: "dot" });
       dot.style.setProperty("--c", colorOf(note));
-      const snip = el(doc, "span", { className: "snip", textContent: snippet(note) });
+      const snip = el("span", { className: "snip", textContent: snippet(note) });
       words.push({ dot, snip });
       const state = stateOf(note);
       const pick = el<HTMLButtonElement>(
-        doc,
         "button",
         { type: "button", className: "quiet pick", onclick: () => onPick(note.id) },
         dot,
-        el(doc, "b", { textContent: String(index + 1) }),
+        el("b", { textContent: String(index + 1) }),
         snip,
-        ...(state ? [el(doc, "span", { className: "muted", textContent: state })] : []),
+        ...(state ? [el("span", { className: "muted", textContent: state })] : []),
       );
       const trash = deletable(note)
-        ? el<HTMLButtonElement>(doc, "button", { type: "button", className: "quiet trash", title: "Delete", onclick: () => onDelete(note.id) }, icon(doc, "trash", 16))
+        ? el<HTMLButtonElement>("button", { type: "button", className: "quiet trash", title: "Delete", onclick: () => onDelete(note.id) }, icon("trash", 16))
         : undefined;
       trash?.setAttribute("aria-label", `Delete note ${index + 1}`);
-      return el<HTMLDivElement>(doc, "div", { className: "row" }, pick, ...(trash ? [trash] : []));
+      return el<HTMLDivElement>("div", { className: "row" }, pick, ...(trash ? [trash] : []));
     });
     deleteAll.disabled = !notes.some(deletable);
     count.textContent = String(notes.length + unsupported.length);
@@ -125,7 +123,7 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
       head,
       ...rows,
       // The comment is cut short by the style sheet, whatever its length; a note of a newer kind may hold anything, and only a string is shown.
-      ...unsupported.map((textContent) => el(doc, "p", { className: "muted", textContent })),
+      ...unsupported.map((textContent) => el("p", { className: "muted", textContent })),
     );
   };
   render(first);

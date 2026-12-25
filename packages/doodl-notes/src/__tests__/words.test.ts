@@ -38,44 +38,44 @@ describe("wordsUnder", () => {
   it.each([0, 400, 950])("gives the words under the mark with the page scrolled by %i px", (y) => {
     const canvas = setup();
     page.scrollTo(0, y);
-    expect(wordsUnder(page.doc, page.get("section"), [over(6, 16)], canvas)).toBe("free trial");
-    expect(wordsUnder(page.doc, page.get("p"), [over(0, 5)], canvas)).toBe("Start");
+    expect(wordsUnder(page.get("section"), [over(6, 16)], canvas)).toBe("free trial");
+    expect(wordsUnder(page.get("p"), [over(0, 5)], canvas)).toBe("Start");
   });
 
   it("counts from the canvas's corner, wherever that is", () => {
     const canvas = setup(undefined, { left: 30, top: 50 });
     page.scrollTo(0, 400);
     const mark = over(6, 16);
-    expect(wordsUnder(page.doc, page.get("section"), [{ ...mark, x: mark.x - 30, y: mark.y - 50 }], canvas)).toBe("free trial");
-    expect(wordsUnder(page.doc, page.get("section"), [{ ...mark, x: mark.x + 30, y: mark.y + 50 }], canvas)).toBeUndefined();
+    expect(wordsUnder(page.get("section"), [{ ...mark, x: mark.x - 30, y: mark.y - 50 }], canvas)).toBe("free trial");
+    expect(wordsUnder(page.get("section"), [{ ...mark, x: mark.x + 30, y: mark.y + 50 }], canvas)).toBeUndefined();
   });
 
   it("joins what is under several marks, each once", () => {
     const canvas = setup();
-    expect(wordsUnder(page.doc, page.get("section"), [over(0, 5), over(11, 16), over(0, 5)], canvas)).toBe("Start trial");
+    expect(wordsUnder(page.get("section"), [over(0, 5), over(11, 16), over(0, 5)], canvas)).toBe("Start trial");
   });
 
   it("reads nothing where a person types, and nothing from the whole page", () => {
     const canvas = setup(`<section data-box="100 900 400 200"><p data-box="120 1000 300 20">${TEXT}</p><input data-box="120 1040 100 20" value="secret"></section>`);
-    expect(wordsUnder(page.doc, page.get("section"), [over(6, 16)], canvas)).toBeUndefined();
-    expect(wordsUnder(page.doc, page.doc.body, [over(6, 16)], canvas)).toBeUndefined();
+    expect(wordsUnder(page.get("section"), [over(6, 16)], canvas)).toBeUndefined();
+    expect(wordsUnder(page.doc.body, [over(6, 16)], canvas)).toBeUndefined();
     page.get("p").setAttribute("contenteditable", "true");
-    expect(wordsUnder(page.doc, page.get("p"), [over(6, 16)], canvas)).toBeUndefined();
+    expect(wordsUnder(page.get("p"), [over(6, 16)], canvas)).toBeUndefined();
     page.get("p").removeAttribute("contenteditable");
-    expect(wordsUnder(page.doc, page.get("p"), [over(6, 16)], canvas)).toBe("free trial");
+    expect(wordsUnder(page.get("p"), [over(6, 16)], canvas)).toBe("free trial");
     page.doc.designMode = "on";
-    expect(wordsUnder(page.doc, page.get("p"), [over(6, 16)], canvas)).toBeUndefined();
+    expect(wordsUnder(page.get("p"), [over(6, 16)], canvas)).toBeUndefined();
   });
 
   it("looks in the block around an inline anchor, and not in the page when there is none", () => {
     const canvas = setup(`<div data-box="100 900 400 200"><b style="display:inline"><i style="display:contents">a</i></b><p data-box="120 1000 300 20">${TEXT}</p></div><span style="display:inline">x</span>`);
-    expect(wordsUnder(page.doc, page.get("i"), [over(6, 16)], canvas)).toBe("free trial");
-    expect(wordsUnder(page.doc, page.get("span"), [over(6, 16)], canvas)).toBeUndefined();
+    expect(wordsUnder(page.get("i"), [over(6, 16)], canvas)).toBe("free trial");
+    expect(wordsUnder(page.get("span"), [over(6, 16)], canvas)).toBeUndefined();
   });
 
   it("passes over scripts and styles", () => {
     const canvas = setup(`<section data-box="100 900 400 200"><p data-box="120 1000 300 20">Start<style data-box="120 1000 90 20">b{}</style><script data-box="120 1000 90 20">let x</script></p></section>`);
-    expect(wordsUnder(page.doc, page.get("section"), [over(0, 9)], canvas)).toBe("Start");
+    expect(wordsUnder(page.get("section"), [over(0, 9)], canvas)).toBe("Start");
   });
 });
 
@@ -84,7 +84,7 @@ describe("where a word ends", () => {
   const row = (...parts: [string, number, number?][]) =>
     setup(`<section data-box="0 0 900 200"><p data-box="0 0 900 200">${parts.map(([text, x, y = 100]) => `<span data-box="${x} ${y} ${text.length * 10} 20">${text}</span>`).join("")}</p></section>`);
   const all = () => createRect({ x: 0, y: 0, width: 900, height: 190, style });
-  const read = (canvas: HTMLCanvasElement) => wordsUnder(page.doc, page.get("section"), [all()], canvas);
+  const read = (canvas: HTMLCanvasElement) => wordsUnder(page.get("section"), [all()], canvas);
 
   it("text in two elements that touch is one word, and with a gap between them it is two", () => {
     expect(read(row(["SOFT", 100], ["WARE", 140]))).toBe("SOFTWARE");
@@ -136,12 +136,12 @@ describe("the kinds of marks", () => {
     const layer = page.get("section");
     const { left, top } = layer.getBoundingClientRect();
     const core = extractTextInShape(createTextLayerIndex(layer, { offset: { x: -left, y: -top }, skipEditable: true }), mark, schema);
-    expect(wordsUnder(page.doc, layer, [mark], canvas) ?? "").toBe(core);
+    expect(wordsUnder(layer, [mark], canvas) ?? "").toBe(core);
   });
 
   it("holds the text it is drawn round, filled or not, open or closed", () => {
     const canvas = setup(`<section data-box="100 0 400 200"><p data-box="120 100 300 20">${TEXT}</p></section>`);
-    const read = (name: string) => wordsUnder(page.doc, page.get("section"), [marks[name]!], canvas);
+    const read = (name: string) => wordsUnder(page.get("section"), [marks[name]!], canvas);
     for (const name of ["a box round the words", "a line through the words", "a pen stroke round the words, left open", "the same, closed", "a pen stroke through the words"]) expect(read(name), name).toBe("free trial");
     for (const name of ["a line under the words", "a mark beside the text"]) expect(read(name), name).toBeUndefined();
   });
@@ -149,6 +149,6 @@ describe("the kinds of marks", () => {
   it("holds the text inside a loop that is drawn twice round it", () => {
     const canvas = setup(`<section data-box="100 0 400 200"><p data-box="120 100 300 20">${TEXT}</p></section>`);
     const loop = [at(60, -20), at(160, -20), at(165, 40), at(55, 40)];
-    expect(wordsUnder(page.doc, page.get("section"), [createFreehand({ points: [...loop, ...loop], closed: false, style })], canvas)).toBe("free trial");
+    expect(wordsUnder(page.get("section"), [createFreehand({ points: [...loop, ...loop], closed: false, style })], canvas)).toBe("free trial");
   });
 });

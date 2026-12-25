@@ -2,7 +2,7 @@
  * Share links, in plain Node (no DOM): making the notes smaller, the payload, the fragment, and what a 20-note page
  * costs in characters. The overlay's own behaviour (the button, the read-only view, the address) is in the e2e tests.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseNotes, serializeNotes } from "../notes";
 import { LINK_KEY, MAX_LINK_CHARS, NEAR_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "../share";
 import { pageWith } from "./fixtures/link-notes";
@@ -197,61 +197,62 @@ describe("linkVerdict", () => {
 });
 
 describe("takeFragment", () => {
-  /** A window with just the address and a history that records the address it was given. */
+  /** The window has just this address and a history: the calls it gets with a new one. */
   function windowAt(href: string, state: unknown = { s: 1 }) {
     const calls: Array<[unknown, string, string]> = [];
-    const win = {
+    vi.stubGlobal("window", {
       location: { href, hash: new URL(href).hash },
       history: { state, replaceState: (...args: [unknown, string, string]) => void calls.push(args) },
-    } as unknown as Window;
-    return { win, calls };
+    });
+    return calls;
   }
+  afterEach(() => void vi.unstubAllGlobals());
 
   it("returns the payload and removes only the fragment, keeping the path, the query and the state", () => {
-    const { win, calls } = windowAt(`https://example.com/a/b?x=1&y=2${LINK_KEY}abc_-123`);
-    expect(takeFragment(win)).toBe("abc_-123");
+    const calls = windowAt(`https://example.com/a/b?x=1&y=2${LINK_KEY}abc_-123`);
+    expect(takeFragment()).toBe("abc_-123");
     expect(calls).toEqual([[{ s: 1 }, "", "https://example.com/a/b?x=1&y=2"]]);
   });
 
   it("keeps a hash route or an anchor that comes before it", () => {
     const route = windowAt(`https://example.com/app?x=1#/pricing${LINK_KEY}zzz`);
-    expect(takeFragment(route.win)).toBe("zzz");
-    expect(route.calls[0]![2]).toBe("https://example.com/app?x=1#/pricing");
+    expect(takeFragment()).toBe("zzz");
+    expect(route[0]![2]).toBe("https://example.com/app?x=1#/pricing");
     const anchor = windowAt(`https://example.com/#pricing${LINK_KEY}zzz`);
-    expect(takeFragment(anchor.win)).toBe("zzz");
-    expect(anchor.calls[0]![2]).toBe("https://example.com/#pricing");
+    expect(takeFragment()).toBe("zzz");
+    expect(anchor[0]![2]).toBe("https://example.com/#pricing");
   });
 
   it("does nothing to an address without it", () => {
     for (const href of ["https://example.com/a", "https://example.com/a#/pricing", "https://example.com/a#doodl", "https://example.com/a?doodl=1"]) {
-      const { win, calls } = windowAt(href);
-      expect(takeFragment(win)).toBeUndefined();
+      const calls = windowAt(href);
+      expect(takeFragment()).toBeUndefined();
       expect(calls).toEqual([]);
     }
   });
 
   it("hands Next a copy of its state without the __NA mark (so Next adopts the address), and leaves the state it was given alone", () => {
     const state = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: [1, 2], other: "kept" };
-    const { win, calls } = windowAt(`https://example.com/a?x=1${LINK_KEY}abc`, state);
-    expect(takeFragment(win)).toBe("abc");
+    const calls = windowAt(`https://example.com/a?x=1${LINK_KEY}abc`, state);
+    expect(takeFragment()).toBe("abc");
     expect(calls).toEqual([[{ __PRIVATE_NEXTJS_INTERNALS_TREE: [1, 2], other: "kept" }, "", "https://example.com/a?x=1"]]);
     expect(calls[0]![0]).not.toBe(state);
     expect(state).toEqual({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: [1, 2], other: "kept" });
     // Another state (and no state at all) goes through as it is.
     const plain = windowAt(`https://example.com/a${LINK_KEY}abc`, null);
-    takeFragment(plain.win);
-    expect(plain.calls[0]![0]).toBeNull();
+    takeFragment();
+    expect(plain[0]![0]).toBeNull();
     const pages = { _N: true, url: "/a" };
     const other = windowAt(`https://example.com/a${LINK_KEY}abc`, pages);
-    takeFragment(other.win);
-    expect(other.calls[0]![0]).toBe(pages);
+    takeFragment();
+    expect(other[0]![0]).toBe(pages);
   });
 
   it("still returns the payload when the page may not change its address", () => {
-    const { win } = windowAt(`https://example.com/a${LINK_KEY}abc`);
-    win.history.replaceState = () => {
+    windowAt(`https://example.com/a${LINK_KEY}abc`);
+    window.history.replaceState = () => {
       throw new Error("SecurityError");
     };
-    expect(takeFragment(win)).toBe("abc");
+    expect(takeFragment()).toBe("abc");
   });
 });

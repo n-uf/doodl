@@ -52,7 +52,7 @@ export interface Hold {
   destroy(): void;
 }
 
-export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldHooks): Hold {
+export function watchHold(mac: boolean, hooks: HoldHooks): Hold {
   /** The modifier is down (as far as we know). */
   let down = false;
   /** Select is on because of it. */
@@ -74,11 +74,11 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   const listenUp = (want: boolean): void => {
     if (want === upListening) return;
     upListening = want;
-    win[want ? "addEventListener" : "removeEventListener"]("keyup", onKeyUp as EventListener, true);
+    window[want ? "addEventListener" : "removeEventListener"]("keyup", onKeyUp as EventListener, true);
   };
 
   const disarm = (): void => {
-    if (timer !== undefined) win.clearTimeout(timer);
+    if (timer !== undefined) window.clearTimeout(timer);
     timer = undefined;
   };
   const begin = (): boolean => {
@@ -111,7 +111,7 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
       listenUp(true);
       if (acting || !hooks.can()) return;
       disarm();
-      timer = win.setTimeout(() => {
+      timer = window.setTimeout(() => {
         timer = undefined;
         if (down && !plain) begin();
       }, HOLD_DELAY_MS);
@@ -162,7 +162,7 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
     // The mouse press that follows is aimed at what the pointer event was (a canvas that is gone, or the page): it goes to
     // the new canvas too, which the core reads it from.
     const mouse = (down: MouseEvent): void => {
-      win.removeEventListener("mousedown", mouse, true);
+      window.removeEventListener("mousedown", mouse, true);
       const now = hooks.canvas();
       if (!now || down.composedPath()[0] === now) return;
       // (What was under the pointer, a link say, does not take the focus: the press is the canvas's.)
@@ -170,14 +170,14 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
       down.stopImmediatePropagation();
       now.dispatchEvent(new MouseEvent("mousedown", down));
     };
-    win.addEventListener("mousedown", mouse, true);
-    win.setTimeout(() => win.removeEventListener("mousedown", mouse, true), 100);
+    window.addEventListener("mousedown", mouse, true);
+    window.setTimeout(() => window.removeEventListener("mousedown", mouse, true), 100);
   };
   /** A press ended: a hold that was let go during it ends now (after the gesture's own end has run). */
   const onPointerEnd = (): void => {
     plain = false;
     if (!pending) return;
-    win.setTimeout(() => {
+    window.setTimeout(() => {
       if (pending && !hooks.busy()) {
         pending = false;
         acting = false;
@@ -188,13 +188,13 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   /** The key up goes elsewhere (another app, another tab): the modifier is up. */
   const onLost = (event?: Event): void => {
     // (A capturing listener on the window sees every element's blur too: only the window's own counts.)
-    if (event?.type === "blur" && event.target !== win) return;
+    if (event?.type === "blur" && event.target !== window) return;
     release();
     // A gesture that cannot end any more (its release went elsewhere) does not hold the tool.
     if (pending && !hooks.busy()) onPointerEnd();
   };
   const onHidden = (): void => {
-    if (doc.hidden) onLost();
+    if (document.hidden) onLost();
   };
 
   let on = false;
@@ -203,13 +203,13 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   // `listenUp`), but the overlay's key-up listener for its fields and its list may be before it and hides it, so it hands
   // it over as well (`keyup`, which is safe to call twice).)
   const listeners: [EventTarget, string, EventListener][] = [
-    [win, "pointermove", onMove as EventListener],
-    [win, "pointerdown", onPointerDown as EventListener],
-    [win, "pointerup", onPointerEnd],
-    [win, "pointercancel", onPointerEnd],
-    [win, "mouseup", onPointerEnd],
-    [win, "blur", onLost as EventListener],
-    [doc, "visibilitychange", onHidden],
+    [window, "pointermove", onMove as EventListener],
+    [window, "pointerdown", onPointerDown as EventListener],
+    [window, "pointerup", onPointerEnd],
+    [window, "pointercancel", onPointerEnd],
+    [window, "mouseup", onPointerEnd],
+    [window, "blur", onLost as EventListener],
+    [document, "visibilitychange", onHidden],
   ];
   const enable = (want: boolean): void => {
     if (want === on) return;
