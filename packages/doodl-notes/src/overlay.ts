@@ -76,7 +76,7 @@ import type { NoteState, NotesLayer } from "./layer";
 import { moveMark, toNoteShape } from "./marks";
 import type { Mark } from "./marks";
 import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes, openImportPanel } from "./import";
 import { cleanPageUrl, createNotesDocument, parseNotes, serializeNotes } from "./notes";
 import type { Note, NoteBox, NoteShape, NotesDocument, TextQuoteSelector } from "./notes";
@@ -572,8 +572,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   stack.append(dock.tip, dock.hint);
   root.append(dock.bar, stack);
   /** What a screen reader is told ("Note 4 added", "Copied for agent"). */
-  const live = el<HTMLDivElement>("div", { className: "sr" });
-  live.setAttribute("role", "status");
+  const live = attrs(el<HTMLDivElement>("div", { className: "sr" }), { role: "status" });
   root.append(live);
   const announce = (text: string): void => {
     live.textContent = text;

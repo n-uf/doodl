@@ -1,6 +1,6 @@
 /** Small pieces of the overlay's interface that more than one panel uses: action buttons with a shortcut hint, and key labels. */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { viewportSize } from "./drag";
 
 /** True on a Mac or an iPhone or iPad, where the shortcut modifier is ⌘ and keys are drawn as symbols. */
@@ -51,13 +51,8 @@ export function action(label: string, { kind, hint, keys, type = "button", name,
   const className = [kind, name].filter(Boolean).join(" ");
   const button = el<HTMLButtonElement>("button", { type, className, textContent: label });
   if (onclick) button.onclick = onclick;
-  if (keys) button.setAttribute("aria-keyshortcuts", keys);
-  if (hint) {
-    const key = el<HTMLElement>("kbd", { textContent: hint });
-    key.setAttribute("aria-hidden", "true");
-    button.append(key);
-  }
-  return button;
+  if (hint) button.append(attrs(el("kbd", { textContent: hint }), { "aria-hidden": "true" }));
+  return keys ? attrs(button, { "aria-keyshortcuts": keys }) : button;
 }
 
 /** What someone else is typing in a note now. */

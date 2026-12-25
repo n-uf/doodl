@@ -10,7 +10,7 @@
  * now. A screen reader is told the text once: only the text is the live region, not the buttons.
  */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { icon } from "./icons";
 import { action } from "./ui";
 
@@ -55,10 +55,8 @@ export interface Toast {
 }
 
 export function createToast(onHide?: () => void): Toast {
-  const text = el<HTMLSpanElement>("span", { className: "msg" });
-  text.setAttribute("role", "status");
-  const close = el<HTMLButtonElement>("button", { type: "button", className: "x", title: "Close" }, icon("close", 12));
-  close.setAttribute("aria-label", "Close message");
+  const text = attrs(el<HTMLSpanElement>("span", { className: "msg" }), { role: "status" });
+  const close = attrs(el<HTMLButtonElement>("button", { type: "button", className: "x", title: "Close" }, icon("close", 12)), { "aria-label": "Close message" });
   const element = el<HTMLDivElement>("div", { className: "toast", hidden: true });
 
   let timer: number | undefined;
