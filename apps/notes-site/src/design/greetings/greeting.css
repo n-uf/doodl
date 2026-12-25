@@ -1,0 +1,82 @@
+/* A greeting page: the home's wall and its one window, with a picture in it. The tokens are the home's; --u is one px of the drawing at 1440 x 900. */
+:root {
+  color-scheme: light; --text: #14161f; --soft: #434a5b; --sh: 36 48 92; --blue: #3e63dd; --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sans: ui-sans-serif, -apple-system, "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif;
+  --u: clamp(0.62px, min(100vw / 1440, 100svh / 900), 1.4px); --pad: max(22px, 5.83vw);
+  --r: max(20px, calc(34 * var(--u))); --rim: max(9px, calc(15 * var(--u)));
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: #f8f9fc; }
+body { margin: 0; color: var(--text); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, p { margin: 0; } button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; } .nb { white-space: nowrap; }
+:where(a, button):focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+
+.card { position: relative; isolation: isolate; overflow: clip; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: max(48px, calc(64 * var(--u))) auto minmax(330px, 1fr) auto; min-height: 100vh; min-height: 100svh; padding: 0 var(--pad); background: linear-gradient(164deg, #fff, #f9fafc 50%, #f0f3f8 88%, #f8f9fc); }
+/* the picture lights the wall around it */
+.window::before { content: ""; position: absolute; z-index: -1; inset: -16% -9% -12%; pointer-events: none; background: radial-gradient(50% 50% at 50% 50%, rgb(var(--c) / 0.36) 44%, rgb(var(--c) / 0.11) 74%, transparent); }
+.christmas { --c: 88 104 214; } .new-year { --c: 178 84 190; }
+header { display: flex; align-items: center; justify-content: space-between; font-size: 15px; } header a { padding: 9px 0; color: var(--soft); text-decoration: none; } header a:hover { color: var(--text); }
+header .brand { color: var(--text); font-size: 18px; font-weight: 680; letter-spacing: -0.015em; } nav { display: flex; gap: 26px; }
+
+.band { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 44px; align-items: end; padding: calc(9 * var(--u)) 0 calc(24 * var(--u)); }
+h1 { font-size: max(38px, calc(64 * var(--u))); font-weight: 680; line-height: 1.05; letter-spacing: -0.038em; }
+/* (All the wishes lie in one place, so the longest one gives it its height and nothing moves when they change.) */
+.wishes { display: grid; margin-top: calc(10 * var(--u)); font-size: max(18px, calc(22 * var(--u))); font-weight: 620; line-height: 1.32; letter-spacing: -0.016em; text-wrap: balance; }
+.wishes p { grid-area: 1 / 1; opacity: 0; visibility: hidden; translate: 0 8px; transition: opacity 0.25s ease, translate 0.45s var(--ease), visibility 0s 0.25s; }
+.wishes p[data-on] { opacity: 1; visibility: visible; translate: 0 0; transition-delay: 0.18s, 0.18s, 0s; }
+.side { display: grid; justify-items: start; gap: 12px; color: var(--soft); font-size: max(14.5px, calc(15.4 * var(--u))); line-height: 1.42; }
+.acts { display: flex; gap: 10px; } html:not(.js) .acts { display: none; }
+.do { flex: none; display: grid; place-items: center; min-width: 138px; height: 44px; padding: 0 18px; border: 0; border-radius: 13px; background: linear-gradient(150deg, #fff, #eff2f8); font-size: 15px; font-weight: 640; white-space: nowrap; color: var(--text); box-shadow: inset 1px 1px 0 #fff, 0 1px 2px rgb(var(--sh) / 0.16), 3px 6px 14px rgb(var(--sh) / 0.14); transition: background-color 0.2s ease, box-shadow 0.2s ease; }
+.do:hover { box-shadow: inset 1px 1px 0 #fff, 0 1px 2px rgb(var(--sh) / 0.24), 3px 7px 18px rgb(var(--sh) / 0.22); } .do.main { background: var(--blue); color: #fff; box-shadow: 0 1px 2px rgb(var(--sh) / 0.3), 3px 6px 14px rgb(62 99 221 / 0.28); } .do.main:hover { background: #3358d4; }
+.do span { grid-area: 1 / 1; transition: opacity 0.2s ease; } .do .two, .do[data-done] .one { opacity: 0; } .do[data-done] .two { opacity: 1; }
+/* Drawing needs a mouse or a trackpad. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (hover: hover) and (pointer: fine) { .touch.touch { display: none; } } @media not ((hover: hover) and (pointer: fine)) { .mouse.mouse { display: none; } }
+
+/* ---------- the window and its picture ---------- */
+.window { position: relative; padding: var(--rim); border-radius: var(--r); background: linear-gradient(#cbd3e2, #e8ecf4 16%, #fbfcfe 62%, #fff); box-shadow: inset 7px 9px 16px -5px rgb(var(--sh) / 0.34), inset -2px -3px 4px #fff, 2px 2px 2px #fff, -1px -1px 2px rgb(var(--sh) / 0.12); }
+.picture { position: relative; height: 100%; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain; border-radius: calc(var(--r) - var(--rim)); background: #171b60; } .new-year .picture { background: #22104f; }
+.view { position: relative; height: 100%; container-type: size; overflow: hidden; }
+.window::after { content: ""; position: absolute; inset: var(--rim); border-radius: calc(var(--r) - var(--rim)); pointer-events: none; box-shadow: inset 12px 16px 28px -6px rgb(12 6 50 / 0.5), inset 2px 3px 5px rgb(12 6 50 / 0.3), inset -1px -1px 0 rgb(255 255 255 / 0.4); }
+/* The ground is at the window's foot; a wide window shows more at both sides, a narrow one is seen from further away. */
+.scene { --k: min(100cqh / 444, 100cqw / 1050); position: absolute; left: calc(50% - 621 * var(--k)); bottom: 0; width: calc(1242 * var(--k)); height: calc(444 * var(--k)); max-width: none; overflow: visible; pointer-events: none; }
+.at { transform: translate(calc(var(--x) * 1px), calc(var(--y) * 1px)) scale(var(--s)); } .tall-only { display: none; }
+@container (max-aspect-ratio: 13 / 9) {
+  .scene { --k: min(100cqh / 444, 100cqw / 332); } .at { transform: translate(calc(var(--tx) * 1px), calc(var(--ty) * 1px)) scale(var(--ts)); }
+  .wide-only { display: none; } .tall-only { display: inline; }
+}
+/* What a visitor draws is fastened to this sheet. It has the scene's own size in every window, so a hat drawn on the snowman stays on the snowman. */
+.sheet { --k: min(100cqh / 444, 100cqw / 1050); position: absolute; left: calc(50% - 525 * var(--k)); bottom: 0; width: calc(1050 * var(--k)); height: calc(444 * var(--k)); }
+/* That holds for the wide scene. So whoever can draw has it at every width, and whoever was sent a wish, too: on a phone it is wider than the window, and is swiped. */
+@media (hover: hover) and (pointer: fine) { .window { max-height: max(300px, 56vw); } }
+.linked .window { max-height: max(300px, 56vw); }
+@media (max-width: 860px) and (hover: hover) and (pointer: fine) { html .card { grid-template-rows: 52px auto max(300px, 46vw) auto; align-content: start; } }
+@media (max-width: 860px) { .linked .window { max-height: none; height: 400px; } .linked .view { width: 920px; } .card:is(.linked *) { grid-template-rows: 52px auto auto auto; align-content: start; } }
+html:not(.linked) .got, .linked .blank { display: none; }
+.sh { fill: #0a0634; } .shl { stroke: #0a0634; }
+.ink { fill: none; stroke-linecap: round; stroke-linejoin: round; } .ink path { stroke-dasharray: 1 1.2; animation: draw var(--l) cubic-bezier(0.45, 0.1, 0.3, 1) var(--d) both; }
+@keyframes draw { from { stroke-dashoffset: 1.1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; opacity: 1; } }
+.pop { transform-box: fill-box; transform-origin: 50% 60%; animation: pop 0.5s var(--ease) var(--d) both; } @keyframes pop { from { opacity: 0; scale: 0.86; } }
+.scene text { font: 600 16.5px var(--sans); letter-spacing: -0.02em; text-anchor: middle; } .scene text.n { font-size: 12px; fill: #14161f; letter-spacing: 0; }
+/* The balloon settles where it hangs, and then hangs still. */
+.bob { animation: settle 3.4s var(--ease) both; } @keyframes settle { from { translate: 26px 18px; } }
+/* Two falls, then no more: "Another wish" lets it snow again. */
+.snow circle { opacity: 0; animation: fall var(--t) linear var(--w) 2; } .snow[data-off] circle { animation: none; }
+@keyframes fall { from { translate: 0 var(--from); opacity: 0.95; } 50% { translate: 16px calc(var(--from) + 235px); } 92% { opacity: 0.95; } to { translate: -8px calc(var(--from) + 470px); opacity: 0; } }
+/* What a press on the picture leaves for a moment. */
+.burst { transition: opacity 0.8s ease; } .burst[data-gone] { opacity: 0; }
+
+footer { padding: 14px 0 16px; color: var(--soft); font-size: 14px; }
+/* (There the tool's bar lies at the foot of the window, and not at its side.) */
+@media (max-width: 1099px) and (hover: hover) and (pointer: fine) { footer { padding-bottom: 80px; } }
+
+@media (max-width: 860px) {
+  .card { grid-template-rows: 52px auto minmax(430px, 1fr) auto; } .band { grid-template-columns: minmax(0, 1fr); padding-bottom: 18px; }
+  .do { flex: 1 1 0; min-width: 0; padding: 0 8px; } .acts { width: 100%; max-width: 440px; } .side { justify-items: stretch; }
+}
+@media (max-width: 860px) and (max-height: 540px) { .card { grid-template-rows: 48px auto minmax(300px, 1fr) auto; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+  .ink path, .pop, .bob { animation: none; } .snow circle { animation: none; opacity: 0.8; }
+}

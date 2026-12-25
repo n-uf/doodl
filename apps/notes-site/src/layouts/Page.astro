@@ -8,6 +8,10 @@ interface Props {
   description: string;
   /** the page's own path, with its trailing slash; without one (the 404) the page is kept out of search */
   path?: string;
+  /** a page to send, not to find: it has its address, but robots says noindex */
+  unlisted?: boolean;
+  /** the page's own share card */
+  image?: typeof SHARE_IMAGE;
   schema?: object[];
   /** script elements that have to run before anything is drawn (src/design/port.ts) */
   head?: string;
@@ -18,7 +22,7 @@ interface Props {
   /** /install/: the tool has the sides as its own option, so the sketch's stand-in for them stays off */
   toolSides?: boolean;
 }
-const { title, description, path, schema = [], head, css, siteCss, body, toolSides } = Astro.props;
+const { title, description, path, unlisted = false, image = SHARE_IMAGE, schema = [], head, css, siteCss, body, toolSides } = Astro.props;
 ---
 
 <!doctype html>
@@ -28,7 +32,7 @@ const { title, description, path, schema = [], head, css, siteCss, body, toolSid
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="robots" content={path ? "index, follow" : "noindex"} />
+    <meta name="robots" content={!path ? "noindex" : unlisted ? "noindex, follow" : "index, follow"} />
     {path && <link rel="canonical" href={urlOf(path)} />}
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#f8f9fc" />
@@ -39,14 +43,14 @@ const { title, description, path, schema = [], head, css, siteCss, body, toolSid
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     {path && <meta property="og:url" content={urlOf(path)} />}
-    <meta property="og:image" content={SHARE_IMAGE.url} />
-    <meta property="og:image:width" content={String(SHARE_IMAGE.width)} />
-    <meta property="og:image:height" content={String(SHARE_IMAGE.height)} />
-    <meta property="og:image:alt" content={SHARE_IMAGE.alt} />
+    <meta property="og:image" content={image.url} />
+    <meta property="og:image:width" content={String(image.width)} />
+    <meta property="og:image:height" content={String(image.height)} />
+    <meta property="og:image:alt" content={image.alt} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content={SHARE_IMAGE.url} />
+    <meta name="twitter:image" content={image.url} />
     {schema.map((data) => <script is:inline type="application/ld+json" set:html={jsonLd(data)} />)}
     <script is:inline set:html={ANALYTICS_INLINE} />
     <script is:inline defer src={ANALYTICS_SRC}></script>

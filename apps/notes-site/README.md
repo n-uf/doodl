@@ -20,7 +20,12 @@ After a change to a file in `src/design/` while `dev` runs, run `pnpm --filter d
 | `scripts/build-design.mjs` | writes into `public/` (not committed) the tool's built files, and into `public/_design/` the scripts, `local.js` and the drawn browser's page, each under a name with a hash of its content |
 | `src/layouts/Page.astro`, `src/data/` | the head: titles, descriptions, share card, icons, JSON-LD, analytics |
 | `src/data/faq.ts` | the home's questions, visible and as FAQPage JSON-LD |
-| `scripts/render-assets.mjs` | redraws the committed icons and share card, by hand |
+| `src/data/greetings.ts`, `src/design/greetings/`, `src/layouts/Greeting.astro` | the greeting pages, `/christmas/` and `/new-year/`: their words and wishes, their pictures (`paper.ts` is what both are made of), their frame |
+| `scripts/render-assets.mjs` | redraws the committed icons and share cards, by hand |
+
+**The greeting pages** are cards to send, not pages to find: `noindex`, not in the sitemap or llms.txt, and no page links
+to them. A drawing made on one travels in its link. For another greeting: an entry in `greetings.ts`, a picture, a page
+of six lines, `node scripts/render-assets.mjs greetings`. `/new-year/` names its year in the picture, the title and two wishes.
 
 **The packages on npm.** `PACKAGES_ON_NPM` in `src/data/site.mjs` is `false` until both are published: the pages show
 the script tag only. Set it to `true` with that release.
