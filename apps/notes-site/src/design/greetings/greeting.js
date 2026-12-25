@@ -1,76 +1,174 @@
-// A greeting page: the wishes, what a press on the picture draws, and the real doodl-notes for a wish of one's own.
-// Without this script the card stands complete; only its buttons are not there.
-(() => {
-  const $ = (id) => document.getElementById(id), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const picture = $("picture"), scene = $("scene"), snow = scene.querySelector(".snow"), wishes = [...$("wishes").children], said = $("said");
-  // A phone gets the tool only with a link, to read the wish that is in it.
-  const mouse = matchMedia("(hover: hover) and (pointer: fine)").matches, linked = /[#&]doodl/.test(location.hash);
+// A greeting page: pick a card, draw on it, send it; or see one that was sent being drawn (src/layouts/Greeting.astro).
+// The pens are this workspace's own @n-uf/doodl, so a finger draws as a mouse does. What is drawn stays in this browser
+// until the link is made, and the link has all of it (link.js): there is no server.
+import { createDocument, createSchema, defineTool, mountView, paintShapes } from "@n-uf/doodl";
+import { createHistory } from "@n-uf/doodl/history";
+import { createFreehand, eraserTool, freehandShape, freehandTool } from "@n-uf/doodl/shapes";
+import { INKS, MAX_WORDS, SIZES, readLink, writeLink } from "./link.js";
 
-  // (The tool takes the wish off the address once it has read it: a card that is passed on needs the whole link.)
-  const CAME = location.href;
+/** The picture's side, in its own units. */
+const SIDE = 1000;
+const $ = (id) => document.getElementById(id), all = (what) => [...document.querySelectorAll(what)];
+const root = document.documentElement, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const picture = $("picture"), scene = $("scene"), hint = $("hint"), canvas = $("canvas"), said = $("said"), words = $("words");
+const cards = all('input[name="card"]'), wishes = JSON.parse($("wishes").textContent);
+const schema = createSchema([freehandShape]);
 
-  /* ---------- the tool ---------- */
-  let loading;
-  const tool = () => (loading ??= new Promise((ok, no) => {
-    const back = words(), s = document.createElement("script"); s.src = "/doodl-notes.js"; s.dataset.theme = "light"; if (innerWidth >= 1100) s.dataset.position = "right";
-    const end = () => { back(); if (window.doodlNotes) return ok(window.doodlNotes); s.remove(); loading = undefined; no(new Error("doodl-notes did not load")); };
-    s.onload = end; s.onerror = end; document.body.append(s);
-  }));
-  /** On a card the words of a wish stand next to its drawing at once. That is this page's own: what is stored for the site's other pages is put back. */
-  function words() {
-    const KEY = "doodl-notes:settings";
-    try { const was = localStorage.getItem(KEY), all = JSON.parse(was ?? "{}"); if (all.text !== undefined) return () => {}; localStorage.setItem(KEY, JSON.stringify({ ...all, text: true })); return () => (was === null ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, was)); } catch { return () => {}; }
+const look = (ink, size) => ({ stroke: INKS[ink].color, strokeWidth: SIZES[size].width, strokeLineCap: "round", strokeLineJoin: "round", fill: "none" });
+const toShape = ({ ink, size, points, pressures }) => createFreehand({ points, closed: false, ...(pressures && { pressures }), style: look(ink, size) });
+const toStroke = ({ points, pressures, style }) => ({ ink: INKS.findIndex(({ color }) => color === style.stroke), size: SIZES.findIndex(({ width }) => width === style.strokeWidth), points, pressures });
+
+/** Paint a drawing on a canvas of any size. */
+function paint(on, shapes) {
+  const ctx = on.getContext("2d"); ctx.clearRect(0, 0, on.width, on.height);
+  paintShapes(ctx, schema, shapes, { scale: on.width / SIDE });
+}
+/** The line under the picture: a longer wish is written smaller. */
+const fit = (line, text) => line.toggleAttribute("data-long", text.length > 50);
+function put(card) {
+  for (const [svg, what] of [[scene, "card"], [hint, "hint"]]) svg.firstElementChild.setAttribute("href", `#${what}-${card.value}`);
+  scene.setAttribute("aria-label", card.dataset.picture);
+}
+/** Say it under the button, and to a screen reader; `link`: the card, to be opened. */
+function say(text, { wrong = false, link } = {}) {
+  const line = document.createElement("span"); line.textContent = text;
+  if (link) { const a = document.createElement("a"); a.href = link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "See what they will get"; line.append(" ", a, "."); }
+  said.toggleAttribute("data-wrong", wrong); said.replaceChildren(line);
+}
+
+/* ---------- a card that was sent: its drawing is drawn again, stroke by stroke ---------- */
+function receive({ card, words: wish, strokes, whole }) {
+  const read = $("read"), again = $("again"), shapes = strokes.map(toShape);
+  put(cards.find(({ value }) => value === card) ?? cards[0]); document.title = "Somebody drew you a card";
+  read.textContent = wish; fit(read, wish); again.toggleAttribute("data-idle", !shapes.length || calm);
+  if (!whole) say("The end of this link is missing, so a part of the card is too. Ask for the whole link.", { wrong: true });
+
+  let shown = shapes, frame = 0;
+  const draw = () => { const px = Math.round(picture.clientWidth * Math.min(devicePixelRatio || 1, 3)); if (canvas.width !== px) canvas.width = canvas.height = px; paint(canvas, shown); };
+  new ResizeObserver(draw).observe(picture);
+  if (calm) return;
+  /** Each stroke takes the time a hand would need; the whole drawing takes nine seconds at most. */
+  const length = ({ points }) => points.reduce((sum, { x, y }, i) => sum + (i ? Math.hypot(x - points[i - 1].x, y - points[i - 1].y) : 0), 0);
+  const times = shapes.map((shape) => 110 + 26 * Math.sqrt(length(shape))), total = times.reduce((a, b) => a + b, 0), pace = Math.max(1, total / 9000);
+  function play(wait) {
+    cancelAnimationFrame(frame); shown = []; read.dataset.wait = ""; draw(); let from;
+    const next = (now) => {
+      from ??= now + wait; let left = (now - from) * pace, done = 0;
+      while (done < shapes.length && left >= times[done]) left -= times[done++];
+      shown = shapes.slice(0, done);
+      if (done < shapes.length && left > 0) { // (a hand starts and ends a line more slowly than it draws it)
+        const shape = shapes[done], part = left / times[done], eased = part * part * (3 - 2 * part), at = Math.max(1, Math.ceil(eased * shape.points.length));
+        shown.push({ ...shape, points: shape.points.slice(0, at), ...(shape.pressures && { pressures: shape.pressures.slice(0, at) }) });
+      }
+      draw();
+      if (done < shapes.length) frame = requestAnimationFrame(next); else delete read.dataset.wait;
+    };
+    frame = requestAnimationFrame(next);
   }
-  if (mouse || linked) tool().then((t) => linked && show(t), () => undefined);
-  /** The first wish starts in yellow: the pen's own red is hard to read on a night sky. After that the colour is the visitor's. */
-  let picked = false;
-  function yellow(t) { if (picked) return; picked = true; t.host.shadowRoot?.querySelector('.dock .swatch[aria-label="Yellow"]')?.click(); }
-  /** On a phone the picture is wider than its window: it opens where the wish is. */
-  function show(t, tries = 40) {
-    if (picture.scrollWidth <= picture.clientWidth) return; const note = t.host.shadowRoot?.querySelector(".note:not([hidden]) canvas"), box = note?.getBoundingClientRect();
-    if (!box?.width) return void (tries && setTimeout(() => show(t, tries - 1), 60));
-    const mine = picture.getBoundingClientRect(); picture.scrollTo({ left: picture.scrollLeft + box.x + box.width / 2 - mine.x - mine.width / 2, behavior: calm ? "auto" : "smooth" });
-  }
+  again.addEventListener("click", () => play(150)); play(900);
+}
 
-  /** Say it to a screen reader, and what went wrong to everybody. */
-  let quiet;
-  function say(text, wrong = false) { clearTimeout(quiet); if (text) said.textContent = text; said.toggleAttribute("data-wrong", wrong); quiet = setTimeout(() => { said.removeAttribute("data-wrong"); quiet = setTimeout(() => { said.textContent = ""; }, 300); }, wrong ? 5000 : 1800); }
-  const done = (button, text) => { button.dataset.done = ""; say(text); clearTimeout(button.soon); button.soon = setTimeout(() => delete button.dataset.done, 1800); };
-  $("draw").addEventListener("click", () => tool().then((t) => { picture.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" }); if (!t.adding) t.startDrawing(); yellow(t); }, () => say("The drawing tool did not load. Please try again.", true)));
-  /** This card's address: with the wish it came with, if it came with one. */
-  const card = linked ? CAME : location.origin + location.pathname;
-  const copy = async (button) => { try { await navigator.clipboard.writeText(card); done(button, "Link copied"); } catch { say("The link could not be copied. Please try again.", true); } };
-  $("link").addEventListener("click", async (e) => {
-    const button = e.currentTarget, t = window.doodlNotes;
-    if (!t?.getDocument().notes.length) return copy(button);
-    // With a wish on the picture the tool makes the link, and it says so itself when the wish is too long for one.
-    if (await t.copyLink().catch(() => false)) done(button, "Link copied, with your drawing");
+/* ---------- a card to draw on ---------- */
+function make() {
+  const KEY = `doodl-cards:${location.pathname}`, undo = $("undo"), clear = $("clear"), send = $("send"), finger = !matchMedia("(hover: hover) and (pointer: fine)").matches;
+  /** What was drawn here before, so that a reload loses nothing: the card, the wish, and each card's drawing as in a link. */
+  let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* nothing is kept, or it cannot be read */ }
+  const before = (id) => (typeof kept.drawings?.[id] === "string" ? readLink(kept.drawings[id])?.strokes ?? [] : []).map(toShape);
+
+  /** doodl's pen, and a touch without a move leaves a dot: an eye, a berry, a snowflake. (Two points: Chrome paints nothing for a line of one.) */
+  const pen = defineTool({ ...freehandTool, begin(ctx, event) {
+    const gesture = freehandTool.begin(ctx, event), was = ctx.doc.getPageSnapshot(ctx.pageId), { x, y } = event.point;
+    return { ...gesture, up(end) { const left = gesture.up(end); if (ctx.doc.getPageSnapshot(ctx.pageId) === was) ctx.commit(createFreehand({ points: [{ x, y }, { x: x + 1, y }], closed: false, style: ctx.style }), "Dot"); return left; } };
+  } });
+  // Each card of the shelf is a page of one document, so each keeps its own drawing and its own undo.
+  const doc = createDocument({ schema, pages: cards.map(({ value }) => ({ id: value, size: { width: SIDE, height: SIDE }, shapes: before(value) })), tools: [pen, eraserTool], tool: pen.id, history: createHistory() });
+  let card = cards.find(({ value }) => value === kept.card) ?? cards[0], view, chosen = false;
+  const chosenPen = () => document.querySelector('input[name="pen"]:checked'), size = () => Number(document.querySelector('input[name="size"]:checked').value);
+  const strokes = (id = card.value) => doc.getPageSnapshot(id).map(toStroke);
+
+  function hold() { const { value } = chosenPen(); if (value === "rubber") return doc.setTool(eraserTool.id); doc.setTool(pen.id); doc.setStyle(look(Number(value), size())); }
+  for (const input of all('input[name="pen"]')) input.addEventListener("change", () => { chosen = true; hold(); });
+  for (const input of all('input[name="size"]')) input.addEventListener("change", hold);
+
+  const scaled = () => picture.clientWidth / SIDE;
+  function open(next) {
+    card = next; card.checked = true; put(card); view?.destroy(); doc.setActivePage(card.value);
+    // The pen that suits the card lies ready, until the visitor takes one.
+    if (!chosen) { document.querySelector(`input[name="pen"][value="${card.dataset.pen}"]`).checked = true; }
+    // (`allow`: a line may go over the card's edge, and is cut there as on paper)
+    hold(); view = mountView(doc, canvas, { pageId: card.value, scale: scaled(), boundsPolicy: "allow" }); view.resize({ width: picture.clientWidth, height: picture.clientWidth }); state();
+  }
+  new ResizeObserver(() => { view.resize({ width: picture.clientWidth, height: picture.clientWidth }); view.setTransform({ scale: scaled() }); }).observe(picture);
+  for (const input of cards) input.addEventListener("change", () => {
+    // The card that was there fades out over the new one.
+    const old = document.createElement("div"), ink = document.createElement("canvas"); old.className = "leaving"; [ink.width, ink.height] = [canvas.width, canvas.height]; if (canvas.width) ink.getContext("2d").drawImage(canvas, 0, 0);
+    old.append(scene.cloneNode(true), ink); for (const one of old.querySelectorAll("[id]")) one.removeAttribute("id"); picture.append(old);
+    open(input); input.closest(".pick").scrollIntoView({ block: "nearest", inline: "nearest", behavior: calm ? "auto" : "smooth" });
+    old.animate({ opacity: [1, 0], scale: [1, 1.04] }, { duration: calm ? 0 : 320, easing: "ease-out" }).finished.finally(() => old.remove());
   });
-  $("send").addEventListener("click", async (e) => {
-    const button = e.currentTarget; if (!navigator.share) return copy(button);
-    try { await navigator.share({ title: document.title, url: card }); } catch (error) { if (error.name !== "AbortError") await copy(button); }
-  });
 
-  /* ---------- a press on the picture: a firework, or a snowflake, in ink ---------- */
-  const NS = "http://www.w3.org/2000/svg", INKS = ["#ffd23f", "#ff9ed2", "#8fb4ff", "#3ddc84", "#ff8a3d"], flakes = !!snow; let count = 0;
-  function burst(x, y) {
-    const g = document.createElementNS(NS, "g"), n = flakes ? 6 : 11, turn = count * 0.7, size = (flakes ? 0.62 : 0.9) + (count % 3) * 0.16;
-    g.setAttribute("class", "ink burst"); g.setAttribute("stroke", flakes ? "#fff" : INKS[count % INKS.length]); g.setAttribute("stroke-width", flakes ? "3.6" : "4.5"); g.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(turn * 40).toFixed(0)})`); count++;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * 2 * Math.PI, at = (r, t = 0) => `${(Math.cos(a + t) * r * size).toFixed(1)} ${(Math.sin(a + t) * r * size).toFixed(1)}`, to = flakes ? 40 : 44 + 11 * Math.sin(i * 4.7 + turn);
-      const p = document.createElementNS(NS, "path"); p.setAttribute("pathLength", "1"); p.setAttribute("style", `--d:${(i * 0.025).toFixed(3)}s;--l:.32s`);
-      p.setAttribute("d", flakes ? `M0 0L${at(to)}M${at(to * 0.58)}L${at(to * 0.86, 0.3)}M${at(to * 0.58)}L${at(to * 0.86, -0.3)}` : `M${at(13)}Q${at(30, 0.09)} ${at(to)}`); g.append(p);
-    }
-    $("bursts").append(g); const old = [...scene.querySelectorAll(".burst:not([data-gone])")]; if (old.length > 8) fade(old[0]); setTimeout(() => fade(g), 3200);
+  /** The state of the buttons, the hint and the shelf after every change. */
+  const minis = new Map(cards.map((input) => [input.value, { canvas: input.closest(".pick").querySelector("canvas"), shown: undefined }]));
+  let saving;
+  function state() {
+    const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); clear.disabled = !shapes.length; hint.toggleAttribute("data-off", shapes.length > 0);
+    for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } }
+    clearTimeout(saving); saving = setTimeout(save, 300);
   }
-  const fade = (g) => { g.dataset.gone = ""; setTimeout(() => g.remove(), 900); };
-  picture.addEventListener("click", (e) => { if (window.doodlNotes?.adding || e.button) return; const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(scene.getScreenCTM().inverse()); burst(p.x, p.y); });
+  function save() {
+    clearTimeout(saving);
+    const drawings = Object.fromEntries(cards.map(({ value }) => [value, strokes(value)]).filter(([, drawn]) => drawn.length).map(([id, drawn]) => [id, writeLink({ card: id, words: "", strokes: drawn }, "").url]));
+    try { localStorage.setItem(KEY, JSON.stringify({ card: card.value, words: words.value, drawings })); } catch { /* the card is still here, as long as the page is */ }
+  }
+  addEventListener("pagehide", save);
+  doc.on("change", state); canvas.addEventListener("pointerdown", () => { if (chosenPen().value !== "rubber") hint.dataset.off = ""; }); for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => setTimeout(state));
 
-  /* ---------- another wish ---------- */
-  let at = 0;
+  undo.addEventListener("click", () => doc.undo(card.value));
+  clear.addEventListener("click", () => doc.transact("Start over", (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" }));
+  addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z" && document.activeElement !== words) { e.preventDefault(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); } });
+
+  /* The wish: two lines at most. What the visitor wrote comes round again after the last of ours. */
+  let own = "";
+  const wrote = () => { fit(words, words.value); state(); };
+  if (typeof kept.words === "string") words.value = kept.words.slice(0, MAX_WORDS);
+  if (!wishes.includes(words.value)) own = words.value;
+  words.addEventListener("input", () => { const [a, ...rest] = words.value.split("\n"); if (rest.length > 1) words.value = `${a}\n${rest.join(" ")}`; own = words.value; wrote(); });
   $("wish").addEventListener("click", () => {
-    delete wishes[at].dataset.on; at = (at + 1) % wishes.length; wishes[at].dataset.on = ""; say(wishes[at].textContent);
-    if (snow && !calm) { snow.dataset.off = ""; void scene.getBoundingClientRect(); delete snow.dataset.off; }
-    if (!snow) { const box = picture.getBoundingClientRect(), to = scene.getScreenCTM().inverse(); [[0.17, 0.12], [0.41, 0.1], [0.65, 0.3]].forEach(([x, y], i) => setTimeout(() => { const p = new DOMPoint(box.x + box.width * (x + 0.02 * Math.sin(at * 2 + i)), box.y + box.height * y).matrixTransform(to); burst(p.x, p.y); }, calm ? 0 : i * 180)); }
+    const list = own.trim() && !wishes.includes(own) ? [...wishes, own] : wishes; words.value = list[(list.indexOf(words.value) + 1) % list.length]; wrote();
+    words.animate({ opacity: [0, 1], translate: ["0 8px", "0 0"] }, { duration: calm ? 0 : 280, easing: "ease-out" });
   });
-})();
+
+  let soon;
+  send.addEventListener("click", async () => {
+    const { url, fits } = writeLink({ card: card.value, words: words.value.trim(), strokes: strokes() }, location.origin + location.pathname);
+    if (fits === "no") return say("There is too much ink on this card for one link. Rub some of it out and try again.", { wrong: true });
+    if (finger && navigator.share) { try { return void (await navigator.share({ title: document.title, url })); } catch (error) { if (error.name === "AbortError") return; } }
+    try { await navigator.clipboard.writeText(url); } catch { return say("The browser did not copy the link. Open the card and copy its address.", { wrong: true, link: url }); }
+    send.dataset.done = ""; clearTimeout(soon); soon = setTimeout(() => delete send.dataset.done, 2200); if (!calm) cheer(send);
+    say(fits === "well" ? "The link is copied. Paste it to somebody." : "The link is copied, but it is long and some chat apps cut it.", { link: url });
+  });
+
+  open(card); wrote();
+  if (card !== cards[0]) card.closest(".pick").scrollIntoView({ block: "nearest", inline: "center" });
+}
+
+/** Bits of paper fly up from the button when the card is ready to go. */
+function cheer(from) {
+  const box = from.getBoundingClientRect();
+  for (let i = 0; i < 26; i++) {
+    const bit = document.createElement("i"), across = (i / 25 - 0.5) * 2; bit.className = "bit"; bit.style.cssText = `left:${box.x + box.width * (0.5 + across * 0.42)}px;top:${box.y + 8}px;background:${INKS[i % 6].color};border-radius:${i % 3 ? 2 : 6}px`; document.body.append(bit);
+    const x = across * 120 + 40 * Math.sin(i * 5.3), up = 110 + 70 * Math.abs(Math.sin(i * 2.7)), turn = 400 * Math.sin(i * 3.1);
+    bit.animate([{ transform: "scale(.3)", opacity: 1 }, { transform: `translate(${x * 0.7}px, ${-up}px) rotate(${turn * 0.5}deg)`, opacity: 1, offset: 0.42, easing: "ease-in" }, { transform: `translate(${x}px, ${120 - up * 0.2}px) rotate(${turn}deg)`, opacity: 0 }], { duration: 1100 + (i % 5) * 130, easing: "cubic-bezier(.2,.8,.4,1)" }).finished.finally(() => bit.remove());
+  }
+}
+
+/* ---------- which of the two ---------- */
+const came = readLink(location.hash);
+if (root.classList.contains("old")) {
+  // A link of the pages' first day (24 December 2026), made by doodl-notes itself: it shows its notes on `#sheet`.
+  put(cards.find(({ value }) => value === "snow" || value === "violet") ?? cards[0]); $("again").dataset.idle = ""; $("read").textContent = wishes[0].slice(0, wishes[0].indexOf("!") + 1);
+  const tool = document.createElement("script"); tool.src = "/doodl-notes.js"; tool.dataset.theme = "light"; document.body.append(tool);
+} else if (came) receive(came);
+else { root.classList.remove("got"); root.classList.add("make"); make(); }
+// Another card's link, opened over this one.
+addEventListener("hashchange", () => location.reload());

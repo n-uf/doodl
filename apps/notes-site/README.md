@@ -20,12 +20,21 @@ After a change to a file in `src/design/` while `dev` runs, run `pnpm --filter d
 | `scripts/build-design.mjs` | writes into `public/` (not committed) the tool's built files, and into `public/_design/` the scripts, `local.js` and the drawn browser's page, each under a name with a hash of its content |
 | `src/layouts/Page.astro`, `src/data/` | the head: titles, descriptions, share card, icons, JSON-LD, analytics |
 | `src/data/faq.ts` | the home's questions, visible and as FAQPage JSON-LD |
-| `src/data/greetings.ts`, `src/design/greetings/`, `src/layouts/Greeting.astro` | the greeting pages, `/christmas/` and `/new-year/`: their words and wishes, their pictures (`paper.ts` is what both are made of), their frame |
+| `src/data/greetings.ts`, `src/design/greetings/`, `src/layouts/Greeting.astro` | the greeting pages, `/christmas/` and `/new-year/`: their words and cards, their pictures (`paper.ts` is what both are made of), the format of their links (`link.js`), their handwriting (`fonts/`, SIL OFL), their frame |
 | `scripts/render-assets.mjs` | redraws the committed icons and share cards, by hand |
 
-**The greeting pages** are cards to send, not pages to find: `noindex`, not in the sitemap or llms.txt, and no page links
-to them. A drawing made on one travels in its link. For another greeting: an entry in `greetings.ts`, a picture, a page
-of six lines, `node scripts/render-assets.mjs greetings`. `/new-year/` names its year in the picture, the title and two wishes.
+**The greeting pages** are for sending, not for finding: `noindex`, not in the sitemap or llms.txt, and only the two link to
+each other. Each is a shelf of cards that miss something: pick one, finish it with `@n-uf/doodl`'s pens (a finger works
+too), copy the link. Whoever opens it sees the drawing being drawn. The card is in the address, `#card=<id>.<payload>`,
+and links that were sent stay out there. So a card's id, what stands where in its picture, and the order of the pens and
+widths in `link.js` never change; new ones go to the end. For another card: an entry in `greetings.ts` and a picture of
+1000 x 1000 with its hint. For another greeting also a page of six lines, its colours in `greeting.css`, samples in
+`scripts/greeting-samples.mjs`, and `node scripts/render-assets.mjs greetings`. No page names a year; only the New Year share picture does, by the 7
+that is drawn in `greeting-samples.mjs`.
+
+`#doodl=…` on `/christmas/` and `/new-year/` is a link of their first day, 24 December 2026, when one drew with doodl-notes
+itself; the page loads the tool for it. The `old` parts of `greeting.js`, `Greeting.astro` and `greeting.css` can go once
+nobody opens those.
 
 **The packages on npm.** `PACKAGES_ON_NPM` in `src/data/site.mjs` is `false` until both are published: the pages show
 the script tag only. Set it to `true` with that release.
