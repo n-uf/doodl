@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { FreehandShape, LineShape, Point, PolygonShape, ToolPointerEvent } from "../contracts";
 import { HIGHLIGHT_STYLE } from "../kernel/styles";
-import { drawingShapes, drawingTools } from "../shapes/presets/drawing";
-import { standardShapes, standardTools } from "../shapes/presets/standard";
+import { drawingShapes } from "../shapes/presets/drawing-shapes";
+import { drawingTools } from "../shapes/presets/drawing-tools";
+import { standardShapes } from "../shapes/presets/standard-shapes";
+import { standardTools } from "../shapes/presets/standard-tools";
 import { createRect } from "../shapes/rect";
 import { NO_KEYS, press, toolOn } from "../shapes/__tests__/harness";
 
