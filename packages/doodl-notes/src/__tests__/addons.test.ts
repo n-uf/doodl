@@ -1,5 +1,5 @@
 import { CURSORS } from "@n-uf/doodl";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAddons, readDraft, readNote, readPeerEphemeral } from "../addons";
 import type { AddonHost, AddonsDeps, DraftComment, LocalEphemeral, NotesChange, PeerEphemeral } from "../addons";
 import { createHistory, inOrder } from "../history";
@@ -16,17 +16,19 @@ const note = (id: string, comment = "", createdAt = "2026-12-11T10:00:00.000Z"):
   shapes: [],
 });
 
+afterEach(() => void vi.unstubAllGlobals());
+
 function setup() {
   const listeners = new Map<string, (event?: unknown) => void>();
   /** The addresses the page was given. */
   const addresses: string[] = [];
-  const win = {
+  vi.stubGlobal("window", {
     location: { href: "https://example.com/?q=1#/team#doodl-one=xyz", hash: "#/team#doodl-one=xyz" },
     history: { state: null, replaceState: (_state: unknown, _title: string, url: string) => void addresses.push(url) },
     addEventListener: (type: string, run: () => void) => listeners.set(type, run),
     removeEventListener: (type: string) => listeners.delete(type),
     setTimeout: (run: () => void) => (later ? later.push(run) : run(), 0),
-  } as unknown as Window;
+  });
   let later: (() => void)[] | undefined;
   /** The pointer goes up (or this happens), and the overlay does this with it (what was dragged is put down). */
   const releaseWith = (work: () => void, type = "pointerup"): void => {
@@ -44,7 +46,6 @@ function setup() {
   const typing = new Set<string>();
   const panels: (() => void)[] = [];
   const deps: AddonsDeps = {
-    win,
     fragment: { name: "one", payload: "xyz" },
     notes: () => notes,
     path: () => page.path,

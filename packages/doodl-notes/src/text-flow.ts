@@ -16,21 +16,16 @@
  * Reads only the text nodes and tag names, so it forces no layout.
  */
 
-/** Elements whose text is never part of the flow. */
-const SKIPPED_TAGS = new Set([
-  "SCRIPT",
-  "STYLE",
-  "NOSCRIPT",
-  "TEMPLATE",
-  "TEXTAREA",
-  "SELECT",
-  "OPTION",
-  "OPTGROUP",
-  "DATALIST",
-  "INPUT",
-  "HEAD",
-  "TITLE",
-]);
+const hasTag = (tags: ReadonlySet<string>, element: Element): boolean => tags.has(element.tagName.toUpperCase());
+
+/** Elements that are nothing to see. */
+const NON_VISUAL_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "LINK", "META", "BASE", "HEAD", "TITLE"]);
+export const isNonVisual = (element: Element): boolean => hasTag(NON_VISUAL_TAGS, element);
+
+/** Form controls whose own content is what a person typed or chose. */
+const CONTROL_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "OPTION", "OPTGROUP", "DATALIST"]);
+/** Is this element a form control (or part of one)? */
+export const isFormControl = (element: Element): boolean => hasTag(CONTROL_TAGS, element);
 
 /** Inline tags: text on either side of one of these stays in one run. */
 const INLINE_TAGS = new Set([
@@ -88,13 +83,15 @@ export interface TextFlow {
 const isSpace = (ch: string) =>
   ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v" || ch === " ";
 
-/** Is this element's text kept out of the flow? */
-export function isSkippedElement(element: Element, ignored?: IgnorePredicate): boolean {
-  if (SKIPPED_TAGS.has(element.tagName.toUpperCase())) return true;
+/** Does this element itself start an editable region? */
+function isEditableHost(element: Element): boolean {
   const editable = element.getAttribute("contenteditable");
-  if (editable !== null && editable.toLowerCase() !== "false") return true;
-  return ignored ? ignored(element) : false;
+  return editable !== null && editable.toLowerCase() !== "false";
 }
+
+/** Is this element's text kept out of the flow? */
+export const isSkippedElement = (element: Element, ignored?: IgnorePredicate): boolean =>
+  isNonVisual(element) || isFormControl(element) || isEditableHost(element) || ignored?.(element) === true;
 
 function blockOf(element: Element | null, cache: Map<Element, Element | null>): Element | null {
   const trail: Element[] = [];
@@ -107,7 +104,7 @@ function blockOf(element: Element | null, cache: Map<Element, Element | null>): 
       break;
     }
     trail.push(current);
-    if (!INLINE_TAGS.has(current.tagName.toUpperCase())) {
+    if (!hasTag(INLINE_TAGS, current)) {
       found = current;
       break;
     }
@@ -115,14 +112,6 @@ function blockOf(element: Element | null, cache: Map<Element, Element | null>): 
   }
   for (const el of trail) cache.set(el, found);
   return found;
-}
-
-/** Form controls whose own content is what a person typed or chose. */
-const CONTROL_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "OPTION", "OPTGROUP", "DATALIST"]);
-
-/** Is this element a form control (or part of one)? */
-export function isFormControl(element: Element): boolean {
-  return CONTROL_TAGS.has(element.tagName.toUpperCase());
 }
 
 /**
@@ -133,10 +122,7 @@ export function isFormControl(element: Element): boolean {
 export function isEditableRegion(element: Element): boolean {
   if (element.ownerDocument.designMode === "on") return true;
   if ((element as HTMLElement).isContentEditable === true) return true;
-  for (let node: Element | null = element; node; node = node.parentElement) {
-    const editable = node.getAttribute("contenteditable");
-    if (editable !== null && editable.toLowerCase() !== "false") return true;
-  }
+  for (let node: Element | null = element; node; node = node.parentElement) if (isEditableHost(node)) return true;
   return false;
 }
 
@@ -311,30 +297,45 @@ export function localFlow(
   return first === -1 ? null : { flow, first, last };
 }
 
-/** The segment that holds flow index `index`, or undefined for a gap or out of range. */
-export function segmentAt(flow: TextFlow, index: number): FlowSegment | undefined {
-  let lo = 0;
-  let hi = flow.segments.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const segment = flow.segments[mid] as FlowSegment;
-    if (index < segment.start) hi = mid - 1;
-    else if (index >= segment.end) lo = mid + 1;
-    else return segment;
-  }
-  return undefined;
-}
-
 /** A DOM Range over flow characters `[start, end)`, or null when the ends fall in a gap. */
 export function rangeFromFlow(doc: Document, flow: TextFlow, start: number, end: number): Range | null {
   if (end <= start) return null;
-  const from = segmentAt(flow, start);
-  const to = segmentAt(flow, end - 1);
+  const from = flow.segments[segmentIndexAt(flow, start)];
+  const to = flow.segments[segmentIndexAt(flow, end - 1)];
   if (!from || !to) return null;
   const range = doc.createRange();
   range.setStart(from.node, from.offsets[start - from.start] as number);
   range.setEnd(to.node, (to.offsets[end - 1 - to.start] as number) + 1);
   return range;
+}
+
+/**
+ * Measure the characters of the segments `first` to `last` whose text node reaches into `area` (viewport px), and call
+ * `visit` for each with its place in the flow (`at` to `end`: a character outside the basic plane is two long), its box,
+ * and whether it is the first of its text node. The spaces of the flow are passed over. At most `limit` are measured.
+ */
+export function readFlowCharsInArea(
+  flow: TextFlow,
+  { first, last }: { first: number; last: number },
+  area: { x: number; y: number; width: number; height: number },
+  visit: (at: number, end: number, rect: DOMRect, isFirst: boolean) => void,
+  limit = Infinity,
+): void {
+  for (const { node, start, end, offsets } of flow.segments.slice(first, last + 1)) {
+    const range = node.ownerDocument.createRange();
+    range.selectNodeContents(node);
+    const { left, top, right, bottom } = range.getBoundingClientRect();
+    if (Math.min(right, area.x + area.width) <= Math.max(left, area.x) || Math.min(bottom, area.y + area.height) <= Math.max(top, area.y)) continue;
+    for (let at = start, next: number; at < end; at = next) {
+      next = Math.min(end, at + (flow.text.codePointAt(at)! > 0xffff ? 2 : 1));
+      if (flow.text[at] === " ") continue;
+      if (limit-- <= 0) return;
+      range.setStart(node, offsets[at - start]!);
+      range.setEnd(node, offsets[next - 1 - start]! + 1);
+      // (At the start of a line a character may have a second box, of no width, at the end of the line before.)
+      visit(at, next, [...range.getClientRects()].find((rect) => rect.width && rect.height) ?? range.getBoundingClientRect(), at === start);
+    }
+  }
 }
 
 /** Every index where `needle` starts in `haystack` (overlaps allowed). */
@@ -358,7 +359,7 @@ export function elementText(element: Element, ignored?: IgnorePredicate, limit?:
   return buildFlow(element, ignored, limit).text.trim();
 }
 
-/** Index of the segment that holds flow index `index`, or -1. */
+/** Index of the segment that holds flow index `index`, or -1 for the space between two blocks or out of range. */
 export function segmentIndexAt(flow: TextFlow, index: number): number {
   let lo = 0;
   let hi = flow.segments.length - 1;

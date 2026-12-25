@@ -1,6 +1,6 @@
 /**
  * The halo of a note's text: a thin outline in the colour of the page behind the text, so the text (in the note's
- * colour) reads over the page's own text. The outline is the CSS in `overlay-css.ts` (a `text-shadow` of `--halo`);
+ * colour) reads over the page's own text. The outline is the CSS in `overlay.css` (a `text-shadow` of `--halo`);
  * this file says what `--halo` is for a note.
  *
  * - The colour is what is behind the text's middle: the elements under that point, top first (`elementsFromPoint`,
@@ -80,22 +80,17 @@ export function backdropLayers(chain: Iterable<string>, scheme: () => Scheme): s
   return [scheme() === "dark" ? DARK_CANVAS : LIGHT_CANVAS, ...over.reverse()];
 }
 
-/** One 1x1 canvas for each document, made when the first blend needs it (none where the browser has no canvas). */
-const pixels = new WeakMap<Document, CanvasRenderingContext2D | null>();
-function pixel(doc: Document): CanvasRenderingContext2D | null {
-  let ctx = pixels.get(doc);
-  if (ctx === undefined) {
-    const canvas = doc.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    ctx = canvas.getContext("2d", { willReadFrequently: true });
-    pixels.set(doc, ctx);
-  }
-  return ctx;
-}
+/** One 1x1 canvas, made when the first blend needs it (none where the browser has no canvas). */
+let pixel: CanvasRenderingContext2D | null | undefined;
 
 /** The one opaque colour of `layers` (bottom first; the first is meant to be solid), blended on a 1x1 canvas; the first one itself where there is no canvas. */
-export function blendOnCanvas(doc: Document, layers: readonly string[]): string {
-  const ctx = pixel(doc);
+export function blendOnCanvas(layers: readonly string[]): string {
+  if (pixel === undefined) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    pixel = canvas.getContext("2d", { willReadFrequently: true });
+  }
+  const ctx = pixel;
   if (!ctx) return layers[0]!;
   // White first: a bottom colour the canvas cannot read leaves it, so a see-through colour is never returned as if it were opaque.
   ctx.fillStyle = "#fff";
@@ -140,25 +135,27 @@ function stackAt(root: Document | ShadowRoot, at: Point, host: Element | undefin
   return stack;
 }
 
+/** The color scheme the page asks for in its `<meta>` tag, if it has one. */
+const metaScheme = (): string => document.querySelector('meta[name="color-scheme" i]')?.getAttribute("content") ?? "";
+const systemDark = (): boolean => window.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
+
 /**
  * The halo colour for text whose middle is at `at` (viewport px) and whose mark is on `anchor` (none: the page's
  * own); `host` is the overlay's, which is never what is behind the text. The computed styles are read one by one,
  * down to the first solid colour only.
  */
-export function haloFor(doc: Document, anchor: Element | undefined, at: Point, host?: Element): string {
-  const win = doc.defaultView;
-  if (!win) return LIGHT_CANVAS;
+export function haloFor(anchor: Element | undefined, at: Point, host?: Element): string {
   const seen = new Set<Element>();
   function* chain(): Generator<string> {
     const next = function* (elements: Iterable<Element>): Generator<string> {
       for (const element of elements) {
         if (seen.has(element)) continue;
         seen.add(element);
-        yield win!.getComputedStyle(element).backgroundColor;
+        yield window.getComputedStyle(element).backgroundColor;
       }
     };
     // What is there, top first. A point outside the window has none: the anchor and what it sits in, where they cover the text.
-    const under = stackAt(doc, at, host);
+    const under = stackAt(document, at, host);
     if (under.length > 0) yield* next(under);
     else {
       const up: Element[] = [];
@@ -166,32 +163,25 @@ export function haloFor(doc: Document, anchor: Element | undefined, at: Point, h
       yield* next(up);
     }
     // (The body's and the root's always count, last: the root's background reaches the whole canvas.)
-    yield* next([doc.body, doc.documentElement].filter((element): element is HTMLElement => !!element));
+    yield* next([document.body, document.documentElement].filter((element): element is HTMLElement => !!element));
   }
-  const scheme = (): Scheme => {
-    const meta = doc.querySelector('meta[name="color-scheme" i]')?.getAttribute("content") ?? "";
-    return schemeOf(win.getComputedStyle(doc.documentElement).colorScheme, win.matchMedia?.("(prefers-color-scheme: dark)").matches === true, meta);
-  };
-  const layers = backdropLayers(chain(), scheme);
-  return layers.length === 1 ? layers[0]! : blendOnCanvas(doc, layers);
+  const layers = backdropLayers(chain(), () => schemeOf(window.getComputedStyle(document.documentElement).colorScheme, systemDark(), metaScheme()));
+  return layers.length === 1 ? layers[0]! : blendOnCanvas(layers);
 }
 
 /**
  * What the halos depend on at the page's top, cheap to read: the root's and the body's background and `color-scheme`,
  * the `<meta>` tag's and the system's preference. The layer reads the halos again only when this changed.
  */
-export function pageThemeKey(doc: Document): string {
-  const win = doc.defaultView;
-  if (!win) return "";
-  const root = win.getComputedStyle(doc.documentElement);
-  const body = doc.body ? win.getComputedStyle(doc.body).backgroundColor : "";
-  const meta = doc.querySelector('meta[name="color-scheme" i]')?.getAttribute("content") ?? "";
-  return [root.backgroundColor, body, root.colorScheme, meta, win.matchMedia?.("(prefers-color-scheme: dark)").matches === true].join("|");
+export function pageThemeKey(): string {
+  const root = window.getComputedStyle(document.documentElement);
+  const body = document.body ? window.getComputedStyle(document.body).backgroundColor : "";
+  return [root.backgroundColor, body, root.colorScheme, metaScheme(), systemDark()].join("|");
 }
 
 /** The background-color transitions of the root and the body that are running: what they show now is a colour on the way, not the page's. */
-export function themeTransitions(doc: Document): Animation[] {
-  return [doc.documentElement, doc.body]
+export function themeTransitions(): Animation[] {
+  return [document.documentElement, document.body]
     .flatMap((element) => (element?.getAnimations ? element.getAnimations() : []))
     .filter((animation) => (animation as CSSTransition).transitionProperty === "background-color" && animation.playState === "running");
 }

@@ -1,18 +1,15 @@
 /**
  * The words stored with a note never come from what a person typed.
  *
- * The overlay reads the words under the marks with the core's
- * `extractTextInShape`, which reads every text node of its text layer,
- * `contenteditable` text included unless it is told not to. `wordsUnder` tells
- * it, and refuses a layer that holds user input besides (a form control, an
- * editable region, or a layer that contains one): the note then carries no
- * `words` (the target is made from the page's own text flow, which skips them).
+ * The overlay reads the words under the marks from the page's text flow, which
+ * passes over form controls and editable regions, and `wordsUnder` refuses a
+ * layer that holds user input besides (a form control, an editable region, or a
+ * layer that contains one): the note then carries no `words`.
  */
 
 import { createRect } from "@n-uf/doodl/shapes";
-import { createTextLayerIndex, extractTextInShape } from "@n-uf/doodl/text-layer";
-import { schema } from "../marks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildFlow } from "../text-flow";
 import { holdsUserInput, wordsUnder } from "../words";
 import { loadPage, type LoadedPage } from "./harness";
 import typedHtml from "./fixtures/typed-input.html?raw";
@@ -53,33 +50,33 @@ function markOver(selector: string) {
   return createRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
 }
 
-describe("why the guard exists", () => {
-  it("the core reads an editable region's text when it is the text layer", () => {
-    const editor = page.get("#editor");
-    const rect = editor.getBoundingClientRect();
-    const read = (skipEditable: boolean) => extractTextInShape(createTextLayerIndex(editor, { offset: { x: -rect.left, y: -rect.top }, skipEditable }), markOver("#editor"), schema);
-    expect(read(false)).toContain("hunter2");
-    expect(read(true)).toBe("");
+describe("the flow the words are read from", () => {
+  it("has nothing of an editable region, on its own or in the page", () => {
+    expect(page.get("#editor").textContent).toContain("hunter2");
+    expect(buildFlow(page.get("#editor")).text).toBe("");
+    const all = buildFlow(page.doc.body).text;
+    expect(all).toContain("Plain page words about delivery");
+    expect(all).not.toContain("hunter2");
   });
 });
 
 describe("wordsUnder", () => {
   it("reads the words of an ordinary paragraph", () => {
-    const words = wordsUnder(page.doc, page.get("#plain"), [markOver("#plain")], canvas);
+    const words = wordsUnder(page.get("#plain"), [markOver("#plain")], canvas);
     expect(words).toContain("Plain page words about delivery");
   });
 
   it.each(["#editor", "#rich", "#rich p", "#rich a", "#draft", "#who", "#msg", "#topic", "#contact"])(
     "reads nothing from a layer that holds user input: %s",
     (selector) => {
-      expect(wordsUnder(page.doc, page.get(selector), [markOver(selector)], canvas)).toBeUndefined();
+      expect(wordsUnder(page.get(selector), [markOver(selector)], canvas)).toBeUndefined();
     },
   );
 
   it("never returns the typed text, even for a mark that covers the whole form and the editor", () => {
     const marks = ["#contact", "#editor", "#plain"].map(markOver);
     for (const selector of ["#contact", "#editor", "main"]) {
-      const words = wordsUnder(page.doc, page.get(selector), marks, canvas) ?? "";
+      const words = wordsUnder(page.get(selector), marks, canvas) ?? "";
       expect(words).not.toContain("hunter2");
       expect(words).not.toContain("Typed");
     }
@@ -87,7 +84,7 @@ describe("wordsUnder", () => {
 
   it("reads nothing when the document is in design mode", () => {
     page.doc.designMode = "on";
-    expect(wordsUnder(page.doc, page.get("#plain"), [markOver("#plain")], canvas)).toBeUndefined();
+    expect(wordsUnder(page.get("#plain"), [markOver("#plain")], canvas)).toBeUndefined();
   });
 
   it("holdsUserInput is true for controls, editable regions and layers that contain one", () => {

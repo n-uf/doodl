@@ -46,8 +46,10 @@ import {
   findAll,
   isEditableRegion,
   isFormControl,
+  isNonVisual,
   localFlow,
   rangeFromFlow,
+  readFlowCharsInArea,
   segmentIndexAt,
   segmentSpan,
   type FlowSegment,
@@ -190,8 +192,6 @@ function documentBox(element: Element): NoteBox {
 
 // ── The anchor element ──────────────────────────────────────────────────
 
-const NON_VISUAL = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "LINK", "META", "BASE", "HEAD", "TITLE"]);
-
 function overlap(a0: number, a1: number, b0: number, b1: number): number {
   return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 }
@@ -276,7 +276,7 @@ export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {})
     for (let i = 0; i < elements.length; i++) {
       const element = elements[i] as Element;
       if (element === root || element === doc.documentElement) continue;
-      if (NON_VISUAL.has(element.tagName.toUpperCase())) continue;
+      if (isNonVisual(element)) continue;
       const area = coverageArea(element, noteBox, scroll);
       if (area !== undefined) candidates.push({ element, area, order: i });
     }
@@ -306,7 +306,7 @@ export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {})
 function blocksIn(parent: Element, ignorer: Ignorer): { element: Element; rect: DOMRect }[] {
   const view = parent.ownerDocument.defaultView as Window;
   return [...parent.children].flatMap((element) => {
-    if (NON_VISUAL.has(element.tagName.toUpperCase()) || ignorer.within(element)) return [];
+    if (isNonVisual(element) || ignorer.within(element)) return [];
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return [];
     const { display, visibility, position } = view.getComputedStyle(element);
@@ -555,69 +555,59 @@ export function cssSelectorFor(element: Element, options: ResolveOptions = {}): 
 
 // ── Facts for the brief ─────────────────────────────────────────────────
 
-const IMPLICIT_INPUT_ROLE: Record<string, string | undefined> = {
-  button: "button",
-  submit: "button",
-  reset: "button",
-  image: "button",
-  checkbox: "checkbox",
-  radio: "radio",
-  range: "slider",
-  number: "spinbutton",
-  search: "searchbox",
-  hidden: undefined,
-  file: undefined,
-};
+/** The role an element has by its tag. (Maps, as a tag or a type may be any word, also one that every object has.) */
+const ROLE_OF_TAG = new Map([
+  ["a", "link"],
+  ["area", "link"],
+  ["article", "article"],
+  ["aside", "complementary"],
+  ["button", "button"],
+  ["dialog", "dialog"],
+  ["footer", "contentinfo"],
+  ["form", "form"],
+  ["header", "banner"],
+  ["img", "img"],
+  ["li", "listitem"],
+  ["main", "main"],
+  ["nav", "navigation"],
+  ["ol", "list"],
+  ["section", "region"],
+  ["select", "combobox"],
+  ["table", "table"],
+  ["textarea", "textbox"],
+  ["ul", "list"],
+]);
+/** The tags that have their role only with one of these attributes. */
+const ROLE_NEEDS = new Map([
+  ["a", "[href]"],
+  ["area", "[href]"],
+  ["section", "[aria-label],[aria-labelledby]"],
+]);
+/** The role of an `input` by its type; any other type is a text field. */
+const ROLE_OF_INPUT = new Map([
+  ["button", "button"],
+  ["submit", "button"],
+  ["reset", "button"],
+  ["image", "button"],
+  ["checkbox", "checkbox"],
+  ["radio", "radio"],
+  ["range", "slider"],
+  ["number", "spinbutton"],
+  ["search", "searchbox"],
+  ["hidden", undefined],
+  ["file", undefined],
+]);
 
 function roleOf(element: Element): string | undefined {
   const explicit = explicitRole(element);
   if (explicit) return explicit;
   const tag = element.localName;
   if (/^h[1-6]$/.test(tag)) return "heading";
-  switch (tag) {
-    case "a":
-    case "area":
-      return element.hasAttribute("href") ? "link" : undefined;
-    case "button":
-      return "button";
-    case "img":
-      return "img";
-    case "nav":
-      return "navigation";
-    case "main":
-      return "main";
-    case "header":
-      return "banner";
-    case "footer":
-      return "contentinfo";
-    case "aside":
-      return "complementary";
-    case "form":
-      return "form";
-    case "ul":
-    case "ol":
-      return "list";
-    case "li":
-      return "listitem";
-    case "table":
-      return "table";
-    case "article":
-      return "article";
-    case "section":
-      return element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby") ? "region" : undefined;
-    case "dialog":
-      return "dialog";
-    case "select":
-      return "combobox";
-    case "textarea":
-      return "textbox";
-    case "input": {
-      const type = (element.getAttribute("type") ?? "text").toLowerCase();
-      return type in IMPLICIT_INPUT_ROLE ? IMPLICIT_INPUT_ROLE[type] : "textbox";
-    }
-    default:
-      return undefined;
+  if (tag === "input") {
+    const type = (element.getAttribute("type") ?? "text").toLowerCase();
+    return ROLE_OF_INPUT.has(type) ? ROLE_OF_INPUT.get(type) : "textbox";
   }
+  return element.matches(ROLE_NEEDS.get(tag) ?? "*") ? ROLE_OF_TAG.get(tag) : undefined;
 }
 
 const NAME_FROM_CONTENT_TAGS = new Set(["a", "button", "summary", "label", "legend", "caption", "figcaption", "th"]);
@@ -788,39 +778,23 @@ function textUnderBox(
   noteBox: NoteBox,
 ): { from: number; to: number } | undefined {
   const scroll = scrollOf(doc);
-  const range = doc.createRange();
-  const inside = (rect: DOMRect) =>
-    rect.left + scroll.x + rect.width / 2 >= noteBox.x &&
-    rect.left + scroll.x + rect.width / 2 <= noteBox.x + noteBox.width &&
-    rect.top + scroll.y + rect.height / 2 >= noteBox.y &&
-    rect.top + scroll.y + rect.height / 2 <= noteBox.y + noteBox.height;
-  const near = (rect: DOMRect) =>
-    overlap(rect.left + scroll.x, rect.right + scroll.x, noteBox.x, noteBox.x + noteBox.width) > 0 &&
-    overlap(rect.top + scroll.y, rect.bottom + scroll.y, noteBox.y, noteBox.y + noteBox.height) > 0;
-
+  const { width, height } = noteBox;
+  const [x, y] = [noteBox.x - scroll.x, noteBox.y - scroll.y];
   let from = -1;
   let to = -1;
-  let budget = MAX_TEXT_PROBE_CHARS;
-  for (let s = span.first; s <= span.last; s++) {
-    const segment = flow.segments[s];
-    if (!segment) continue;
-    range.selectNodeContents(segment.node);
-    if (!near(range.getBoundingClientRect())) continue;
-    for (let at = segment.start; at < segment.end && budget > 0; at++) {
-      if (flow.text.charAt(at) === " ") continue;
-      budget--;
-      const offset = segment.offsets[at - segment.start] as number;
-      range.setStart(segment.node, offset);
-      range.setEnd(segment.node, offset + 1);
-      const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) continue;
-      if (inside(rect)) {
-        if (from === -1) from = at;
-        to = at;
-      }
-    }
-    if (budget <= 0) break;
-  }
+  readFlowCharsInArea(
+    flow,
+    span,
+    { x, y, width, height },
+    (at, end, rect) => {
+      if (!rect.width && !rect.height) return;
+      const [cx, cy] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+      if (cx < x || cx > x + width || cy < y || cy > y + height) return;
+      if (from === -1) from = at;
+      to = end - 1;
+    },
+    MAX_TEXT_PROBE_CHARS,
+  );
   return from === -1 ? undefined : { from, to };
 }
 
@@ -1030,7 +1004,7 @@ function findQuote(ctx: ResolveContext, quote: TextQuoteSelector, box: NoteBox):
 }
 
 /** The one element of the page that a selector matches (none of the overlay's), or null: also for one that is no selector. */
-export const elementOf = (doc: Document, selector: string, ignore: IgnoreOption): Element | null => uniqueMatch(doc, selector, makeIgnorer(ignore));
+export const elementOf = (selector: string, ignore: IgnoreOption): Element | null => uniqueMatch(document, selector, makeIgnorer(ignore));
 
 function uniqueMatch(doc: Document, selector: string, ignorer: Ignorer): Element | null {
   let list: NodeListOf<Element>;

@@ -17,14 +17,14 @@
  *   field of the overlay (`guardKeys`), and the overlay counts it as a field (`LabelHooks.editing`).
  * - A shared (read-only) note's text is shown and takes no press.
  * - The text has a thin halo in the colour of the page behind it (`label-halo.ts`; `--halo` on the text, a
- *   `text-shadow` in `overlay-css.ts`), so it reads over the page's own text. It takes no room, and the edit field
+ *   `text-shadow` in `overlay.css`), so it reads over the page's own text. It takes no room, and the edit field
  *   inherits it. A text is marked when it is placed or measured, and `halos` reads the page for all the marked ones
  *   together (every read, then every write: one layout, not one per text); `halos(true)` does every text again (the
  *   layer calls it when the page's theme changes).
  */
 
 import { guardKeys, MAX_COMMENT_CHARS, swapText, typingTeller } from "./comment";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { draggable } from "./drag";
 import { haloFor } from "./label-halo";
 import { LABEL_FONT, defaultSpot, factorFor, keepIn, keepRoom, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "./label-geometry";
@@ -133,8 +133,7 @@ const CORNERS = [
   { name: "sw", x: 0, y: 1 },
 ] as const;
 
-export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): NoteLabels {
-  const win = doc.defaultView as Window & typeof globalThis;
+export function createNoteLabels(hooks: LabelHooks | undefined): NoteLabels {
   const labels = new Map<string, Label>();
   const byBox = new WeakMap<Element, Label>();
   let on = false;
@@ -193,7 +192,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       // (A text that is not shown has no box: it keeps its halo until it is.)
       if (!label.box.isConnected || (!r.width && !r.height)) return undefined;
       const host = (label.box.getRootNode() as ShadowRoot).host;
-      return haloFor(doc, label.target.anchor(), { x: r.left + r.width / 2, y: r.top + r.height / 2 }, host);
+      return haloFor(label.target.anchor(), { x: r.left + r.width / 2, y: r.top + r.height / 2 }, host);
     });
     todo.forEach((label, i) => {
       const color = colors[i];
@@ -299,9 +298,9 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     deselect();
     selected = label;
     label.box.classList.add("selected");
-    const frame = el<HTMLElement>(doc, "i", { className: "frame" });
+    const frame = el<HTMLElement>("i", { className: "frame" });
     const handles = CORNERS.map((corner) => {
-      const handle = el<HTMLElement>(doc, "i", { className: "handle" });
+      const handle = el<HTMLElement>("i", { className: "handle" });
       handle.dataset.corner = corner.name;
       label.drags.push(dragCorner(label, handle, corner));
       return handle;
@@ -309,13 +308,13 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     // (The four handles' drags go with the chrome: `deselect` takes them off again.)
     label.chrome = [frame, ...handles];
     label.box.append(...label.chrome);
-    win.addEventListener("mousedown", away, true);
+    window.addEventListener("mousedown", away, true);
   }
   function deselect(): void {
     const label = selected;
     if (!label) return;
     selected = undefined;
-    win.removeEventListener("mousedown", away, true);
+    window.removeEventListener("mousedown", away, true);
     label.box.classList.remove("selected");
     // The handles' drags are the ones after the text's own move.
     for (const drag of label.drags.splice(1)) drag.destroy();
@@ -334,7 +333,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     if (!open || open.closed) return undefined;
     open.closed = true;
     editing = undefined;
-    win.removeEventListener("pointerdown", pressAway, true);
+    window.removeEventListener("pointerdown", pressAway, true);
     open.area.remove();
     open.label.text.hidden = false;
     open.label.box.classList.remove("editing");
@@ -356,8 +355,8 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   function startEdit(label: Label): void {
     if (editing || !can(label)) return;
     const comment = label.target.note().comment;
-    const area = el<HTMLTextAreaElement>(doc, "textarea", { className: "label-edit", rows: 1, maxLength: MAX_COMMENT_CHARS, value: comment });
-    area.setAttribute("aria-label", `Text of note ${label.number}`);
+    const area = el<HTMLTextAreaElement>("textarea", { className: "label-edit", rows: 1, maxLength: MAX_COMMENT_CHARS, value: comment });
+    attrs(area, { "aria-label": `Text of note ${label.number}` });
     area.dir = "auto";
     area.style.width = `${wrapWidth(label.scale)}px`;
     guardKeys(area);
@@ -376,7 +375,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
         swapText(area, comment);
         grow();
       },
-      typing: typingTeller(win, (text) => hooks?.typing?.(label.id, text)),
+      typing: typingTeller((text) => hooks?.typing?.(label.id, text)),
     };
     editing = edit;
     area.addEventListener("input", () => {
@@ -384,7 +383,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       grow();
       edit.typing.typed(area.value);
     });
-    win.addEventListener("pointerdown", pressAway, true);
+    window.addEventListener("pointerdown", pressAway, true);
     label.box.classList.add("editing");
     label.text.hidden = true;
     label.box.prepend(area);
@@ -399,15 +398,15 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
 
   function make(target: LabelTarget): Label {
     const note = target.note();
-    const text = el<HTMLElement>(doc, "span", { className: "label-text" });
+    const text = el<HTMLElement>("span", { className: "label-text" });
     text.dir = "auto";
-    const box = el<HTMLElement>(doc, "div", { className: "label" }, text);
+    const box = el<HTMLElement>("div", { className: "label" }, text);
     const label: Label = { id: note.id, target, number: 0, box, text, size: { width: 0, height: 0 }, room: Infinity, at: { x: 0, y: 0 }, scale: 1, live: false, drags: [] };
     labels.set(label.id, label);
     byBox.set(box, label);
     box.dataset.noteId = note.id;
     target.element.append(box);
-    watcher ??= new win.ResizeObserver(measured);
+    watcher ??= new window.ResizeObserver(measured);
     watcher.observe(box);
     // A press on the text selects it (it is the text's: nothing else sees it).
     box.addEventListener("pointerdown", (event) => {
@@ -462,17 +461,9 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       const own = mine(label);
       label.box.toggleAttribute("data-own", own);
       if (own) {
-        label.box.tabIndex = 0;
-        label.box.setAttribute("role", "button");
         // The name has the comment (a name replaces the content for a screen reader); Enter edits it.
-        label.box.setAttribute("aria-label", `Note ${number} text: ${note.comment}`);
-        label.box.setAttribute("aria-keyshortcuts", "Enter");
-      } else {
-        label.box.removeAttribute("tabindex");
-        label.box.removeAttribute("role");
-        label.box.removeAttribute("aria-label");
-        label.box.removeAttribute("aria-keyshortcuts");
-      }
+        attrs(label.box, { tabindex: "0", role: "button", "aria-label": `Note ${number} text: ${note.comment}`, "aria-keyshortcuts": "Enter" });
+      } else attrs(label.box, { tabindex: null, role: null, "aria-label": null, "aria-keyshortcuts": null });
       if (label.text.textContent !== note.comment) {
         label.text.textContent = note.comment;
         if (open && !open.typed) open.show(note.comment);

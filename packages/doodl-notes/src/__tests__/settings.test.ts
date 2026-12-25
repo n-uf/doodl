@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS_KEY, homeSpot, loadSettings, saveSettings } from "../settings";
 
-/** A window with just a localStorage. */
-function fakeWindow(options: { blocked?: boolean; initial?: string } = {}): { win: Window; data: Map<string, string> } {
+afterEach(() => void vi.unstubAllGlobals());
+
+/** The window has just a localStorage: what is in it. */
+function fakeWindow(options: { blocked?: boolean; initial?: string } = {}): Map<string, string> {
   const data = new Map<string, string>();
   if (options.initial !== undefined) data.set(SETTINGS_KEY, options.initial);
   const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value) };
@@ -13,76 +15,82 @@ function fakeWindow(options: { blocked?: boolean; initial?: string } = {}): { wi
       return storage;
     },
   });
-  return { win: win as unknown as Window, data };
+  vi.stubGlobal("window", win);
+  return data;
 }
+/** The settings as they are read from this text. */
+const read = (initial: string) => {
+  fakeWindow({ initial });
+  return loadSettings();
+};
 
 describe("the dark / light choice in the settings", () => {
   it("reads a boolean, dark or light", () => {
-    expect(loadSettings(fakeWindow({ initial: '{"dark":true}' }).win)).toEqual({ dark: true });
-    expect(loadSettings(fakeWindow({ initial: '{"dark":false,"keys":false}' }).win)).toEqual({ dark: false, keys: false });
+    expect(read('{"dark":true}')).toEqual({ dark: true });
+    expect(read('{"dark":false,"keys":false}')).toEqual({ dark: false, keys: false });
   });
 
   it("counts a value of another kind as none, and keeps the rest", () => {
     for (const bad of ['"dark"', "1", "null", "{}", "[]"]) {
-      expect(loadSettings(fakeWindow({ initial: `{"dark":${bad},"hint":true}` }).win)).toEqual({ hint: true });
+      expect(read(`{"dark":${bad},"hint":true}`)).toEqual({ hint: true });
     }
-    expect(loadSettings(fakeWindow({ initial: "not json" }).win)).toEqual({});
+    expect(read("not json")).toEqual({});
   });
 
   it("is written over the rest, and a choice set to undefined is removed", () => {
-    const { win, data } = fakeWindow({ initial: '{"hint":true,"dark":true}' });
-    expect(saveSettings(win, { dark: undefined })).toBe(true);
+    const data = fakeWindow({ initial: '{"hint":true,"dark":true}' });
+    expect(saveSettings({ dark: undefined })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ hint: true });
-    expect(saveSettings(win, { dark: false })).toBe(true);
+    expect(saveSettings({ dark: false })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ hint: true, dark: false });
   });
 
   it("with storage blocked: reads none and says it could not write", () => {
-    const { win } = fakeWindow({ blocked: true });
-    expect(loadSettings(win)).toEqual({});
-    expect(saveSettings(win, { dark: true })).toBe(false);
+    fakeWindow({ blocked: true });
+    expect(loadSettings()).toEqual({});
+    expect(saveSettings({ dark: true })).toBe(false);
   });
 });
 
 describe("the `tips` of the earlier key captions' switch, in the settings", () => {
   it("is ignored on reading, whatever it holds, and the rest is kept", () => {
     for (const old of ["false", "true", '"off"', "0", "null", "[]", "{}"]) {
-      expect(loadSettings(fakeWindow({ initial: `{"tips":${old},"keys":false,"hint":true}` }).win)).toEqual({ keys: false, hint: true });
+      expect(read(`{"tips":${old},"keys":false,"hint":true}`)).toEqual({ keys: false, hint: true });
     }
   });
 
   it("is dropped by the next write, and the rest is kept", () => {
-    const { win, data } = fakeWindow({ initial: '{"keys":true,"tips":false}' });
-    expect(saveSettings(win, { hint: true })).toBe(true);
+    const data = fakeWindow({ initial: '{"keys":true,"tips":false}' });
+    expect(saveSettings({ hint: true })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ keys: true, hint: true });
   });
 });
 
 describe("the dock folded to a strip, in the settings", () => {
   it("reads min: true beside the rest", () => {
-    expect(loadSettings(fakeWindow({ initial: '{"min":true,"hint":true}' }).win)).toEqual({ min: true, hint: true });
+    expect(read('{"min":true,"hint":true}')).toEqual({ min: true, hint: true });
   });
 
   it("counts any other value of min as not folded, and keeps the rest", () => {
     for (const bad of ["false", '"yes"', "1", "null", "[]", "{}"]) {
-      expect(loadSettings(fakeWindow({ initial: `{"min":${bad},"hint":true}` }).win)).toEqual({ hint: true });
+      expect(read(`{"min":${bad},"hint":true}`)).toEqual({ hint: true });
     }
   });
 
   it("is written over the rest, and set to undefined is removed (the dock is back)", () => {
-    const { win, data } = fakeWindow({ initial: '{"hint":true}' });
-    expect(saveSettings(win, { min: true })).toBe(true);
+    const data = fakeWindow({ initial: '{"hint":true}' });
+    expect(saveSettings({ min: true })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ hint: true, min: true });
-    expect(saveSettings(win, { min: undefined })).toBe(true);
+    expect(saveSettings({ min: undefined })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ hint: true });
   });
 
   it("keeps the place of the dock while it is folded", () => {
     const dock = { corner: "bottom-right", dx: 40, dy: 120, up: true };
-    const { win, data } = fakeWindow({ initial: JSON.stringify({ dock }) });
-    saveSettings(win, { min: true });
+    const data = fakeWindow({ initial: JSON.stringify({ dock }) });
+    saveSettings({ min: true });
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock, min: true });
-    expect(loadSettings(win)).toEqual({ dock, min: true });
+    expect(loadSettings()).toEqual({ dock, min: true });
   });
 });
 
@@ -90,21 +98,21 @@ describe("the dock's place with the flag that it stands up", () => {
   const place = { corner: "top-left" as const, dx: 16, dy: 40 };
 
   it("reads up: true with the place, and a place stored without it (before the bar could stand) as flat", () => {
-    expect(loadSettings(fakeWindow({ initial: JSON.stringify({ dock: { ...place, up: true } }) }).win)).toEqual({ dock: { ...place, up: true } });
-    expect(loadSettings(fakeWindow({ initial: JSON.stringify({ dock: place }) }).win)).toEqual({ dock: place });
+    expect(read(JSON.stringify({ dock: { ...place, up: true } }))).toEqual({ dock: { ...place, up: true } });
+    expect(read(JSON.stringify({ dock: place }))).toEqual({ dock: place });
   });
 
   it("counts any other value of up as flat, and keeps the place", () => {
     for (const bad of ['"yes"', "1", "false", "null", "[]"]) {
-      expect(loadSettings(fakeWindow({ initial: `{"dock":{"corner":"top-left","dx":16,"dy":40,"up":${bad}}}` }).win)).toEqual({ dock: place });
+      expect(read(`{"dock":{"corner":"top-left","dx":16,"dy":40,"up":${bad}}}`)).toEqual({ dock: place });
     }
   });
 
   it("is written with the place, and a later place without it removes the flag", () => {
-    const { win, data } = fakeWindow();
-    expect(saveSettings(win, { dock: { ...place, up: true } })).toBe(true);
+    const data = fakeWindow();
+    expect(saveSettings({ dock: { ...place, up: true } })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock: { ...place, up: true } });
-    expect(saveSettings(win, { dock: place })).toBe(true);
+    expect(saveSettings({ dock: place })).toBe(true);
     expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock: place });
   });
 });
@@ -125,7 +133,7 @@ describe("the site's default place of the dock (`data-position`, the `position` 
   });
 
   it("a stored place says nothing of the middle: the person's place is never the start's", () => {
-    const { win } = fakeWindow({ initial: '{"dock":{"corner":"bottom-right","dx":16,"dy":16,"up":true,"mid":true}}' });
-    expect(loadSettings(win)).toEqual({ dock: { corner: "bottom-right", dx: 16, dy: 16, up: true } });
+    fakeWindow({ initial: '{"dock":{"corner":"bottom-right","dx":16,"dy":16,"up":true,"mid":true}}' });
+    expect(loadSettings()).toEqual({ dock: { corner: "bottom-right", dx: 16, dy: 16, up: true } });
   });
 });

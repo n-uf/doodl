@@ -19,7 +19,7 @@
  *   and clamped again when the window is resized.
  */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { icon } from "./icons";
 
 /** How far a press has to move before it is a drag (px). */
@@ -31,9 +31,9 @@ export const MOVE_STEP_BIG = 64;
 export const SCREEN_MARGIN = 8;
 
 /** The size of the window's visible area (the viewport without its scrollbars), in px. */
-export function viewportSize(doc: Document): { width: number; height: number } {
-  const win = doc.defaultView as Window;
-  return { width: doc.documentElement.clientWidth || win.innerWidth, height: doc.documentElement.clientHeight || win.innerHeight };
+export function viewportSize(): { width: number; height: number } {
+  const { clientWidth, clientHeight } = document.documentElement;
+  return { width: clientWidth || window.innerWidth, height: clientHeight || window.innerHeight };
 }
 
 /** `n` kept between `lo` and `hi`; `lo` wins when there is no room for both. */
@@ -101,8 +101,6 @@ export function nudgeKey(event: KeyboardEvent): boolean {
 
 /** Make `piece` draggable by what `options.grab` accepts. Returns a way to take it off again (a drag in progress is cancelled). */
 export function draggable(piece: HTMLElement, options: DraggableOptions): { destroy(): void } {
-  const doc = piece.ownerDocument;
-  const win = doc.defaultView as Window;
   /** Ends the drag that is on (or the press that may become one) without a trace: the piece is put back, the listeners go. */
   let abort: (() => void) | undefined;
 
@@ -117,7 +115,10 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
     const id = event.pointerId;
     const x0 = event.clientX;
     const y0 = event.clientY;
-    let dragging = false;
+    /** What listens to the pointer until the press is over. */
+    const press = new AbortController();
+    /** What holds the page still while the piece is dragged: there is one while it is. */
+    let dragging: AbortController | undefined;
     let moved = false;
     const me = {
       cancel(): void {
@@ -127,17 +128,14 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       },
     };
     const block = (e: Event): void => e.preventDefault();
-    // The one click that ends a drag, if the browser sends one; a second click is the person's.
     const swallowClick = (e: Event): void => {
       e.preventDefault();
       e.stopImmediatePropagation();
-      win.removeEventListener("click", swallowClick, true);
     };
     function stopDragging(): void {
       if (!dragging) return;
-      dragging = false;
-      doc.removeEventListener("selectstart", block, true);
-      win.removeEventListener("wheel", block, true);
+      dragging.abort();
+      dragging = undefined;
       piece.classList.remove("dragging");
       try {
         piece.releasePointerCapture(id);
@@ -148,9 +146,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
     }
     function detach(): void {
       abort = undefined;
-      win.removeEventListener("pointermove", onMove, true);
-      win.removeEventListener("pointerup", onUp, true);
-      win.removeEventListener("pointercancel", onCancel, true);
+      press.abort();
     }
     function onMove(e: PointerEvent): void {
       if (e.pointerId !== id) return;
@@ -160,7 +156,8 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       const dy = e.clientY - y0;
       if (!dragging) {
         if (moved || Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-        dragging = moved = true;
+        moved = true;
+        const { signal } = (dragging = new AbortController());
         active = me;
         options.begin?.();
         piece.classList.add("dragging");
@@ -170,8 +167,8 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
           // The pointer is gone already; the window listeners still see the rest.
         }
         // The page does not select text or scroll under a drag.
-        doc.addEventListener("selectstart", block, true);
-        win.addEventListener("wheel", block, { capture: true, passive: false });
+        document.addEventListener("selectstart", block, { capture: true, signal });
+        window.addEventListener("wheel", block, { capture: true, passive: false, signal });
         // Esc is read on the overlay's own elements (no key listener is added for it): when the focus is on the page, it
         // moves to the grip (the piece itself for a pin), without scrolling. A caret in one of our fields stays.
         const root = piece.getRootNode() as ShadowRoot;
@@ -186,9 +183,10 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       detach();
       if (was) options.end?.("pointer");
       if (moved) {
-        // The click that ends a drag is not a click (it would open the note, press the button under the pointer).
-        win.addEventListener("click", swallowClick, true);
-        win.setTimeout(() => win.removeEventListener("click", swallowClick, true), 50);
+        // The click that ends a drag is not a click (it would open the note, press the button under the pointer). The browser
+        // sends one, if at all, at once: a second click is the person's.
+        window.addEventListener("click", swallowClick, { capture: true, once: true });
+        window.setTimeout(() => window.removeEventListener("click", swallowClick, true), 50);
       }
     }
     function onCancel(e: PointerEvent): void {
@@ -201,13 +199,15 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       me.cancel();
       detach();
     };
-    win.addEventListener("pointermove", onMove, true);
-    win.addEventListener("pointerup", onUp, true);
-    win.addEventListener("pointercancel", onCancel, true);
+    const heard = { capture: true, signal: press.signal };
+    window.addEventListener("pointermove", onMove, heard);
+    window.addEventListener("pointerup", onUp, heard);
+    window.addEventListener("pointercancel", onCancel, heard);
   };
 
-  piece.addEventListener("mousedown", onMouseDown);
-  piece.addEventListener("pointerdown", onDown);
+  const gone = new AbortController();
+  piece.addEventListener("mousedown", onMouseDown, { signal: gone.signal });
+  piece.addEventListener("pointerdown", onDown, { signal: gone.signal });
   const grip = options.keys;
   if (grip) {
     nudges.set(grip, {
@@ -222,8 +222,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
   return {
     destroy() {
       abort?.();
-      piece.removeEventListener("mousedown", onMouseDown);
-      piece.removeEventListener("pointerdown", onDown);
+      gone.abort();
       if (grip) nudges.delete(grip);
     },
   };
@@ -233,13 +232,13 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
  * The grip: a small focusable handle of 2 × 3 dots (`aria-label` says what it moves). Arrow keys move the piece from
  * it; on the dock's (`resets`), Home and Enter put it back.
  */
-export function gripFor(doc: Document, label: string, resets = false): HTMLSpanElement {
-  const made = el<HTMLSpanElement>(doc, "span", { className: "grip", tabIndex: 0 }, icon(doc, "grip", 20));
-  made.setAttribute("role", "button");
-  made.setAttribute("aria-label", label);
-  made.setAttribute("aria-keyshortcuts", `ArrowLeft ArrowRight ArrowUp ArrowDown${resets ? " Home Enter" : ""}`);
-  made.title = `${label} (drag, or use the arrow keys${resets ? "; Home puts it back" : ""})`;
-  return made;
+export function gripFor(label: string, resets = false): HTMLSpanElement {
+  const title = `${label} (drag, or use the arrow keys${resets ? "; Home puts it back" : ""})`;
+  return attrs(el<HTMLSpanElement>("span", { className: "grip", tabIndex: 0, title }, icon("grip", 20)), {
+    role: "button",
+    "aria-label": label,
+    "aria-keyshortcuts": `ArrowLeft ArrowRight ArrowUp ArrowDown${resets ? " Home Enter" : ""}`,
+  });
 }
 
 /** A press on this element is on something to press, not on empty frame: a button, a field, a link. */
@@ -260,8 +259,8 @@ export interface MovableOptions {
 }
 
 export interface Movable {
-  /** Where the piece is from where it was put (px). */
-  shift(): { x: number; y: number };
+  /** The piece is not where it was put. */
+  readonly moved: boolean;
   /** Put it back on screen (after the window or the piece changed size or place). */
   clamp(): void;
   /** Move the piece a little more (kept on screen). */
@@ -275,8 +274,6 @@ export interface Movable {
  * whenever `clamp` is called (the caller placed it again). Not stored: the piece is gone when it closes.
  */
 export function movable(piece: HTMLElement, { grip, handles = [], frame = true, moved }: MovableOptions): Movable {
-  const doc = piece.ownerDocument;
-  const win = doc.defaultView as Window;
   let x = 0;
   let y = 0;
   let sx = 0;
@@ -284,7 +281,7 @@ export function movable(piece: HTMLElement, { grip, handles = [], frame = true, 
   const set = (nx: number, ny: number): void => {
     const rect = piece.getBoundingClientRect();
     if (rect.width || rect.height) {
-      const { width, height } = viewportSize(doc);
+      const { width, height } = viewportSize();
       // Where the piece would be without its shift: the rectangle read now holds it.
       const [bx, by] = [rect.left - x, rect.top - y];
       nx = clampTo(nx, SCREEN_MARGIN - bx, width - SCREEN_MARGIN - (bx + rect.width));
@@ -311,14 +308,17 @@ export function movable(piece: HTMLElement, { grip, handles = [], frame = true, 
       moved?.("settled");
     },
   });
-  win.addEventListener("resize", clamp, { passive: true });
+  const gone = new AbortController();
+  window.addEventListener("resize", clamp, { passive: true, signal: gone.signal });
   return {
-    shift: () => ({ x, y }),
+    get moved() {
+      return x !== 0 || y !== 0;
+    },
     clamp,
     shiftBy: (dx, dy) => set(x + dx, y + dy),
     destroy() {
       drag.destroy();
-      win.removeEventListener("resize", clamp);
+      gone.abort();
     },
   };
 }

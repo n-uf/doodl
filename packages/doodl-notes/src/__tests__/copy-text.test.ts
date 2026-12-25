@@ -2,10 +2,12 @@
  * `copyText`: when the clipboard is asked, with what, and what is tried when it refuses. The clipboard, the page and the
  * old way of copying are stand-ins: a real one is in the end-to-end tests.
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyText } from "../export";
 
 type Way = "write" | "writeText" | "execCommand";
+
+afterEach(() => void vi.unstubAllGlobals());
 
 /** A browser that says this of each way to copy ("missing": it does not have it), and what each was given, in order. */
 function browser(says: Partial<Record<Way, "yes" | "no" | "missing">> & { item?: "missing" | "no promises" }) {
@@ -37,16 +39,16 @@ function browser(says: Partial<Record<Way, "yes" | "no" | "missing">> & { item?:
         }),
   };
   const insecure = says.write === "missing" && says.writeText === "missing";
-  const win = { navigator: insecure ? {} : { clipboard }, ...(says.item === "missing" ? {} : { ClipboardItem }) };
-  const doc = {
+  vi.stubGlobal("window", { navigator: insecure ? {} : { clipboard }, ...(says.item === "missing" ? {} : { ClipboardItem }) });
+  vi.stubGlobal("document", {
     createElement: () => ({ append() {}, setAttribute() {}, style: {}, remove() {}, select(this: { value: string }) { field = this.value; } }),
     execCommand: () => {
       if (says.execCommand !== "yes") return false;
       asked.push(["execCommand", field]);
       return true;
     },
-  };
-  const copy = (text: string | Promise<string>) => copyText(win as unknown as Window & typeof globalThis, doc as unknown as Document, { append() {} } as unknown as ShadowRoot, text);
+  });
+  const copy = (text: string | Promise<string>) => copyText({ append() {} } as unknown as ShadowRoot, text);
   return { copy, asked, clipboard };
 }
 

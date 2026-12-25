@@ -5,7 +5,7 @@
  * badge, the list dot and the marks all show it). An explicit colour, red included, is stored and shown as it is.
  */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import type { Note, NoteKind } from "./notes";
 
 export type Swatch = { name: string; value: string };
@@ -51,12 +51,10 @@ export function pressSwatch(row: ParentNode, color: string): void {
  * at the right end of the row ("esc to close"), for a screen reader nothing (the field's description says it), hidden
  * when the row is narrow and on touch-only devices (it is the `.esc-tip` of the style sheet).
  */
-export function swatches(doc: Document, current: string, onPick: (color: string) => void, tip?: string): HTMLDivElement {
-  const row = el<HTMLDivElement>(doc, "div", { className: "swatches" });
-  row.setAttribute("role", "group");
-  row.setAttribute("aria-label", "Colour");
+export function swatches(current: string, onPick: (color: string) => void, tip?: string): HTMLDivElement {
+  const row = attrs(el<HTMLDivElement>("div", { className: "swatches" }), { role: "group", "aria-label": "Colour" });
   const buttons = COLORS.map(({ name, value }) => {
-    const swatch = el<HTMLButtonElement>(doc, "button", {
+    const swatch = el<HTMLButtonElement>("button", {
       type: "button",
       className: "swatch",
       title: name,
@@ -66,15 +64,10 @@ export function swatches(doc: Document, current: string, onPick: (color: string)
       },
     });
     swatch.style.setProperty("--c", value);
-    swatch.setAttribute("aria-label", name);
-    return swatch;
+    return attrs(swatch, { "aria-label": name });
   });
   row.append(...buttons);
   pressSwatch(row, current);
-  if (tip) {
-    const quiet = el<HTMLSpanElement>(doc, "span", { className: "esc-tip", textContent: tip });
-    quiet.setAttribute("aria-hidden", "true");
-    row.append(quiet);
-  }
+  if (tip) row.append(attrs(el("span", { className: "esc-tip", textContent: tip }), { "aria-hidden": "true" }));
   return row;
 }

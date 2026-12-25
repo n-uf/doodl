@@ -33,7 +33,7 @@
 
 import { CURSORS, createDocument, cursorToCss, mountView, selectTool } from "@n-uf/doodl";
 import type { Point, ShapeStyle } from "@n-uf/doodl";
-import { drawingTools } from "@n-uf/doodl/shapes";
+import { arrowTool, ellipseTool, freehandTool, lineTool, rectTool } from "@n-uf/doodl/shapes";
 import { el } from "./dom";
 import { DRAG_THRESHOLD, viewportSize } from "./drag";
 import { moveMark, schema } from "./marks";
@@ -68,7 +68,6 @@ export interface LiveGesture {
 }
 
 export interface DrawSessionOptions {
-  doc: Document;
   /** Where the canvas goes: the overlay's shadow root. The tools and colours are the dock's. */
   root: ShadowRoot;
   /** The tool and the colour to start with (default: the pen, red). */
@@ -176,18 +175,25 @@ type ToolContext = Parameters<Begin>[0];
 type PointerAt = Parameters<Begin>[1];
 type Gesture = NonNullable<ReturnType<Begin>>;
 
+/** The tools that draw a mark (see `SessionTool`): a note's text is highlighted by the browser's own selection, so the core's highlighter is not one. */
+const DRAWING_TOOLS = [rectTool, ellipseTool, lineTool, arrowTool, freehandTool];
+
 /** The one page of the session's document. */
 const PAGE = "main";
 /** How far (px) from its line a mark is still hit: the reach of the core's select tool. */
 const HIT_TOLERANCE = 6;
 
 export function startDrawSession(options: DrawSessionOptions): DrawSession {
-  const { doc: page, root } = options;
-  const win = page.defaultView as Window & typeof globalThis;
-
-  let size = viewportSize(page);
-  const canvas = el<HTMLCanvasElement>(page, "canvas", { className: "draw", ...size });
+  const { root } = options;
+  let size = viewportSize();
+  const canvas = el<HTMLCanvasElement>("canvas", { className: "draw", ...size });
   root.append(canvas);
+
+  /** Everything the session listens to goes with it. */
+  const gone = new AbortController();
+  const { signal } = gone;
+  /** On the window: before the page, and never in the way of its scrolling. */
+  const heard = { capture: true, passive: true, signal };
 
   // ── What is going on ──
   /** What a press off the marks does, see `OffMark`. */
@@ -322,12 +328,12 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     // (With a drawing tool this says whether a press is the select tool's.)
     hoverCursor: (ctx, event) => core.hoverCursor!(ctx, event) ?? (inFrame(event.point) ? CURSOR_MARK : null),
   };
-  const drawn = drawingTools.map((tool): (typeof drawingTools)[number] => ({
+  const drawn = DRAWING_TOOLS.map((tool): (typeof DRAWING_TOOLS)[number] => ({
     ...tool,
     begin(ctx: ToolContext, event: PointerAt): Gesture | null {
       const gesture = swallowed ? null : (tool.begin?.(ctx, event) ?? null);
       if (!gesture) return null;
-      const scroll = { x: win.scrollX, y: win.scrollY };
+      const scroll = { x: window.scrollX, y: window.scrollY };
       let at = event;
       stroke = true;
       live("start", "draw", event);
@@ -338,7 +344,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
           live("move", "draw", next);
         },
         up(next) {
-          const scrolled = win.scrollX !== scroll.x || win.scrollY !== scroll.y;
+          const scrolled = window.scrollX !== scroll.x || window.scrollY !== scroll.y;
           if (scrolled) gesture.cancel();
           else gesture.up(next);
           const small = clickOutside && marks().every((mark) => isSmall(mark));
@@ -475,7 +481,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   let frame = 0;
   const onScroll = (): void => {
     if (stroke || frame) return;
-    frame = win.requestAnimationFrame(() => {
+    frame = window.requestAnimationFrame(() => {
       frame = 0;
       if (stroke || !editing()) return;
       reproject();
@@ -486,7 +492,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   // Capturing: the scroll of an element does not bubble, but a capturing listener on the window sees it (and the
   // page's own), so one listener serves the page and every scroller around a mark, for the session's life.
-  win.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("scroll", onScroll, heard);
 
   // ── Scroll rule 1 ──
   // Non-passive, for as long as the session lives: it cancels the wheel during a stroke, and forwards it otherwise.
@@ -496,8 +502,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     const unit = event.deltaMode ? 16 : 1; // lines (or pages: near enough) or pixels
     // The innermost scroller that moves takes the wheel; when none can (all at their end), the page scrolls. An axis
     // that is `hidden` is not scrolled by a wheel (0), so a carousel does not take a vertical wheel.
-    for (const scroller of scrollersAt(page, root.host, event.clientX, event.clientY)) {
-      const { overflowX, overflowY } = win.getComputedStyle(scroller);
+    for (const scroller of scrollersAt(root.host, event.clientX, event.clientY)) {
+      const { overflowX, overflowY } = window.getComputedStyle(scroller);
       const [x, y] = [scroller.scrollLeft, scroller.scrollTop];
       // `instant`: a scroller with `scroll-behavior: smooth` moves at once, so what happened can be told here.
       scroller.scrollBy({
@@ -508,7 +514,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (scroller.scrollLeft !== x || scroller.scrollTop !== y) return event.preventDefault();
     }
   };
-  canvas.addEventListener("wheel", onWheel, { passive: false });
+  canvas.addEventListener("wheel", onWheel, { passive: false, signal });
 
   // ── The press, and the end of a gesture ──
   /** The press that is going on does not take the focus (a comment being typed keeps its caret). */
@@ -583,7 +589,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (byTouch && event.button === 0 && !edit && !stroke) onTap(event);
     if (keepsFocus) event.preventDefault();
   };
-  canvas.addEventListener("mousedown", onMouseDown);
+  canvas.addEventListener("mousedown", onMouseDown, { signal });
 
   /** After the view has read an event: what the gesture that ended in it means for the notes. */
   const settle = (): void => {
@@ -602,14 +608,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   // (Registered after the view's own on the same element, so each runs after it. `pointermove`: a release that nobody saw, outside
   // the window, is found out by the next move, and the view ends its gesture then; see `onMove` too.)
-  const after = ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"] as const;
   const onAfter = (event: PointerEvent): void => {
     settle();
     if (event.type !== "pointerdown") return;
     byTouch = event.pointerType === "touch" || event.pointerType === "pen";
     if (!destroyed) setCursor();
   };
-  for (const type of after) canvas.addEventListener(type, onAfter);
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"] as const) canvas.addEventListener(type, onAfter, { signal });
 
   // The pointer, while the marks are shown for editing: the cursor of what it is over, and what the canvas takes.
   const onMove = (event: MouseEvent): void => {
@@ -618,13 +623,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (edit) {
       // The button is up and the release never came, nor a move on the canvas that says so (the view ends the gesture at one): it is
       // replayed for the view, which keeps the mark where it is now.
-      if (!down) canvas.dispatchEvent(new win.PointerEvent("pointerup", { pointerId, pointerType: "mouse", clientX: last.x, clientY: last.y }));
+      if (!down) canvas.dispatchEvent(new window.PointerEvent("pointerup", { pointerId, pointerType: "mouse", clientX: last.x, clientY: last.y }));
       return;
     }
     if (editing()) route();
     setCursor();
   };
-  win.addEventListener("mousemove", onMove, { capture: true, passive: true });
+  window.addEventListener("mousemove", onMove, heard);
   const onPress = (event: MouseEvent): void => {
     down = event.buttons !== 0;
   };
@@ -635,16 +640,16 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     down = false;
     if (editing()) route();
   };
-  win.addEventListener("mousedown", onPress, { capture: true, passive: true });
-  win.addEventListener("mouseup", onRelease, { capture: true, passive: true });
+  window.addEventListener("mousedown", onPress, heard);
+  window.addEventListener("mouseup", onRelease, heard);
 
   const onResize = (): void => {
-    size = viewportSize(page);
+    size = viewportSize();
     view.resize(size);
     // The page may have reflowed: the marks shown for editing follow their content (the notes layer places first).
     if (editing()) onScroll();
   };
-  win.addEventListener("resize", onResize, { passive: true });
+  window.addEventListener("resize", onResize, { passive: true, signal });
   setCursor();
 
   return {
@@ -699,15 +704,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      if (frame) win.cancelAnimationFrame(frame);
-      canvas.removeEventListener("wheel", onWheel);
-      canvas.removeEventListener("mousedown", onMouseDown);
-      for (const type of after) canvas.removeEventListener(type, onAfter);
-      win.removeEventListener("scroll", onScroll, true);
-      win.removeEventListener("mousemove", onMove, true);
-      win.removeEventListener("mousedown", onPress, true);
-      win.removeEventListener("mouseup", onRelease, true);
-      win.removeEventListener("resize", onResize);
+      if (frame) window.cancelAnimationFrame(frame);
+      gone.abort();
       view.destroy();
       doc.destroy();
       canvas.remove();

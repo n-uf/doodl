@@ -80,7 +80,7 @@
     "./dist/doodl-notes-anywhere.js"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsup",
+    "build": "node scripts/minify-css.mjs && rm -rf dist && tsup",
     "size": "node scripts/size-check.mjs",
     "brief": "node scripts/print-brief.mjs",
     "check": "pnpm typecheck && pnpm test",

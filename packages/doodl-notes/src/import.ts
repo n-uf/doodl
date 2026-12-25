@@ -17,12 +17,11 @@
  */
 
 import { guardKeys } from "./comment";
-import { el } from "./dom";
-import { gripFor, movable } from "./drag";
+import { attrs, el } from "./dom";
 import { parseNotes } from "./notes";
 import type { NotesDocument } from "./notes";
 import { withoutStatus } from "./storage";
-import { ESCAPE_KEY, action } from "./ui";
+import { ESCAPE_KEY, action, createDialogFrame } from "./ui";
 
 export interface MergeResult {
   /** The notes after the merge (the same document, when the text was not a notes file). */
@@ -89,7 +88,6 @@ export function mergeNotes(current: NotesDocument, text: string): MergeResult {
 }
 
 export interface ImportPanelOptions {
-  doc: Document;
   /** Where the panel goes: the overlay's stack of panels above the dock. */
   root: ParentNode;
   /** Gets the text of the file or the paste. Returns whether it worked, and what to tell the person. */
@@ -102,32 +100,26 @@ export interface ImportPanelOptions {
  * The panel: a header, a file picker, a field for pasted JSON, and a line for the result. It is moved by its header
  * or its frame (not stored). Returns a way to remove it, and to put it back on screen.
  */
-export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptions): { destroy(): void; clamp(): void } {
-  const grip = gripFor(doc, "Move the import panel");
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, doc.createTextNode("Import notes"));
-  const file = el<HTMLInputElement>(doc, "input", { type: "file", accept: ".json,application/json" });
-  const field = el<HTMLTextAreaElement>(doc, "textarea", { rows: 5, placeholder: "Or paste notes JSON here", dir: "auto" });
-  const message = el<HTMLDivElement>(doc, "div", { className: "status" });
+export function openImportPanel({ root, onText, onClose }: ImportPanelOptions): { destroy(): void; clamp(): void } {
+  const file = el<HTMLInputElement>("input", { type: "file", accept: ".json,application/json" });
+  const field = el<HTMLTextAreaElement>("textarea", { rows: 5, placeholder: "Or paste notes JSON here", dir: "auto" });
+  const message = attrs(el<HTMLDivElement>("div", { className: "status" }), { role: "alert" });
   // What is typed here is not the page's: it stays inside the overlay (Escape goes on to the overlay's own listener).
   guardKeys(field);
   const form = el<HTMLFormElement>(
-    doc,
     "form",
     { className: "import" },
-    head,
     file,
     field,
     message,
     el(
-      doc,
       "div",
       { className: "actions" },
-      action(doc, "Close", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => onClose() }),
-      action(doc, "Import", { kind: "primary", type: "submit" }),
+      action("Close", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => onClose() }),
+      action("Import", { kind: "primary", type: "submit" }),
     ),
   );
-  form.setAttribute("aria-label", "Import notes");
-  message.setAttribute("role", "alert");
+  const frame = createDialogFrame({ box: form, label: "Import notes", grip: "Move the import panel", head: ["Import notes"] });
 
   const run = (text: string): void => {
     const result = onText(text);
@@ -147,14 +139,12 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
     else message.textContent = "Choose a file or paste JSON first.";
   };
   root.append(form);
-  const move = movable(form, { grip, handles: [head] });
   field.focus({ preventScroll: true });
   return {
     destroy() {
       open = false;
-      move.destroy();
-      form.remove();
+      frame.destroy();
     },
-    clamp: move.clamp,
+    clamp: frame.move.clamp,
   };
 }

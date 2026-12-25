@@ -12,14 +12,29 @@ import type { Note, NoteTarget, PlacementMode } from "./notes";
  * A note's target as `resolveTargets` wants it. A `fixed` note records its anchor's box in viewport px, and resolving
  * compares document px (the distance of a quote to the box): the box is moved by the page's scroll, here, now.
  */
-export function resolvable({ mode, target }: Pick<Note, "mode" | "target">, win: Window): NoteTarget {
-  return mode === "fixed" ? { ...target, box: { ...target.box, x: target.box.x + win.scrollX, y: target.box.y + win.scrollY } } : target;
+export function resolvable({ mode, target }: Pick<Note, "mode" | "target">): NoteTarget {
+  return mode === "fixed" ? { ...target, box: { ...target.box, x: target.box.x + window.scrollX, y: target.box.y + window.scrollY } } : target;
 }
 
 const SCROLLS = /auto|scroll/;
 
 /** Can a user scroll along an axis whose `overflow` is this? (`hidden` can be scrolled by a script only.) */
 export const scrolls = (overflow: string): boolean => SCROLLS.test(overflow);
+
+/** Is a press on the scrollbar of the element it is on (the page's, for the page itself)? Beyond its client box, on the side the bars are. */
+export function isOnScrollbar({ target, clientX, clientY, offsetX, offsetY }: MouseEvent): boolean {
+  if (!(target instanceof Element)) return false;
+  const page = document.documentElement;
+  if (target === page || target === document.body) return clientX >= page.clientWidth || clientY >= page.clientHeight;
+  // The press in the element's own px (a scaled or rotated element too), from its padding edge. A bar is there when the
+  // element's size, less its borders, is more than its client box (a press on a border is not on a bar).
+  const box = target as HTMLElement;
+  // (An inline element, a link or a span, has no client box but a real offset size: it has no bar.)
+  if (!box.clientWidth || !box.clientHeight) return false;
+  const vertical = box.offsetWidth - 2 * box.clientLeft - box.clientWidth > 0;
+  const horizontal = box.offsetHeight - 2 * box.clientTop - box.clientHeight > 0;
+  return (vertical && offsetX >= box.clientWidth) || (horizontal && offsetY >= box.clientHeight);
+}
 
 /** What holds an anchor: its placement mode, and the scrollers around it (they move and clip it). */
 export interface Pin {
@@ -54,7 +69,8 @@ export function pinOf(anchor: Element, self = false): Pin {
  * The scrollers a point of the viewport is in, innermost first: those of the top-most element there (not the overlay
  * `host`), the element itself included, the way the browser would scroll them.
  */
-export function scrollersAt(doc: Document, host: Element, x: number, y: number): Element[] {
+export function scrollersAt(host: Element, x: number, y: number): Element[] {
+  const page = host.ownerDocument;
   // (With nothing there, `body` has no scrollers.)
-  return pinOf(doc.elementsFromPoint(x, y).find((n) => n !== host) ?? doc.body, true).scrollers;
+  return pinOf(page.elementsFromPoint(x, y).find((n) => n !== host) ?? page.body, true).scrollers;
 }

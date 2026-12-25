@@ -17,11 +17,11 @@
  * goes to the row that took the place of the one deleted (or the one before it, for the last), or to × when none is left.
  */
 
-import { el } from "./dom";
-import { gripFor, movable } from "./drag";
+import { attrs, el } from "./dom";
 import { icon } from "./icons";
 import type { Note } from "./notes";
 import { colorOf } from "./palette";
+import { action, closeButton, createDialogFrame } from "./ui";
 
 /** What the list shows (given again to `update` when it changes). */
 export interface NoteListData {
@@ -36,7 +36,6 @@ export interface NoteListData {
 }
 
 export interface NoteListOptions extends NoteListData {
-  doc: Document;
   /** Where the panel goes: the overlay's stack of panels above the dock. */
   root: ParentNode;
   onPick(id: string): void;
@@ -62,19 +61,22 @@ export interface NoteList {
   rect(): DOMRect;
 }
 
-export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose, onMoved, ...first }: NoteListOptions): NoteList {
+export function openNoteList({ root, onPick, onDelete, onDeleteAll, onClose, onMoved, ...first }: NoteListOptions): NoteList {
   /** One element for each note: the row, with its note's button first and its trash button, if it has one, second. */
   let rows: HTMLDivElement[] = [];
-  const count = el<HTMLSpanElement>(doc, "span", { className: "muted" });
-  const grip = gripFor(doc, "Move the list of notes");
-  const deleteAll = el<HTMLButtonElement>(doc, "button", { type: "button", className: "quiet danger delete-all", textContent: "Delete all", onclick: onDeleteAll });
-  deleteAll.setAttribute("aria-label", "Delete all notes");
-  const close = el<HTMLButtonElement>(doc, "button", { type: "button", className: "quiet close-list", title: "Close notes list", onclick: onClose }, icon(doc, "close", 16));
-  close.setAttribute("aria-label", "Close notes list");
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, doc.createTextNode("Notes on this page"), count, deleteAll, close);
-  const list = el<HTMLDivElement>(doc, "div", { className: "list" }, head);
-  list.setAttribute("role", "dialog");
-  list.setAttribute("aria-label", "Notes");
+  const count = el<HTMLSpanElement>("span", { className: "muted" });
+  const deleteAll = attrs(action("Delete all", { kind: "quiet", name: "danger delete-all", onclick: onDeleteAll }), { "aria-label": "Delete all notes" });
+  const close = closeButton("close-list", "Close notes list", onClose);
+  const list = el<HTMLDivElement>("div", { className: "list" });
+  const { head, move, contains, destroy } = createDialogFrame({
+    box: list,
+    label: "Notes",
+    grip: "Move the list of notes",
+    head: ["Notes on this page", count, deleteAll, close],
+    // (The list scrolls, and its scrollbar is its own edge: only the header moves it.)
+    frame: false,
+    moved: () => onMoved?.(),
+  });
 
   /** What the rows are made of but their words and dots: when only those change, the rows are kept (a click under the pointer is not lost). */
   let shape = "";
@@ -99,25 +101,22 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
     words = [];
     ids = notes.map((note) => note.id);
     rows = notes.map((note, index) => {
-      const dot = el<HTMLElement>(doc, "i", { className: "dot" });
+      const dot = el<HTMLElement>("i", { className: "dot" });
       dot.style.setProperty("--c", colorOf(note));
-      const snip = el(doc, "span", { className: "snip", textContent: snippet(note) });
+      const snip = el("span", { className: "snip", textContent: snippet(note) });
       words.push({ dot, snip });
       const state = stateOf(note);
       const pick = el<HTMLButtonElement>(
-        doc,
         "button",
         { type: "button", className: "quiet pick", onclick: () => onPick(note.id) },
         dot,
-        el(doc, "b", { textContent: String(index + 1) }),
+        el("b", { textContent: String(index + 1) }),
         snip,
-        ...(state ? [el(doc, "span", { className: "muted", textContent: state })] : []),
+        ...(state ? [el("span", { className: "muted", textContent: state })] : []),
       );
-      const trash = deletable(note)
-        ? el<HTMLButtonElement>(doc, "button", { type: "button", className: "quiet trash", title: "Delete", onclick: () => onDelete(note.id) }, icon(doc, "trash", 16))
-        : undefined;
-      trash?.setAttribute("aria-label", `Delete note ${index + 1}`);
-      return el<HTMLDivElement>(doc, "div", { className: "row" }, pick, ...(trash ? [trash] : []));
+      const trash = (): HTMLElement =>
+        attrs(el<HTMLButtonElement>("button", { type: "button", className: "quiet trash", title: "Delete", onclick: () => onDelete(note.id) }, icon("trash", 16)), { "aria-label": `Delete note ${index + 1}` });
+      return el<HTMLDivElement>("div", { className: "row" }, pick, ...(deletable(note) ? [trash()] : []));
     });
     deleteAll.disabled = !notes.some(deletable);
     count.textContent = String(notes.length + unsupported.length);
@@ -125,19 +124,14 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
       head,
       ...rows,
       // The comment is cut short by the style sheet, whatever its length; a note of a newer kind may hold anything, and only a string is shown.
-      ...unsupported.map((textContent) => el(doc, "p", { className: "muted", textContent })),
+      ...unsupported.map((textContent) => el("p", { className: "muted", textContent })),
     );
   };
   render(first);
   root.append(list);
-  // (The list scrolls, and its scrollbar is its own edge: only the header moves it.)
-  const move = movable(list, { grip, handles: [head], frame: false, moved: () => onMoved?.() });
   (rows[0]?.firstElementChild as HTMLElement | undefined ?? close).focus({ preventScroll: true });
   return {
-    destroy() {
-      move.destroy();
-      list.remove();
-    },
+    destroy,
     clamp: move.clamp,
     update(data) {
       // Only words and colours changed (a comment typed): the rows stay, with the focus and the pointer on them.
@@ -160,7 +154,7 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
         ((rows[0]?.firstElementChild as HTMLElement | undefined) ?? close).focus({ preventScroll: true });
       }
     },
-    contains: (node) => (node ? list.contains(node) : false),
+    contains,
     rect: () => list.getBoundingClientRect(),
   };
 }

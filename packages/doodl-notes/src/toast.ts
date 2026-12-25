@@ -10,7 +10,7 @@
  * now. A screen reader is told the text once: only the text is the live region, not the buttons.
  */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { icon } from "./icons";
 import { action } from "./ui";
 
@@ -54,13 +54,10 @@ export interface Toast {
   destroy(): void;
 }
 
-export function createToast(doc: Document, onHide?: () => void): Toast {
-  const win = doc.defaultView as Window;
-  const text = el<HTMLSpanElement>(doc, "span", { className: "msg" });
-  text.setAttribute("role", "status");
-  const close = el<HTMLButtonElement>(doc, "button", { type: "button", className: "x", title: "Close" }, icon(doc, "close", 12));
-  close.setAttribute("aria-label", "Close message");
-  const element = el<HTMLDivElement>(doc, "div", { className: "toast", hidden: true });
+export function createToast(onHide?: () => void): Toast {
+  const text = attrs(el<HTMLSpanElement>("span", { className: "msg" }), { role: "status" });
+  const close = attrs(el<HTMLButtonElement>("button", { type: "button", className: "x", title: "Close" }, icon("close", 12)), { "aria-label": "Close message" });
+  const element = el<HTMLDivElement>("div", { className: "toast", hidden: true });
 
   let timer: number | undefined;
   let left = 0;
@@ -68,7 +65,7 @@ export function createToast(doc: Document, onHide?: () => void): Toast {
   let held = false;
 
   const stopTimer = (): void => {
-    if (timer !== undefined) win.clearTimeout(timer);
+    if (timer !== undefined) window.clearTimeout(timer);
     timer = undefined;
   };
   const hide = (): void => {
@@ -81,7 +78,7 @@ export function createToast(doc: Document, onHide?: () => void): Toast {
   const run = (): void => {
     stopTimer();
     startedAt = Date.now();
-    timer = win.setTimeout(hide, left);
+    timer = window.setTimeout(hide, left);
   };
   const hold = (): void => {
     if (element.hidden || held) return;
@@ -125,7 +122,7 @@ export function createToast(doc: Document, onHide?: () => void): Toast {
       focused = false;
       held = false;
       text.textContent = message;
-      const button = act ? action(doc, act.label, { name: "act", onclick: () => (act.run(), hide()) }) : undefined;
+      const button = act ? action(act.label, { name: "act", onclick: () => (act.run(), hide()) }) : undefined;
       element.replaceChildren(text, ...(button ? [button] : []), close);
       element.dataset.kind = kind;
       element.hidden = false;

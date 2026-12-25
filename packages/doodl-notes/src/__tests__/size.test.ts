@@ -3,7 +3,9 @@
  * `pnpm size` (`scripts/size-check.mjs`): builds are made from source, in a
  * cache folder, so no `pnpm build` has to run first.
  */
-import { join } from "node:path";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Options } from "tsup";
 import { describe, expect, it } from "vitest";
@@ -40,6 +42,14 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.embed.code.split("\n").slice(0, 2)).toEqual([`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`, "Required Notice: Copyright (c) 2026 n-uf */"]);
   }, 120_000);
 
+  // (A page that names no charset may be read as Windows-1252: a raw "⌥" would show as "âŒ¥" there.)
+  it("has nothing but ASCII in doodl-notes.js, so it reads the same in a page of any charset", async () => {
+    const { embed } = (await script.measure()) as { embed: { code: string } };
+    expect([...embed.code].filter((ch) => ch.codePointAt(0)! > 0x7f)).toEqual([]);
+    // (The characters are there, escaped.)
+    expect(embed.code).toContain("\\u2325");
+  }, 120_000);
+
   it("signs both script files, and nothing else", () => {
     const signed = (config as Options[]).filter((each) => each.esbuildPlugins?.some((plugin) => plugin.name === "sign-scripts"));
     expect(signed.map((each) => Object.keys(each.entry as object))).toEqual([["doodl-notes-anywhere"], ["doodl-notes"]]);
@@ -59,13 +69,17 @@ describe("size budgets (gzip, minified)", () => {
     const { embed } = (await script.measure()) as { embed: { files: { file: string; bytes: number }[] } };
     const files = embed.files.map(({ file }) => file);
     // The list tells the files of the core apart, or the check below would pass on anything.
-    expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "text-layer/extract.ts", "notes/overlay.ts"]));
-    for (const file of ["shapes/polygon.ts", "shapes/text.ts", "shapes/text-markup.ts", "shapes/organic-marker.ts", "history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "text-layer/search.ts", "text-layer/bind.ts", "text-layer/caret.ts", "state/parse.ts", "export/to-svg.ts"]) {
+    expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "notes/overlay.ts"]));
+    for (const file of [
+      ...["polygon", "text", "text-markup", "organic-marker", "presets/standard", "presets/standard-shapes", "presets/standard-tools", "tools/highlighter-tool"].map((name) => `shapes/${name}.ts`),
+      ...["extract", "text-layer-index", "search", "bind", "caret"].map((name) => `text-layer/${name}.ts`),
+      ...["history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "state/parse.ts", "export/to-svg.ts"],
+    ]) {
       expect(script.UNUSED_CORE.test(file), file).toBe(true);
     }
     expect(files.filter((file) => script.UNUSED_CORE.test(file))).toEqual([]);
     // The names of what is there prove the point from the other side: what only those parts say is nowhere in the file.
-    expect(files.filter((file) => /polygon|text-markup|organic|history\/|keyboard|effects|search|bind/.test(file))).toEqual([]);
+    expect(files.filter((file) => /polygon|text-markup|text-layer|organic|history\/|keyboard|effects|search|bind/.test(file))).toEqual([]);
   }, 120_000);
 
   // A production build of an app that uses `<DoodlNotes />` keeps only the wrapper: the `import()` of the overlay is
@@ -96,6 +110,27 @@ describe("the core is imported by name only", () => {
     expect(script.coreNamespaceImports(`import { mountView } from "${core}";`)).toEqual([]);
     expect(script.coreNamespaceImports(`import type { BaseShape } from "${core}";`)).toEqual([]);
     expect(script.coreNamespaceImports(`import ${star} as ns from "${core}-react";`)).toEqual([]);
+  });
+
+  // (A build beside the check makes files and takes them away while the package is walked.)
+  it("walks past tsup's own short-lived file, and past what went while it walked", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "doodl-notes-walk-"));
+    try {
+      await mkdir(join(dir, "src"));
+      await writeFile(join(dir, "src", "kept.ts"), "export {};");
+      await writeFile(join(dir, "tsup.config.bundled_abc123.mjs"), "export {};");
+      // (Listed in its folder, and not there when it is read.)
+      await symlink(join(dir, "gone"), join(dir, "gone.ts"));
+      const names = async (from: string) => {
+        const found: string[] = [];
+        for await (const { file } of script.walk(from)) found.push(relative(dir, file));
+        return found;
+      };
+      expect(await names(dir)).toEqual([join("src", "kept.ts")]);
+      expect(await names(join(dir, "gone"))).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("has no namespace import of the core anywhere in the package", async () => {
@@ -144,7 +179,8 @@ describe("the core is reached by its package name only", () => {
   it("has none in the package source, and the built package code and /format entry import only what they may", async () => {
     expect(await script.findStrayCoreImports()).toEqual([]);
     const sizes = await script.measure();
-    expect(script.strayBundleImports(sizes.lib.code, [core, `${core}/shapes`, `${core}/text-layer`])).toEqual([]);
+    expect(script.CORE_ENTRIES).toEqual([core, `${core}/shapes`]);
+    expect(script.strayBundleImports(sizes.lib.code, script.CORE_ENTRIES)).toEqual([]);
     expect(script.strayBundleImports(sizes.format.code, [])).toEqual([]);
     // The React entry (as a production build leaves it) imports react, and nothing else: no core, no deep path.
     expect(script.strayBundleImports(sizes.react.code, ["react"])).toEqual([]);

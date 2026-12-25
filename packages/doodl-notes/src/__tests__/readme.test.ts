@@ -49,9 +49,9 @@ describe("the README", () => {
 
   it("has every option and every member of the handle", () => {
     const options = section("## Options");
-    for (const option of members("../overlay.ts", "MountOptions")) expect(options, option).toContain(`| \`${option}\` |`);
+    for (const option of members("../overlay-state.ts", "MountOptions")) expect(options, option).toContain(`| \`${option}\` |`);
     const handle = section("### The handle");
-    const all = members("../overlay.ts", "NotesOverlay");
+    const all = members("../overlay-state.ts", "NotesOverlay");
     expect(all).toContain("unmount");
     for (const member of all) expect(handle, member).toMatch(new RegExp(`\`${member}(\\(\\w*\\))?\``));
   });

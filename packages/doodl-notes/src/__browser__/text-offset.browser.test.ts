@@ -1,11 +1,10 @@
 /**
- * The core's `extractTextInShape` over a scrolled page (stage 0 report, check 2).
+ * `wordsUnder` over a scrolled page (stage 0 report, check 2).
  *
- * The offset the core wants is the canvas's top-left in the text layer:
- * `{ x: canvasRect.left - layerRect.left, y: canvasRect.top - layerRect.top }`.
- * (Version 1 wanted the opposite.) The other sign returns an empty string
- * without an error. A `position: fixed` canvas at (0, 0) sits over the page, as
- * the overlay's does, so canvas coordinates are viewport coordinates.
+ * A mark is in the px of the canvas, and the text is where the browser has it in
+ * the window: the canvas's top-left brings the two together. A `position: fixed`
+ * canvas at (0, 0) sits over the page, as the overlay's does, so canvas
+ * coordinates are viewport coordinates.
  *
  * Three scroll positions x two viewports (1440 and 390 wide), and the whole file
  * runs at a device pixel ratio of 1 and of 2 (see vitest.browser.config.ts):
@@ -13,9 +12,8 @@
  */
 
 import { createRect } from "@n-uf/doodl/shapes";
-import { createTextLayerIndex, extractTextInShape } from "@n-uf/doodl/text-layer";
 import { afterEach, describe, expect, inject, it } from "vitest";
-import { schema } from "../marks";
+import { wordsUnder } from "../words";
 import { boxOf, loadPage, type LoadedPage } from "./harness";
 import baseHtml from "./fixtures/fixture.html?raw";
 
@@ -58,19 +56,15 @@ for (const [width, height] of [
 
       // A rectangle drawn around the button, in canvas coordinates.
       const c = cta.getBoundingClientRect();
-      const shape = createRect({ x: c.left - 6, y: c.top - 6, width: c.width + 12, height: c.height + 12, style: {} });
+      const box = { x: c.left - 6, y: c.top - 6, width: c.width + 12, height: c.height + 12 };
 
-      // The anchor is the card; the canvas's top-left, from the card's, is the offset.
-      const layer = cta.closest(".plan") as HTMLElement;
-      const layerRect = layer.getBoundingClientRect();
-      const canvasRect = canvas.getBoundingClientRect();
-      const offset = { x: canvasRect.left - layerRect.left, y: canvasRect.top - layerRect.top };
+      // The anchor is the card.
+      const card = cta.closest(".plan")!;
+      const read = (mark: typeof box) => wordsUnder(card, [createRect({ ...mark, style: {} })], canvas);
+      expect(read(box)).toBe(WORDS);
 
-      const read = (at: { x: number; y: number }) => extractTextInShape(createTextLayerIndex(layer, { offset: at }), shape, schema);
-      expect(read(offset)).toBe(WORDS);
-
-      // The other way round (the layer's place on the canvas) is the wrong one.
-      expect(read({ x: -offset.x, y: -offset.y })).not.toBe(WORDS);
+      // The same mark in document px is somewhere else.
+      expect(read({ ...box, y: box.y + win.scrollY })).not.toBe(WORDS);
     });
   });
 }
