@@ -22,13 +22,18 @@ flowchart TD
 | `hooks/use-pdf-find.ts` | search over the mounted text layers, the active match, and its highlights |
 | `hooks/use-pdf-text-layer.ts` | finding react-pdf's text layer element |
 | `hooks/use-pdf-viewport-scale.ts`, `fit-scale.ts`, `use-cycling-fit-mode.ts` | zoom and fit |
-| `components/pdf-annotation-page.tsx` | one page: react-pdf's, and the layer over it |
-| `components/pdf-annotation-viewer.tsx` | the document's pages, one at a time or all |
+| `components/pdf-annotation-page-core.tsx` | one page: react-pdf's, and the layer over it |
+| `components/pdf-annotation-viewer-core.tsx` | the document's pages, one at a time or all |
+| `components/pdf-annotation-page.tsx`, `pdf-annotation-viewer.tsx` | the same two for `/components`, with the stylesheets (until 28.1.0) |
+| `unstyled/index.ts` | the `/unstyled` entry: the page, the viewer and the worker helpers, without CSS |
+| `utils/annotation-display.ts` | re-exports of `@n-uf/doodl-react`'s labels, icons and order |
 | `components/find-bar.tsx`, `pdf-zoom-controls.tsx` | optional controls |
 
 ## Rules
 
-- **The main entry is SSR-safe.** What imports `react-pdf` is only in `/components`.
+- **The main entry is SSR-safe.** What imports `react-pdf` is only in `/components` and `/unstyled`.
+- **CSS comes in by `/components` only.** No `-core` module imports a stylesheet, nor what it imports
+  (`unstyled-bundle.test.ts`). The two wrappers with the stylesheets are in `sideEffects`, so no bundler drops them.
 - **One document.** The viewer hands its document to every page, and binds the keys, settings and events once.
   A page that is not mounted keeps its shapes and its undo.
 - **An undo for each page.** `usePdfAnnotations` and the viewer's own document use `history: { mode: "per-page" }`, and in
