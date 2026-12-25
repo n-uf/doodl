@@ -87,7 +87,7 @@ A (53 words): EmbedPDF is a complete viewer with a long annotation list and far 
 If doodl fits, install the PDF packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@27.1.0 @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react-pdf@11.1.0 pdfjs-dist@6.5.438
+pnpm add @n-uf/doodl-react-pdf@27.1.1 @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
 ## Sources
