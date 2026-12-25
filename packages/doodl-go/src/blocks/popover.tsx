@@ -1,6 +1,14 @@
 "use client";
 
-import { type ReactElement, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { createContext, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef } from "react";
+
+/** What of the studio's `EscapeStack` (`./headless`) a popover needs. This file knows of no controller. */
+interface PopoverEscapeStack {
+  push(layer: "popover", close: () => boolean | void): () => void;
+}
+const EscapeStackContext = createContext<PopoverEscapeStack | null>(null);
+/** For the studio itself: Escape goes to its popovers through its own stack. Not a part of `./blocks`. */
+export const EscapeStackProvider = EscapeStackContext.Provider;
 
 export type PopoverPlacement = "bottom-start" | "bottom-end" | "top-start" | "top-end" | "right-start";
 
@@ -40,6 +48,11 @@ export interface PopoverProps {
   readonly ariaLabel?: string;
   readonly role?: "dialog" | "menu";
   readonly className?: string;
+  /**
+   * What closes it with Escape, as for `useStudioShortcuts`. Default: that of the `<DoodleGo>` it is in; without one it
+   * listens by itself, for keys in its shell, on its anchor and in it.
+   */
+  readonly escapeStack?: PopoverEscapeStack;
   readonly children: ReactNode;
 }
 
@@ -123,8 +136,11 @@ export function Popover({
   ariaLabel,
   role = "dialog",
   className,
+  escapeStack,
   children,
 }: PopoverProps): ReactElement {
+  const studioStack = useContext(EscapeStackContext);
+  const resolvedEscapeStack = escapeStack ?? studioStack;
   const popRef = useRef<HTMLDivElement | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
 
@@ -191,19 +207,30 @@ export function Popover({
       onOpenChangeRef.current(false);
     };
 
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, [open, anchorEl, anchorRef]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (resolvedEscapeStack) {
+      return resolvedEscapeStack.push("popover", () => {
+        onOpenChangeRef.current(false);
+        return true;
+      });
+    }
+
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
+      const path = e.composedPath();
+      // (the key of another studio, or of the page, is not for this one)
+      if (![shellRef.current, popRef.current, anchorEl ?? anchorRef?.current].some((element) => element && path.includes(element))) return;
       e.stopPropagation();
       onOpenChangeRef.current(false);
     };
-
-    document.addEventListener("pointerdown", handlePointerDown, true);
     window.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      window.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [open, anchorEl, anchorRef]);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [open, resolvedEscapeStack, anchorEl, anchorRef, shellRef]);
 
   const classes = ["dg-float", "dg-popover", padded ? "dg-popover-pad" : "", className ?? ""].filter(Boolean).join(" ");
 

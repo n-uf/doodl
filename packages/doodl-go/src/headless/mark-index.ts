@@ -105,7 +105,7 @@ export function getMarkFingerprint(shape: AnnotationShape): string {
 export interface MarkTextCache {
   /** What is known of a mark's text. It never reads the DOM. */
   read(shape: AnnotationShape, pageId: PageId): MarkText;
-  /** Keeps what was found under a mark, until the mark has another place. */
+  /** Keeps what was found under a mark, until the mark has another place or the page other words. */
   write(shape: AnnotationShape, pageId: PageId, text: string): void;
   /** Reads the marks whose page has a text layer. `true`: some were read. */
   extract(marks: readonly MarkEntry[], getTextLayer: (pageId: PageId) => HTMLElement | null, scale: number): boolean;
@@ -119,7 +119,8 @@ export interface MarkTextCache {
 
 export function createMarkTextCache(): MarkTextCache {
   const texts = new Map<PageId, Map<ShapeId, { readonly print: string; readonly text: string }>>();
-  const layers = new WeakMap<HTMLElement, { index: TextLayerIndex | null; scale: number }>();
+  /** `pages`: those whose marks were read from the layer. */
+  const layers = new WeakMap<HTMLElement, { index: TextLayerIndex | null; scale: number; readonly pages: Set<PageId> }>();
   const listeners = new Set<() => void>();
   let version = 0;
   const notify = (): void => {
@@ -131,18 +132,21 @@ export function createMarkTextCache(): MarkTextCache {
     texts.set(pageId, page.set(shape.id, { print: getMarkFingerprint(shape), text }));
   };
   /** One reading of a layer, until its text or its scale is another one. */
-  const readLayer = (layer: HTMLElement, scale: number): TextLayerIndex => {
+  const readLayer = (layer: HTMLElement, pageId: PageId, scale: number): TextLayerIndex => {
     let held = layers.get(layer);
     if (!held) {
-      const own = (held = { index: null as TextLayerIndex | null, scale });
+      const own = (held = { index: null as TextLayerIndex | null, scale, pages: new Set<PageId>() });
       layers.set(layer, own);
       if (typeof MutationObserver !== "undefined") {
         new MutationObserver(() => {
           own.index = null;
+          // (other words may be under its marks now, where these are what they were)
+          own.pages.forEach((page) => texts.delete(page));
           notify();
         }).observe(layer, { childList: true, characterData: true, subtree: true });
       }
     }
+    held.pages.add(pageId);
     if (held.scale !== scale) held.index = null;
     held.scale = scale;
     return (held.index ??= createTextLayerIndex(layer, { scale, measureGaps: true }));
@@ -163,7 +167,7 @@ export function createMarkTextCache(): MarkTextCache {
       for (const { shape, pageId } of marks) {
         if (!open.has(pageId)) {
           const layer = getTextLayer(pageId);
-          open.set(pageId, layer && readLayer(layer, scale));
+          open.set(pageId, layer && readLayer(layer, pageId, scale));
         }
         const index = open.get(pageId);
         // (a layer without a word is one that is still being filled)

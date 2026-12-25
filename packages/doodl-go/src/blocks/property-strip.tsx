@@ -1,7 +1,7 @@
 "use client";
 
 import { getToolDefinition, useDocument } from "@n-uf/doodl-react";
-import { useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
 import { FOLIO_DRAWING_INKS, FOLIO_MARKUP_TINTS } from "../headless/palette";
 import { guardAriaDisabled } from "../headless/shortcuts";
 import { useToolProperties } from "../headless/tool-properties";
@@ -33,6 +33,44 @@ const MAX_FONT = 48;
 
 const isNone = (color: string | undefined): boolean => !color || color === "none";
 const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
+
+/** (one count for all strips, as two can show one document) */
+let lastGesture = 0;
+
+/**
+ * Names the gesture that a change is a part of, so that a drag is one step of undo however long it rests, and the next drag
+ * another however soon it comes. A gesture goes from the press to its end, also where that is beside the control. Without a
+ * press (keys, the browser's colour picker) it goes from the first change until the field is left or pressed again.
+ */
+function createGestures() {
+  let open: { readonly prop: string; readonly key: string; readonly pointerId?: number; readonly listeners: AbortController } | null = null;
+  const end = (event?: { readonly pointerId: number }): void => {
+    // (another finger that is lifted ends nothing)
+    if (!open || (event && event.pointerId !== open.pointerId)) return;
+    open.listeners.abort();
+    open = null;
+  };
+  const begin = (prop: string, pointerId?: number) => {
+    end();
+    return (open = { prop, key: `${prop}:${++lastGesture}`, pointerId, listeners: new AbortController() });
+  };
+  return {
+    end,
+    /** For `set`: the gesture that is under way on this control, or a new one. */
+    of: (prop: string) => ({ coalesceKey: (open?.prop === prop ? open : begin(prop)).key }),
+    /** The handlers of the control. */
+    on: (prop: string) => ({
+      onPointerDown({ pointerId }: { readonly pointerId: number }): void {
+        const { signal } = begin(prop, pointerId).listeners;
+        for (const type of ["pointerup", "pointercancel"] as const) window.addEventListener(type, end, { capture: true, signal });
+      },
+      onPointerUp: end,
+      onPointerCancel: end,
+      onBlur: () => end(),
+    }),
+  };
+}
+type Gestures = ReturnType<typeof createGestures>;
 
 interface SwatchesProps {
   readonly colors: readonly Color[];
@@ -80,10 +118,11 @@ function Well({ ref, label, color, isOpen, onToggle }: { readonly ref: Ref<HTMLB
 }
 
 /** What is typed counts as soon as it is a size; the rest is put right when the field is left. */
-function FontSize({ value, isMixed, onChange }: { readonly value: number; readonly isMixed: boolean; readonly onChange: (size: number) => void }): ReactElement {
+function FontSize({ value, isMixed, on, onChange }: { readonly value: number; readonly isMixed: boolean; readonly on: ReturnType<Gestures["on"]>; readonly onChange: (size: number) => void }): ReactElement {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
+      {...on}
       type="number"
       className="dg-field"
       aria-label="Font size"
@@ -99,6 +138,7 @@ function FontSize({ value, isMixed, onChange }: { readonly value: number; readon
         const size = Number(draft);
         if (draft && Number.isFinite(size) && size !== clamp(size, MIN_FONT, MAX_FONT)) onChange(clamp(size, MIN_FONT, MAX_FONT));
         setDraft(null);
+        on.onBlur();
       }}
     />
   );
@@ -132,6 +172,8 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
   const strokeWell = useRef<HTMLButtonElement>(null);
   const markerButton = useRef<HTMLButtonElement>(null);
   const [wanted, setOpened] = useState<Paint | "markerLook" | null>(null);
+  const [gestures] = useState(createGestures);
+  useEffect(() => () => gestures.end(), [gestures]);
 
   const has = (property: Paint | "markerLook"): boolean => properties.has(property) && (property !== "markerLook" || showMarkerControls);
   // (what it was opened from is gone: it closes, and stays so when that comes back)
@@ -178,7 +220,8 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
             className="dg-field dg-color"
             aria-label={`Custom ${paint} color`}
             value={/^#[\da-f]{6}$/i.test(value ?? "") ? value : FOLIO_DRAWING_INKS[0].value}
-            onChange={(event) => set({ [paint]: event.target.value }, { coalesceKey: paint })}
+            {...gestures.on(paint)}
+            onChange={(event) => set({ [paint]: event.target.value }, gestures.of(paint))}
           />
         </div>
         <div className="dg-swatch-grid">
@@ -215,7 +258,8 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
               max={1}
               step={0.05}
               value={fillOpacity}
-              onChange={(event) => set({ fillOpacity: Number(event.target.value) }, { coalesceKey: "fillOpacity" })}
+              {...gestures.on("fillOpacity")}
+              onChange={(event) => set({ fillOpacity: Number(event.target.value) }, gestures.of("fillOpacity"))}
             />
             <span className="dg-value">{Math.round(fillOpacity * 100)}%</span>
           </div>
@@ -240,7 +284,8 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
               max={12}
               step={0.5}
               value={strokeWidth}
-              onChange={(event) => set({ strokeWidth: Number(event.target.value) }, { coalesceKey: "strokeWidth" })}
+              {...gestures.on("strokeWidth")}
+              onChange={(event) => set({ strokeWidth: Number(event.target.value) }, gestures.of("strokeWidth"))}
             />
             <span className="dg-value">{strokeWidth}px</span>
           </div>
@@ -248,7 +293,7 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
         {properties.has("fontFamily") && (
           <div className="dg-group" role="group" aria-label="Font">
             <FontFamily value={textStyle.fontFamily} isMixed={mixed.has("fontFamily")} onChange={(fontFamily) => set({ fontFamily })} />
-            <FontSize value={textStyle.fontSize} isMixed={mixed.has("fontSize")} onChange={(fontSize) => set({ fontSize }, { coalesceKey: "fontSize" })} />
+            <FontSize value={textStyle.fontSize} isMixed={mixed.has("fontSize")} on={gestures.on("fontSize")} onChange={(fontSize) => set({ fontSize }, gestures.of("fontSize"))} />
           </div>
         )}
         <div className="dg-spring" />

@@ -543,6 +543,75 @@ describe("MarginRail", () => {
     expect(studio.marginsOpen).toBe(false);
   });
 
+  describe("a text that was typed in the Data tab", () => {
+    const field = (): HTMLTextAreaElement => one("textarea.dg-code") as HTMLTextAreaElement;
+    const open = (label: string): void => click(tabs().find((tab) => tab.textContent === label)!);
+    /** To another tab, which takes the panel away, and back. */
+    const goBy = (label: string): void => {
+      open(label);
+      expect(host.querySelector(".dg-code")).toBeNull();
+      open("Data");
+    };
+
+    it("is still there after another tab, with what was wrong with it", () => {
+      render();
+      open("Data");
+      type(field(), "{ not json");
+      goBy("Keys");
+      expect([field().value, host.querySelector(".dg-error")]).toEqual(["{ not json", null]);
+      expect(named("Import").getAttribute("aria-disabled")).toBeNull();
+      click(named("Import"));
+      const problem = one(".dg-error").textContent;
+      expect(problem).not.toBe("");
+      goBy("Margins");
+      expect([field().value, one(".dg-error").textContent, field().getAttribute("aria-invalid")]).toEqual(["{ not json", problem, "true"]);
+      // The whole margins go too, in a layout of the host's
+      show(() => null);
+      render();
+      expect(field().value).toBe("{ not json");
+    });
+
+    it("is gone once it is imported, reverted or typed back", () => {
+      render();
+      open("Data");
+      const walnut = studio.exportJSON().replace("Iron gall ink", "Walnut ink");
+      type(field(), walnut);
+      goBy("Keys");
+      click(named("Import"));
+      expect(studio.doc.getShape("hl")!.text).toBe("Walnut ink bites the paper");
+      goBy("Keys");
+      expect([field().value, named("Import").getAttribute("aria-disabled")]).toEqual([studio.exportJSON(), "true"]);
+      type(field(), "mine");
+      goBy("Margins");
+      click(named("Revert"));
+      goBy("Margins");
+      expect(field().value).toBe(studio.exportJSON());
+      type(field(), "mine");
+      type(field(), studio.exportJSON());
+      goBy("Keys");
+      // (it follows the document again)
+      act(() => studio.doc.transact("Remove", (tx) => tx.remove("hl")) as unknown as void);
+      expect(field().value).not.toContain("Walnut");
+    });
+
+    it("is of its document alone, in each mode", () => {
+      render();
+      open("Data");
+      type(field(), "of the PDF");
+      act(() => studio.setMode("text"));
+      expect(field().value).toBe(studio.exportJSON("text"));
+      type(field(), "of the sheet");
+      act(() => studio.setMode("pdf"));
+      expect(field().value).toBe("of the PDF");
+      goBy("Keys");
+      act(() => studio.setMode("text"));
+      expect(field().value).toBe("of the sheet");
+      click(named("Revert"));
+      act(() => studio.setMode("pdf"));
+      expect(field().value).toBe("of the PDF");
+    });
+  });
+
   it("keeps the order of the marks while another tab is open, and gives the host's notes the studio", () => {
     render({ renderNote: ({ id }, { tier }) => <i className="mine">{`${id} ${tier.height}`}</i> });
     expect(one(".mine").textContent).toBe("hl tall");

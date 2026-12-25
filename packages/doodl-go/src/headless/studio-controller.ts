@@ -4,7 +4,7 @@
  * Shapes, selection, the tool, the styles and the undo are the documents' own and are read from them. What is kept here is
  * what a document has no place for: the mode, the panels, the marker's look, and the style each tool was used with last.
  */
-import { resolveBehavior, type DoodlDocument, type PageId, type RenderConfig, type ShapeId, type TextStyle } from "@n-uf/doodl";
+import { resolveBehavior, type DocumentTransaction, type PageId, type RenderConfig, type ShapeId, type TextStyle } from "@n-uf/doodl";
 import { annotationSchema, createAnnotationDocument, type AnnotationShape, type AnnotationToolId } from "@n-uf/doodl-react";
 import { parseState, serializeState, type SerializedDocument } from "@n-uf/doodl/state";
 import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
@@ -69,12 +69,13 @@ function createTextDocument(init: StudioDocumentInit, saved: StudioOptions["defa
   return doc;
 }
 
-/** Takes away what a person may delete, on the active page or on all, as one step of undo. `false`: nothing, or not allowed. */
-function clearPages(doc: StudioDocument, scope: "page" | "document"): boolean {
+type Transaction = DocumentTransaction<AnnotationShape>;
+
+/** Takes away what a person may delete, on the active page or on all, as one step of undo. `null`: nothing, or not allowed. */
+function clearPages(doc: StudioDocument, scope: "page" | "document"): Transaction | null {
   const pageIds = scope === "page" ? [doc.getSnapshot().activePageId] : doc.pageIds;
   const ids = pageIds.flatMap((pageId) => doc.getPageSnapshot(pageId).filter((shape) => !shape.locked && resolveBehavior(shape.behavior).deletable).map(({ id }) => id));
-  // (`null` where there was nothing to do, and for a person's change of a read-only document)
-  return doc.transact("Clear", (tx) => ids.forEach((id) => tx.remove(id)), { origin: "user", recordHistory: true }) !== null;
+  return doc.transact("Clear", (tx) => ids.forEach((id) => tx.remove(id)), { origin: "user", recordHistory: true });
 }
 
 /**
@@ -82,7 +83,7 @@ function clearPages(doc: StudioDocument, scope: "page" | "document"): boolean {
  * are never saved (search hits, a suggestion) stay. With `recordHistory` it is a person's change and one step of undo; else
  * it is the host's, also of a read-only document, and the undo of the pages it changed ends here.
  */
-function replacePages(doc: StudioDocument, pages: SerializedDocument<AnnotationShape>["pages"], recordHistory: boolean): void {
+function replacePages(doc: StudioDocument, pages: SerializedDocument<AnnotationShape>["pages"], recordHistory: boolean): Transaction | null {
   for (const { id, size } of pages) if (!doc.pageIds.includes(id)) doc.setPage(id, size);
   const target = new Map<ShapeId, PageId>(pages.flatMap(({ id: pageId, shapes }) => shapes.map(({ id }) => [id, pageId] as const)));
   const transaction = doc.transact(
@@ -104,6 +105,28 @@ function replacePages(doc: StudioDocument, pages: SerializedDocument<AnnotationS
   );
   // An older step would bring back what was replaced. (One that is on another page too goes as a whole, with what is under it.)
   if (!recordHistory) transaction?.pageIds.forEach((pageId) => doc.clearHistory(pageId));
+  return transaction;
+}
+
+/**
+ * A step a person has just made from the active page on other pages alone (they cleared the document, or imported one). The
+ * undo of the active page does not have it, so until something else happens the studio's undo and redo go to where it is.
+ */
+interface RoutedStep {
+  /** It is in the undo of each of its pages, so the first will do. */
+  readonly step: Transaction;
+  /** The page it was made from. On another one the undo is that page's own again. */
+  readonly activePageId: PageId;
+  /** What can be done with it now. */
+  readonly mode: "undo" | "redo";
+}
+
+/** What the undo of its page says, while the step is still the next one there and the reader has not gone to another page. */
+function readRouted(doc: StudioDocument, routed: RoutedStep | undefined): StudioController["history"] | null {
+  if (routed?.activePageId !== doc.getSnapshot().activePageId) return null;
+  const there = doc.historyState(routed.step.pageIds[0]);
+  // (without a step there the label is `null`)
+  return (routed.mode === "undo" ? there.undoLabel : there.redoLabel) === routed.step.label ? there : null;
 }
 
 export function useStudioController(options: StudioOptions = {}): StudioController {
@@ -124,6 +147,8 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
     return {
       /** What was changed in a tool's style, by tool. */
       toolStyles: new Map<AnnotationToolId, ToolStylePreset>(),
+      /** The step off the active page that undo or redo goes to, by document. */
+      routedStep: new Map<StudioDocument, RoutedStep>(),
       getTextDoc: () => (textDoc ??= createTextDocument(init, options.defaultTextState)),
       getPdfDoc(one: StudioPdfAdapter) {
         if (!pdfDocs.has(one)) pdfDocs.set(one, one.createDocument(init));
@@ -210,27 +235,91 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
       if (readOnly !== undefined) one?.setReadOnly(readOnly);
     }
   }, [textDoc, pdfDoc, renderConfig, readOnly]);
+
+  // --- Undo of what was changed on other pages than the active one --------------------
+
+  const [, onRouted] = useReducer((count: number) => count + 1, 0);
+  /** The routed step is being played: what the document tells of it is no news. */
+  const inRoutedTravel = useRef(false);
+  const { routedStep } = own;
+  const setRouted = useCallback(
+    (one: StudioDocument, next?: RoutedStep) => {
+      if (next ? routedStep.set(one, next) : routedStep.delete(one)) onRouted();
+    },
+    [routedStep]
+  );
   useEffect(() => {
-    const listen = (one: DoodlDocument<AnnotationShape> | null, of: DoodleGoMode): (() => void) | undefined =>
-      one?.on("change", (transaction) => latest.current.onDocumentChange?.({ mode: of, doc: one, transaction }));
-    const ends = [listen(textDoc, "text"), listen(pdfDoc, "pdf")];
-    return () => ends.forEach((end) => end?.());
-  }, [textDoc, pdfDoc]);
+    const listen = (one: StudioDocument | null, of: DoodleGoMode): (() => void)[] =>
+      one
+        ? [
+            one.on("change", (transaction) => {
+              const { origin, pageIds } = transaction;
+              // (after somebody else's undo on one of its pages another step is the next one there, perhaps of the same name)
+              const isOfIts = !inRoutedTravel.current && routedStep.get(one)?.step.pageIds.some((id) => pageIds.includes(id));
+              if (isOfIts || (origin !== "undo" && origin !== "redo")) setRouted(one);
+              latest.current.onDocumentChange?.({ mode: of, doc: one, transaction });
+            }),
+            one.on("pagesChange", ({ activePageId }) => {
+              if (routedStep.get(one)?.activePageId !== activePageId) setRouted(one);
+            }),
+          ]
+        : [];
+    const ends = [...listen(textDoc, "text"), ...listen(pdfDoc, "pdf")];
+    return () => ends.forEach((end) => end());
+  }, [routedStep, setRouted, textDoc, pdfDoc]);
+
+  const getHistory = (): StudioController["history"] => doc.getSnapshot().history;
+  const ownHistory = useSyncExternalStore(doc.subscribe, getHistory, getHistory);
+  const routedNow = routedStep.get(doc);
+  const there = readRouted(doc, routedNow);
+  const isUndoRouted = routedNow?.mode === "undo";
+  const history = useMemo(
+    (): StudioController["history"] =>
+      !there
+        ? ownHistory
+        : isUndoRouted
+          ? { ...ownHistory, canUndo: true, undoLabel: there.undoLabel, undoPageIds: there.undoPageIds }
+          : { ...ownHistory, canRedo: true, redoLabel: there.redoLabel, redoPageIds: there.redoPageIds },
+    [ownHistory, there, isUndoRouted]
+  );
 
   // --- What the controls do -----------------------------------------------------
 
-  const getHistory = (): StudioController["history"] => doc.getSnapshot().history;
-  const history = useSyncExternalStore(doc.subscribe, getHistory, getHistory);
-
   const actions = useMemo(() => {
     const getDocument = (of: DoodleGoMode = mode): StudioDocument | null => (of === "pdf" ? pdfDoc : textDoc);
+    /** After a change of many pages. (The document has told of it by now, which ended the one before.) */
+    const route = (one: StudioDocument, step: Transaction | null): void => {
+      const { activePageId } = one.getSnapshot();
+      if (step?.recordHistory && !step.pageIds.includes(activePageId)) setRouted(one, { step, activePageId, mode: "undo" });
+    };
+    const travel = (direction: "undo" | "redo"): boolean => {
+      const routed = routedStep.get(doc);
+      const before = readRouted(doc, routed);
+      if (!routed || !before || routed.mode !== direction) {
+        const isDone = doc[direction]();
+        // (the page's own undo goes on from here)
+        if (isDone) setRouted(doc);
+        return isDone;
+      }
+      const [page] = routed.step.pageIds;
+      inRoutedTravel.current = true;
+      const isDone = doc[direction](page);
+      inRoutedTravel.current = false;
+      // (a drawing under way takes back its own last point first, and the step stays where it is)
+      if (doc.historyState(page) !== before && routedStep.get(doc) === routed) setRouted(doc, { ...routed, mode: direction === "undo" ? "redo" : "undo" });
+      return isDone;
+    };
     return {
       doc,
       getDocument,
-      undo: () => doc.undo(),
-      redo: () => doc.redo(),
+      undo: () => travel("undo"),
+      redo: () => travel("redo"),
       arrange: (action) => applyArrangeAction(doc, action),
-      clear: (scope = "page") => clearPages(doc, scope),
+      clear(scope = "page") {
+        const transaction = clearPages(doc, scope);
+        route(doc, transaction);
+        return transaction !== null;
+      },
       locate(id, pageId) {
         const page = doc.getPageOf(id);
         if (page === undefined || (pageId !== undefined && pageId !== page)) return false;
@@ -244,7 +333,7 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
           if (!target) throw new Error("There is no PDF mode here");
           if (recordHistory && target.getSnapshot().readOnly) throw new Error("This drawing cannot be changed");
           const { pages, dropped } = readPages(target, json, of === "pdf" ? (adapter?.parseState ?? ((text) => parseState(text, annotationSchema))) : undefined);
-          replacePages(target, pages, recordHistory);
+          route(target, replacePages(target, pages, recordHistory));
           return { ok: true, dropped };
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : String(error), dropped: 0 };
@@ -254,7 +343,7 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
       setMarkerSettings: (changes) => setMarker((was) => ({ ...was, ...changes })),
       resetMarker: () => setMarker(DEFAULT_MARKER_SETTINGS),
     } satisfies Partial<StudioController>;
-  }, [mode, doc, textDoc, pdfDoc, adapter]);
+  }, [mode, doc, textDoc, pdfDoc, adapter, routedStep, setRouted]);
 
   // (a list in the JSX is another one with every render)
   const modesKey = modes.join();

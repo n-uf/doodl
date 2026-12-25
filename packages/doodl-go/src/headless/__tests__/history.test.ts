@@ -22,11 +22,17 @@ interface ModelStep {
 
 const isOn = (step: ModelStep, pages: Iterable<string>): boolean => [...pages].some((page) => step.before.has(page));
 
-/** One document as lists. A step is on every page it changed, and goes back as a whole when no later step that stands is on one of them. */
+/**
+ * One document as lists. A step is on every page it changed, and goes back as a whole when no later step that stands is on one of them.
+ *
+ * `routed` is a clearing or an import made from a page it did not change: the studio's undo takes it first, and its redo brings
+ * it back, until there is another change, another page is active, or somebody else plays a step on one of its pages.
+ */
 class Model {
   pages: Pages;
   steps: ModelStep[] = [];
   count = 0;
+  routed: ModelStep | null = null;
   constructor(doc: StudioDocument) {
     this.pages = new Map(doc.getSnapshot().pages);
   }
@@ -47,17 +53,20 @@ class Model {
     this.pages = after;
     return { before, changed: [...after.keys()].filter((page) => JSON.stringify(after.get(page)) !== JSON.stringify(before.get(page) ?? [])) };
   }
-  /** A change that is a step of undo. */
-  record(label: string, after: Pages): void {
+  /** A change that is a step of undo. `from`: the active page, for a change of many pages. */
+  record(label: string, after: Pages, from?: string): void {
     const { changed, before } = this.take(after);
     if (!changed.length) return;
     this.forget("redo", changed);
     const only = (pages: Pages): Pages => new Map(changed.map((page) => [page, pages.get(page) ?? []]));
-    this.steps.push({ id: ++this.count, label, before: only(before), after: only(after), isUndone: false });
+    const step = { id: ++this.count, label, before: only(before), after: only(after), isUndone: false };
+    this.steps.push(step);
+    this.routed = from !== undefined && !changed.includes(from) ? step : null;
   }
   /** A change that is none, and ends the undo of the pages it changed. */
   load(after: Pages): string[] {
     const { changed } = this.take(after);
+    if (changed.length) this.routed = null;
     this.forget("undo", changed);
     this.forget("redo", changed);
     return changed;
@@ -68,11 +77,27 @@ class Model {
     const step = stack.find((one) => isOn(one, [page]));
     return step && stack.find((one) => isOn(one, step.before.keys())) === step ? step : null;
   }
+  /** By the document's own undo. */
   travel(direction: "undo" | "redo", page: string): boolean {
     const step = this.next(direction, page);
     if (!step) return false;
+    if (this.routed && isOn(this.routed, step.before.keys())) this.routed = null;
+    this.play(step, direction);
+    return true;
+  }
+  private play(step: ModelStep, direction: "undo" | "redo"): void {
     step.isUndone = direction === "undo";
     this.pages = new Map([...this.pages, ...(step.isUndone ? step.before : step.after)]);
+  }
+  /** What the studio's own buttons would play. */
+  nextOfStudio(direction: "undo" | "redo", page: string): ModelStep | null {
+    return this.routed?.isUndone === (direction === "redo") ? this.routed : this.next(direction, page);
+  }
+  travelOfStudio(direction: "undo" | "redo", page: string): boolean {
+    const step = this.nextOfStudio(direction, page);
+    if (!step) return false;
+    if (step !== this.routed) this.routed = null;
+    this.play(step, direction);
     return true;
   }
 }
@@ -156,16 +181,19 @@ describe("Property 1: two documents, and undo over their pages", () => {
             case "switchMode":
               studio.setMode(other);
               break;
-            case "switchPage":
-              doc.setActivePage(random.pick(doc.pageIds));
+            case "switchPage": {
+              const next = random.pick(doc.pageIds);
+              doc.setActivePage(next);
+              if (next !== page) model.routed = null;
               break;
+            }
             case "clearPage":
               expect(studio.clear("page"), says).toBe(shapes.length > 0);
               model.record("Clear", new Map([...model.pages, [page, []]]));
               break;
             case "clearDocument":
               expect(studio.clear("document"), says).toBe([...model.pages.values()].some((on) => on.length > 0));
-              model.record("Clear", new Map([...model.pages].map(([id]) => [id, []])));
+              model.record("Clear", new Map([...model.pages].map(([id]) => [id, []])), page);
               break;
             case "importJSON": {
               const recordHistory = random.chance(0.7);
@@ -178,7 +206,7 @@ describe("Property 1: two documents, and undo over their pages", () => {
               expect(result, says).toEqual({ ok: true, dropped: 0 });
               const after = new Map<string, readonly AnnotationShape[]>([...model.pages.keys(), ...list].map((id) => [id, []]));
               for (const { id, shapes: on } of pages) after.set(id, on);
-              if (recordHistory) model.record("Import", after);
+              if (recordHistory) model.record("Import", after, page);
               else {
                 const kept = model.steps.length;
                 wiped = model.load(after);
@@ -205,8 +233,9 @@ describe("Property 1: two documents, and undo over their pages", () => {
               }
               break;
             default:
-              noteTravel(model, action, page);
-              expect(studio[action](), says).toBe(model.travel(action, page));
+              if (model.nextOfStudio(action, page) === model.routed) note(model.routed ? `${action} routed` : "nothing to play");
+              else noteTravel(model, action, page);
+              expect(studio[action](), says).toBe(model.travelOfStudio(action, page));
           }
         });
         expect(vi.mocked(doc.clearHistory).mock.calls.map(([id]) => id).sort(), says).toEqual(wiped.sort());
@@ -220,13 +249,16 @@ describe("Property 1: two documents, and undo over their pages", () => {
         // What the buttons say
         const { doc: shown, history, mode: shownMode } = hook.now;
         const at = shown.getSnapshot().activePageId;
-        const [undo, redo] = [models[shownMode].next("undo", at), models[shownMode].next("redo", at)];
+        const [undo, redo] = [models[shownMode].nextOfStudio("undo", at), models[shownMode].nextOfStudio("redo", at)];
         expect([history.canUndo, history.undoLabel, history.canRedo, history.redoLabel], says).toEqual([!!undo, undo?.label ?? null, !!redo, redo?.label ?? null]);
+        expect([[...history.undoPageIds].sort(), [...history.redoPageIds].sort()], says).toEqual([[...(undo?.before.keys() ?? [])].sort(), [...(redo?.before.keys() ?? [])].sort()]);
+        // With nothing routed they say what the document says, in the same object
+        if (!models[shownMode].routed) expect(history, says).toBe(shown.getSnapshot().history);
       }
       hook.unmount();
     });
     // The cases went everywhere
-    for (const what of ["undo of several pages", "redo of several pages", "undo of one page", "redo of one page", "undo waits", "redo waits", "load keeps", "load ends"]) expect(seen.get(what), what).toBeGreaterThan(20);
+    for (const what of ["undo of several pages", "redo of several pages", "undo of one page", "redo of one page", "undo waits", "redo waits", "undo routed", "redo routed", "load keeps", "load ends"]) expect(seen.get(what), what).toBeGreaterThan(20);
   }, 120_000);
 });
 
@@ -261,6 +293,92 @@ describe("undo of what changed several pages", () => {
     expect(run(redo)).toBe(true);
     expect(idsOf(doc)).toEqual([[], []]);
     hook.unmount();
+  });
+
+  describe("made from a page it did not change", () => {
+    const WAYS = {
+      'clear("document")': { label: "Clear", does: ({ clear }: StudioController) => clear("document"), says: true, leaves: [[], [], []] },
+      "importJSON with undo": { label: "Import", does: ({ importJSON }: StudioController) => importJSON(file({ 2: ["m"], 3: ["n"] }), { recordHistory: true }), says: { ok: true, dropped: 0 }, leaves: [[], ["m"], ["n"]] },
+    };
+
+    it.each(Object.entries(WAYS))("%s is undone and redone at once, on an empty page", (_name, { label, does, says, leaves }) => {
+      const hook = start(["1", "2", "3"]);
+      const { doc } = hook.now;
+      add(doc, "2", "b");
+      add(doc, "3", "c");
+      expect(hook.now.history.canUndo).toBe(false);
+      expect(run(() => does(hook.now))).toEqual(says);
+      expect(idsOf(doc)).toEqual(leaves);
+      expect(hook.now.history).toMatchObject({ canUndo: true, undoLabel: label, undoPageIds: ["2", "3"], canRedo: false });
+      expect(run(hook.now.undo)).toBe(true);
+      expect(idsOf(doc)).toEqual([[], ["b"], ["c"]]);
+      expect(hook.now.history).toMatchObject({ canUndo: false, canRedo: true, redoLabel: label, redoPageIds: ["2", "3"] });
+      expect(run(hook.now.redo)).toBe(true);
+      expect(idsOf(doc)).toEqual(leaves);
+      expect(run(hook.now.undo)).toBe(true);
+      expect(doc.getSnapshot().activePageId).toBe("1");
+      hook.unmount();
+    });
+
+    it("is undone before the edit of the page that came before it", () => {
+      const hook = start(["1", "2", "3"]);
+      const { doc } = hook.now;
+      add(doc, "2", "b");
+      add(doc, "1", "a");
+      run(() => hook.now.importJSON(file({ 1: ["a"], 2: ["m"], 3: ["n"] }), { recordHistory: true }));
+      // (page 1 holds what it held, so the import is a step of pages 2 and 3 alone)
+      expect(doc.getSnapshot().history.undoLabel).toBe("Draw");
+      expect(hook.now.history.undoLabel).toBe("Import");
+      expect(run(hook.now.undo)).toBe(true);
+      expect(idsOf(doc)).toEqual([["a"], ["b"], []]);
+      expect(hook.now.history).toMatchObject({ undoLabel: "Draw", redoLabel: "Import" });
+      expect(run(hook.now.undo)).toBe(true);
+      expect(idsOf(doc)).toEqual([[], ["b"], []]);
+      // From here on it is the undo of the page
+      expect(hook.now.history).toBe(doc.getSnapshot().history);
+      expect(hook.now.history.redoLabel).toBe("Draw");
+      hook.unmount();
+    });
+
+    it("gives way to a later edit, to another page, and to an undo of its pages by somebody else", () => {
+      const hook = start(["1", "2", "3"]);
+      const { doc } = hook.now;
+      const importTwice = (): void => {
+        run(() => hook.now.importJSON(file({ 2: ["m"] }), { recordHistory: true }));
+        run(() => hook.now.importJSON(file({ 2: ["n"] }), { recordHistory: true }));
+        expect(hook.now.history.undoLabel).toBe("Import");
+      };
+      const expectOwn = (): void => expect(hook.now.history).toBe(doc.getSnapshot().history);
+      importTwice();
+      add(doc, "1", "a");
+      expectOwn();
+      run(() => doc.undo("1"));
+      importTwice();
+      act(() => doc.setActivePage("3"));
+      expectOwn();
+      act(() => doc.setActivePage("1"));
+      expectOwn();
+      importTwice();
+      // The import before it has the same name, and is not the one that was made last
+      expect(run(() => doc.undo("2"))).toBe(true);
+      expectOwn();
+      expect(run(hook.now.undo)).toBe(false);
+      expect(idsOf(doc)[1]).toEqual(["m"]);
+      hook.unmount();
+    });
+
+    it("stays with its document while the other mode is shown", () => {
+      const hook = start(["1", "2"]);
+      const { doc } = hook.now;
+      add(doc, "2", "b");
+      run(() => hook.now.clear("document"));
+      act(() => hook.now.setMode("text"));
+      expect([hook.now.history.canUndo, run(hook.now.undo)]).toEqual([false, false]);
+      act(() => hook.now.setMode("pdf"));
+      expect(run(hook.now.undo)).toBe(true);
+      expect(idsOf(doc)).toEqual([[], ["b"]]);
+      hook.unmount();
+    });
   });
 
   it("ends with a loaded drawing on the pages that changed, and on no others", () => {

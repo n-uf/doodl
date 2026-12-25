@@ -132,8 +132,9 @@ export interface ToolProperties {
   /** The fields the selected marks do not agree on. */
   readonly mixed: ReadonlySet<string>;
   /**
-   * Of selected marks it is one step of undo; calls with one `coalesceKey` that follow each other closely (a slider) are
-   * one together. Of a tool it is none. `false`: there is nothing here that it could change.
+   * Of selected marks it is one step of undo; calls with one `coalesceKey` that follow each other (a slider) are one
+   * together, however slow, so give each gesture a key of its own. Of a tool it is none. `false`: there is nothing here
+   * that it could change.
    */
   readonly set: (patch: ToolStylePatch, options?: { readonly coalesceKey?: string }) => boolean;
 }

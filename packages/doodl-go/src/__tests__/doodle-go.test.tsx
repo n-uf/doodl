@@ -435,6 +435,35 @@ describe("keys", () => {
     act(() => api().controller.setMarginsOpen(true));
     expect([key("Escape", desk), grid().dgMargins]).toEqual([false, "open"]);
   });
+
+  it("closes with Escape the popover of the studio it is pressed in, and of no other", async () => {
+    await act(async () =>
+      root.render(
+        <>
+          <div id="a">
+            <DoodleGo defaultTool="rect" />
+          </div>
+          <div id="b">
+            <DoodleGo defaultTool="rect" />
+          </div>
+        </>
+      )
+    );
+    await wait();
+    const isOpen = (id: string): boolean => one(`#${id} .dg-popover[aria-label="Stroke color"]`).dataset.dgOpen === "true";
+    const well = (id: string): HTMLButtonElement => one<HTMLButtonElement>(`#${id} .dg-strip .dg-well[aria-label="Stroke color"]`);
+    await click(well("a"));
+    expect([isOpen("a"), isOpen("b")]).toEqual([true, false]);
+    // (nothing is open in the other one, so there the key is the host's)
+    expect(key("Escape", one("#b .dg-scroll"))).toBe(false);
+    expect(isOpen("a")).toBe(true);
+    await click(well("b"));
+    expect([isOpen("a"), isOpen("b")]).toEqual([true, true]);
+    expect(key("Escape", one("#b .dg-scroll"))).toBe(true);
+    expect([isOpen("a"), isOpen("b")]).toEqual([true, false]);
+    expect(key("Escape", one('#a .dg-popover[aria-label="Stroke color"] input'))).toBe(true);
+    expect([isOpen("a"), isOpen("b")]).toEqual([false, false]);
+  });
 });
 
 describe("what a host adds", () => {

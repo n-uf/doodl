@@ -5,7 +5,7 @@ import { useId, useMemo, useState, type ReactElement } from "react";
 import { downloadBlob } from "../headless/export-page";
 import { useJsonDraft } from "../headless/json-draft";
 import { guardAriaDisabled } from "../headless/shortcuts";
-import type { StudioController } from "../headless/types";
+import type { StudioController, StudioDocument } from "../headless/types";
 
 export interface DataPanelProps {
   readonly controller: StudioController;
@@ -14,10 +14,20 @@ export interface DataPanelProps {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** What somebody has typed and not imported yet. It outlives the panel, which goes with its tab, and is never another document's. */
+const dirtyDrafts = new WeakMap<StudioDocument, { readonly text: string; readonly error: string | null }>();
+
+const docKeys = new WeakMap<StudioDocument, number>();
+let lastKey = 0;
+const docKey = (doc: StudioDocument): number => {
+  if (!docKeys.has(doc)) docKeys.set(doc, ++lastKey);
+  return docKeys.get(doc)!;
+};
+
 /** The document as JSON, to copy, save, change and bring back, and its page as a picture. */
 export function DataPanel(props: DataPanelProps): ReactElement {
   // (a draft is of one document: it is never imported into the other mode's)
-  return <DataDraft key={props.controller.mode} {...props} />;
+  return <DataDraft key={docKey(props.controller.doc)} {...props} />;
 }
 
 function DataDraft({ controller, className }: DataPanelProps): ReactElement {
@@ -27,13 +37,26 @@ function DataDraft({ controller, className }: DataPanelProps): ReactElement {
     void pages;
     return exportJSON();
   }, [exportJSON, pages]);
-  const { draft, isDirty, error, setDraft, commit, revert } = useJsonDraft(json, (text) => importJSON(text, { recordHistory: true }));
+  const { draft, isDirty, error, setDraft, commit, revert } = useJsonDraft(json, (text) => importJSON(text, { recordHistory: true }), dirtyDrafts.get(doc));
   const [status, setStatus] = useState("");
   const errorId = useId();
 
+  const edit = (text: string): void => {
+    setDraft(text);
+    if (text === json) dirtyDrafts.delete(doc);
+    else dirtyDrafts.set(doc, { text, error: null });
+    setStatus("");
+  };
   const runImport = (): void => {
-    const { ok, dropped } = commit();
-    setStatus(ok ? `Imported.${dropped ? ` Left out, not valid: ${dropped}.` : ""}` : "");
+    const result = commit();
+    if (result.ok) dirtyDrafts.delete(doc);
+    else dirtyDrafts.set(doc, { text: draft, error: result.error });
+    setStatus(result.ok ? `Imported.${result.dropped ? ` Left out, not valid: ${result.dropped}.` : ""}` : "");
+  };
+  const runRevert = (): void => {
+    revert();
+    dirtyDrafts.delete(doc);
+    setStatus("");
   };
   const copy = async (): Promise<void> => {
     try {
@@ -66,10 +89,7 @@ function DataDraft({ controller, className }: DataPanelProps): ReactElement {
         aria-describedby={error === null ? undefined : errorId}
         spellCheck={false}
         value={draft}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          setStatus("");
-        }}
+        onChange={(event) => edit(event.target.value)}
       />
       {error !== null && (
         <p id={errorId} className="dg-error" role="alert">
@@ -78,7 +98,7 @@ function DataDraft({ controller, className }: DataPanelProps): ReactElement {
       )}
       <div className="dg-row">
         {button("Import", runImport, readOnly || !isDirty, "dg-btn-solid")}
-        {button("Revert", () => (revert(), setStatus("")), !isDirty)}
+        {button("Revert", runRevert, !isDirty)}
         {button("Copy JSON", () => void copy())}
         {button("Download", () => {
           downloadBlob(new Blob([draft], { type: "application/json" }), "annotations.json");

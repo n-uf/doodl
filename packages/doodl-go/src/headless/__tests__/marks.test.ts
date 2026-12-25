@@ -243,6 +243,38 @@ describe("useMarkIndex", () => {
     hook.unmount();
   });
 
+  it("reads a page's marks again when the host changes its words, and for no style", async () => {
+    const doc = createDoc();
+    const layers = new Map([["1", createLayer(["Original phrase", "bravo"])], ["2", createLayer(WORDS)]]);
+    // (over all of the first line, which is longer than the words of the others)
+    act(() => void doc.transact("Widen", (tx) => tx.update("a", { width: 200 } as Partial<AnnotationShape>)));
+    const hook = renderHook((given: UseMarkIndexOptions) => useMarkIndex(doc, given), { getTextLayer: (page) => layers.get(page) ?? null });
+    const texts = (): string[] => hook.now.entries.map(({ text, textSource }) => (textSource === "text-layer" ? text : textSource));
+    await frames();
+    expect(texts()).toEqual(["Original phrase", "bravo", "charlie"]);
+
+    // The text of a node, and other nodes in its place
+    const [first, second] = layers.get("1")!.children;
+    first!.firstChild!.nodeValue = "Updated phrase";
+    await frames();
+    expect(texts()).toEqual(["Updated phrase", "bravo", "charlie"]);
+    second!.replaceChildren(document.createTextNode("tango"));
+    await frames();
+    expect(texts()).toEqual(["Updated phrase", "tango", "charlie"]);
+    first!.textContent = "Final phrase";
+    await frames();
+    expect(texts()).toEqual(["Final phrase", "tango", "charlie"]);
+
+    const before = reads;
+    for (const style of [{ fill: "#123456" }, { fillOpacity: 0.3 }, { stroke: "#000", strokeWidth: 5 }]) {
+      act(() => void doc.transact("Style", (tx) => ["a", "b", "c"].forEach((id) => tx.update(id, { style }))));
+      await frames();
+    }
+    expect(reads).toBe(before);
+    expect(texts()).toEqual(["Final phrase", "tango", "charlie"]);
+    hook.unmount();
+  });
+
   it("does not wait for what nobody will read, and is one object while no shape changes", () => {
     const doc = createDoc();
     const hook = renderHook(() => useMarkIndex(doc), {});

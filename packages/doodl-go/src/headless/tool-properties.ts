@@ -79,24 +79,37 @@ const patchFor = (kind: string, patch: ShapeStyle): ShapeStyle => {
   return Object.fromEntries(Object.entries(patch).filter(([field]) => own.includes(field as ToolPropertyKind) || ![...TINT, ...PEN].includes(field as ToolPropertyKind)));
 };
 
-/** Gives the selected marks a style, each what it has a control for. One step of undo; the tools stay as they are. */
+/**
+ * The step that a slider under way adds to. `key`: the gesture and the marks it is of; `version`: that of the document after
+ * it, so any other change ends it.
+ */
+const activeGestures = new WeakMap<Doc, { readonly key: string; readonly txId: number; version: number }>();
+
+/**
+ * Gives the selected marks a style, each what it has a control for. One step of undo; the tools stay as they are. With the
+ * `coalesceKey` of the call before it is a part of that step, however long ago that was, unless the document has changed since.
+ */
 export function restyleSelection(doc: Doc, patch: ToolStylePatch, coalesceKey?: string): boolean {
   const { style, font } = splitStylePatch(patch);
   const marks = selectedMarks(doc);
-  const how = { origin: "user", coalesceKey: coalesceKey && `style:${coalesceKey}:${marks.map(({ id }) => id).join()}` };
-  return (
-    doc.transact(
-      "Style",
-      (tx) => {
-        for (const mark of marks) {
-          const kind = kindOf(mark);
-          const changes = sanitizeStylePatch(mark.style, patchFor(kind, style), kind);
-          tx.update(mark.id, (shape) => ({ ...shape, style: { ...shape.style, ...changes }, ...(shape.type === "text" && font) }) as AnnotationShape);
-        }
-      },
-      how
-    ) !== null
-  );
+  // (adding to a step is no change of a person's for the document, which would let it through while it is read-only)
+  if (!marks.length || doc.getSnapshot().readOnly) return false;
+  const applyUpdates: Parameters<Doc["transact"]>[1] = (tx) => {
+    for (const mark of marks) {
+      const kind = kindOf(mark);
+      const changes = sanitizeStylePatch(mark.style, patchFor(kind, style), kind);
+      tx.update(mark.id, (shape) => ({ ...shape, style: { ...shape.style, ...changes }, ...(shape.type === "text" && font) }) as AnnotationShape);
+    }
+  };
+  const key = coalesceKey && `style:${coalesceKey}:${marks.map(({ id }) => id).join()}`;
+  const last = activeGestures.get(doc);
+  if (key && last?.key === key && last.version === doc.getSnapshot().version && doc.amendTransaction(last.txId, applyUpdates)) {
+    last.version = doc.getSnapshot().version;
+    return true;
+  }
+  const tx = doc.transact("Style", applyUpdates, { origin: "user", coalesceKey: key });
+  if (tx && key) activeGestures.set(doc, { key, txId: tx.id, version: doc.getSnapshot().version });
+  return !!tx;
 }
 
 /** The style a tool has after a change of it. `null`: it has no such control, or nothing would change that can be seen. */

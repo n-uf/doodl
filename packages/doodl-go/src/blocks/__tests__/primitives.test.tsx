@@ -38,7 +38,8 @@ import {
   UploadIcon,
 } from "../icons";
 import { DEFAULT_MARKER_SETTINGS, MarkerLook } from "../marker-look";
-import { computePopoverPosition, Popover } from "../popover";
+import { createEscapeStack, type EscapeStack } from "../../headless/shortcuts";
+import { computePopoverPosition, EscapeStackProvider, Popover } from "../popover";
 import { ShortcutsPanel } from "../shortcuts-panel";
 import { ToastRegion, type ToastItem } from "../toast-region";
 
@@ -206,6 +207,78 @@ describe("Popover and computePopoverPosition", () => {
     expect(zeroFallback.top).toBe(36);
   });
 
+  const escapeOn = (target: EventTarget): void =>
+    act(() => void target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, composed: true })));
+
+  it("closes through an escape stack, the last one opened first, and listens to no key itself", () => {
+    const shellRef = createRef<HTMLDivElement>();
+    const stack = createEscapeStack();
+    const closed: string[] = [];
+    const listen = vi.spyOn(window, "addEventListener");
+    const popover = (name: string, open: boolean, escapeStack?: EscapeStack) => (
+      <Popover open={open} onOpenChange={(next) => closed.push(`${name} ${next}`)} anchorRef={shellRef} shellRef={shellRef} ariaLabel={name} escapeStack={escapeStack}>
+        <button type="button">{name}</button>
+      </Popover>
+    );
+    // (one gets the stack from the studio it is in, and one is given it)
+    const render = (first: boolean, second: boolean): void =>
+      act(() =>
+        root.render(
+          <div ref={shellRef}>
+            <EscapeStackProvider value={stack}>{popover("first", first)}</EscapeStackProvider>
+            {popover("second", second, stack)}
+          </div>
+        )
+      );
+    render(false, false);
+    expect(stack.run()).toBe(false);
+    // The second in the page is opened first
+    render(false, true);
+    render(true, true);
+    expect(listen.mock.calls.filter(([type]) => type === "keydown")).toEqual([]);
+    escapeOn(host.querySelector("button")!);
+    expect(closed).toEqual([]);
+    expect(stack.run(["popover"])).toBe(true);
+    expect(closed).toEqual(["first false"]);
+    render(false, true);
+    expect(stack.run(["findBar", "overlayMarginsSheet"])).toBe(false);
+    expect(stack.run()).toBe(true);
+    expect(closed).toEqual(["first false", "second false"]);
+    render(false, false);
+    expect(stack.run()).toBe(false);
+  });
+
+  it("without a stack takes Escape in its shell, on its anchor and in itself, and from nowhere else", () => {
+    const shells = [createRef<HTMLDivElement>(), createRef<HTMLDivElement>()];
+    const anchor = createRef<HTMLButtonElement>();
+    const closed: number[] = [];
+    act(() =>
+      root.render(
+        <>
+          <button ref={anchor} type="button" />
+          {shells.map((shellRef, at) => (
+            <div key={at} ref={shellRef}>
+              <input />
+              <Popover open onOpenChange={() => closed.push(at)} anchorRef={at ? shellRef : anchor} shellRef={shellRef}>
+                <i />
+              </Popover>
+            </div>
+          ))}
+        </>
+      )
+    );
+    const heard = vi.fn();
+    document.addEventListener("keydown", heard);
+    for (const target of [document.body, window]) escapeOn(target);
+    expect([closed, heard.mock.calls.length]).toEqual([[], 1]);
+    escapeOn(shells[1]!.current!.querySelector("input")!);
+    expect(closed).toEqual([1]);
+    escapeOn(shells[0]!.current!.querySelector("i")!);
+    escapeOn(anchor.current!);
+    expect([closed, heard.mock.calls.length]).toEqual([[1, 0, 0], 1]);
+    document.removeEventListener("keydown", heard);
+  });
+
   it("dismisses on outside pointerdown and Escape (stopPropagation only when open)", () => {
     const shellRef = createRef<HTMLDivElement>();
     const anchorRef = createRef<HTMLButtonElement>();
@@ -273,7 +346,7 @@ describe("Popover and computePopoverPosition", () => {
     onOpenChange.mockClear();
     docEscapeSpy.mockClear();
     act(() => {
-      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      host.querySelector('[data-inside="true"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(docEscapeSpy).not.toHaveBeenCalled();

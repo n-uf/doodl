@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createLine, createRect, createTextMarkup } from "@n-uf/doodl/shapes";
+import { createLine, createRect, createText, createTextMarkup } from "@n-uf/doodl/shapes";
 import type { AnnotationShape } from "@n-uf/doodl-react";
 import { act, createRef, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakePdfMode } from "../../headless/__tests__/harness";
 import { FOLIO_TOOL_SECTIONS } from "../../headless/palette";
 import { StudioProvider, useStudioController } from "../../headless/studio-controller";
+import { restyleSelection } from "../../headless/tool-properties";
 import type { StudioController, StudioOptions, StudioPdfSlice } from "../../headless/types";
 import { ArrangeControls } from "../arrange-controls";
 import { PropertyStrip } from "../property-strip";
@@ -258,6 +259,116 @@ describe("PropertyStrip", () => {
     expect(studio.doc.getShape("a")!.style.fillOpacity).not.toBe(0.3);
   });
 
+  describe("a gesture is one step of undo", () => {
+    const pointer = (target: EventTarget, type: string, pointerId = 1): void => act(() => void target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId })));
+    const pass = (ms: number): void => act(() => void vi.advanceTimersByTime(ms));
+    const undo = (): boolean => {
+      let isDone = false;
+      act(() => void (isDone = studio.undo()));
+      return isDone;
+    };
+    const styleOf = (id = "a") => studio.doc.getShape(id)!.style;
+    const start = (): void => {
+      strip();
+      act(() => void studio.doc.transact("Load", (tx) => tx.add("main", rect("a")), { recordHistory: false }));
+      select("a");
+    };
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("however long the pointer rests", () => {
+      start();
+      const width = named<HTMLInputElement>("Stroke width");
+      pointer(width, "pointerdown");
+      enter(width, "4");
+      pass(1500);
+      enter(width, "6");
+      pass(1500);
+      enter(width, "9");
+      pointer(width, "pointerup");
+      expect(styleOf().strokeWidth).toBe(9);
+      expect(undo()).toBe(true);
+      expect(styleOf().strokeWidth).toBe(2);
+      expect(undo()).toBe(false);
+      act(() => void studio.redo());
+      expect(styleOf().strokeWidth).toBe(9);
+    });
+
+    it.each([
+      ["on the control", (width: HTMLElement) => pointer(width, "pointerup")],
+      ["beside it", () => pointer(document.body, "pointerup")],
+      ["by the browser", () => pointer(document.body, "pointercancel")],
+    ])("and the next one is another, however soon it comes: ended %s", (_where, release) => {
+      start();
+      const width = named<HTMLInputElement>("Stroke width");
+      for (const values of [["4", "5"], ["7", "8"]]) {
+        pointer(width, "pointerdown");
+        for (const value of values) enter(width, value);
+        release(width);
+        pass(100);
+      }
+      expect(undo()).toBe(true);
+      expect(styleOf().strokeWidth).toBe(5);
+      expect(undo()).toBe(true);
+      expect(styleOf().strokeWidth).toBe(2);
+      expect(undo()).toBe(false);
+    });
+
+    it("which another finger does not end, and a change by somebody else does", () => {
+      start();
+      const opacity = (): HTMLInputElement => named<HTMLInputElement>("Fill opacity");
+      pointer(opacity(), "pointerdown");
+      enter(opacity(), "0.5");
+      pointer(document.body, "pointerup", 2);
+      pass(1500);
+      enter(opacity(), "0.6");
+      act(() => void studio.doc.transact("Move", (tx) => tx.update("a", { x: 5 } as Partial<AnnotationShape>), { origin: "user" }));
+      pass(1500);
+      enter(opacity(), "0.7");
+      expect([undo(), styleOf().fillOpacity]).toEqual([true, 0.6]);
+      expect([undo(), undo(), undo()]).toEqual([true, true, false]);
+      expect(styleOf()).toEqual(rect("a").style);
+    });
+
+    it("for a colour of one's own and a font size too, until the field is left", () => {
+      start();
+      const color = named<HTMLInputElement>("Custom stroke color");
+      const visit = (field: HTMLInputElement, ...values: string[]): void => {
+        act(() => field.focus());
+        for (const value of values) {
+          enter(field, value);
+          pass(1000);
+        }
+        act(() => field.blur());
+      };
+      visit(color, "#111111", "#222222");
+      visit(color, "#333333", "#444444");
+      expect([undo(), styleOf().stroke, undo(), styleOf().stroke, undo()]).toEqual([true, "#222222", true, "#2b5fa8", false]);
+
+      act(() => void studio.doc.transact("Load", (tx) => tx.add("main", createText({ id: "t", x: 1, y: 1, text: "Note", fontSize: 12, fontFamily: "serif" })), { recordHistory: false }));
+      select("t");
+      const size = (): HTMLInputElement => named<HTMLInputElement>("Font size");
+      // (what is too large is put right when the field is left, in the same step)
+      visit(size(), "14", "20", "99");
+      expect(studio.doc.getShape("t")).toMatchObject({ fontSize: 48 });
+      visit(size(), "30");
+      expect(undo()).toBe(true);
+      expect(studio.doc.getShape("t")).toMatchObject({ fontSize: 48 });
+      expect(undo()).toBe(true);
+      expect(studio.doc.getShape("t")).toMatchObject({ fontSize: 12 });
+    });
+
+    it("and is none in a document that became read-only under it", () => {
+      start();
+      const width = named<HTMLInputElement>("Stroke width");
+      pointer(width, "pointerdown");
+      enter(width, "4");
+      act(() => studio.doc.setReadOnly(true));
+      expect(restyleSelection(studio.doc, { strokeWidth: 9 }, "strokeWidth")).toBe(false);
+      expect(styleOf().strokeWidth).toBe(4);
+    });
+  });
+
   it("opens the colours from the well, and closes them with the tool", () => {
     strip({ defaultTool: "rect" });
     const popover = one<HTMLDivElement>('.dg-popover[aria-label="Stroke color"]');
@@ -335,6 +446,43 @@ describe("StudioBar", () => {
     expect(onModeChange.mock.calls).toEqual([["text"]]);
     bar({ pdfControls: <i className="dg-pages" /> }, { mode: "text", pdf: fakePdfMode() });
     expect(all(".dg-bar-center > .dg-pages")).toHaveLength(0);
+  });
+
+  it("leaves the controls of a PDF to the menu where there is no room for them", () => {
+    bar({ pdfControls: <i className="dg-pages" /> }, { mode: "pdf", pdf: fakePdfMode() });
+    const center = one<HTMLElement>(".dg-bar-center");
+    expect(["dg-hide-md", "dg-hide-short"].filter((name) => !center.classList.contains(name))).toEqual([]);
+    // (the centre fills the bar: without it the end is still at the right)
+    expect(one<HTMLElement>(".dg-bar-end").style.marginLeft).toBe("auto");
+    act(() => studio.setPdfSlice(slice()));
+    expect(all<HTMLElement>('.dg-menu [role="group"]').map((group) => group.getAttribute("aria-label"))).toEqual(["Page", "View", "Zoom", "Fit"]);
+  });
+
+  it("has Open PDF before the history, so that nothing after it moves with the mode", () => {
+    const names = (): string[] => [...one<HTMLElement>(".dg-bar-end").children].map((child) => child.getAttribute("aria-label") ?? child.textContent!);
+    bar({}, { pdf: fakePdfMode() });
+    act(() => studio.setPdfSlice(slice()));
+    const inPdf = names();
+    expect(inPdf.slice(0, 3)).toEqual(["Find", "Open PDF", "History"]);
+    act(() => {
+      studio.setMode("text");
+      studio.setPdfSlice(null);
+    });
+    expect(names()).toEqual(inPdf.slice(2));
+  });
+
+  it("opens no other PDF while it is read-only, from the bar or the menu", () => {
+    const pdf = slice();
+    const openPdf = (): HTMLButtonElement[] => [...all(".dg-bar-end > .dg-btn"), ...all(".dg-menu-item")].filter((button) => button.textContent === "Open PDF");
+    bar({}, { pdf: fakePdfMode(), readOnly: true });
+    act(() => studio.setPdfSlice(pdf));
+    expect(openPdf().map((button) => button.getAttribute("aria-disabled"))).toEqual(["true", "true"]);
+    openPdf().forEach(press);
+    expect(pdf.openPicker).not.toHaveBeenCalled();
+    bar({}, { pdf: fakePdfMode(), readOnly: false });
+    expect(openPdf().some(isOff)).toBe(false);
+    openPdf().forEach(press);
+    expect(pdf.openPicker).toHaveBeenCalledTimes(2);
   });
 
   it("undoes and redoes, and does neither to a read-only document", () => {

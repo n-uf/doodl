@@ -26,6 +26,7 @@ import {
 } from "react";
 import { LeaderLine, type LeaderRect } from "./blocks/leader-line";
 import { MarginPeekBar, MarginRail } from "./blocks/margin-rail";
+import { EscapeStackProvider } from "./blocks/popover";
 import { PropertyStrip } from "./blocks/property-strip";
 import { StudioBar } from "./blocks/studio-bar";
 import { TextDesk } from "./blocks/text-desk";
@@ -355,65 +356,67 @@ export function DoodleGo({
 
   return (
     <StudioProvider controller={studio}>
-      <div ref={rootRef} className={className ? `dg-root ${className}` : "dg-root"} data-dg-theme={studio.theme} data-dg-fill={fill ? "true" : undefined} style={style}>
-        <div ref={shellRef} className="dg-shell" data-dg-tier={tier.width}>
-          <div
-            className="dg-grid"
-            data-dg-rail={studio.toolRailExpanded ? "wide" : "slim"}
-            data-dg-margins={isMarginsOpen ? "open" : "closed"}
-            data-dg-resizing={isResizing ? "true" : undefined}
-            style={{ "--dg-margins-size": `${marginsWidth}px` } as CSSProperties}
-          >
-            <StudioBar
-              controller={studio}
-              shellRef={shellRef}
-              title={title}
-              titleSlot={slot(slots?.title)}
-              startSlot={slot(slots?.topbarStart)}
-              endSlot={slot(slots?.topbarEnd)}
-              pdfControls={adapter?.Controls && <adapter.Controls />}
-              isMarginsOpen={isMarginsOpen}
-              hasMargins={hasMargins}
-              marginsButtonRef={marginsButtonRef}
-              markCount={index.entries.length}
-              overflowMenuItems={slots?.overflowMenuItems?.(context)}
-              onNotify={(message, tone) => setToast({ message, tone: tone ?? "success" })}
-            />
-            <PropertyStrip controller={studio} shellRef={shellRef} endSlot={slot(slots?.propertyStripEnd)} />
-            <ToolRail controller={studio} />
-            {desk}
-            {slots?.margins !== undefined ? (
-              slot(slots.margins)
-            ) : (
-              <MarginRail
-                ref={marginsRef}
+      <EscapeStackProvider value={escapeStack}>
+        <div ref={rootRef} className={className ? `dg-root ${className}` : "dg-root"} data-dg-theme={studio.theme} data-dg-fill={fill ? "true" : undefined} style={style}>
+          <div ref={shellRef} className="dg-shell" data-dg-tier={tier.width}>
+            <div
+              className="dg-grid"
+              data-dg-rail={studio.toolRailExpanded ? "wide" : "slim"}
+              data-dg-margins={isMarginsOpen ? "open" : "closed"}
+              data-dg-resizing={isResizing ? "true" : undefined}
+              style={{ "--dg-margins-size": `${marginsWidth}px` } as CSSProperties}
+            >
+              <StudioBar
                 controller={studio}
-                index={index}
-                tier={tier}
-                width={marginsWidth}
-                onWidthChange={setMarginsWidth}
-                onResizingChange={setIsResizing}
-                extraTabs={slots?.extraTabs}
-                renderNote={slots?.renderNote}
-                renderActions={slots?.renderActions}
-                searchInputRef={searchRef}
+                shellRef={shellRef}
+                title={title}
+                titleSlot={slot(slots?.title)}
+                startSlot={slot(slots?.topbarStart)}
+                endSlot={slot(slots?.topbarEnd)}
+                pdfControls={adapter?.Controls && <adapter.Controls />}
+                isMarginsOpen={isMarginsOpen}
+                hasMargins={hasMargins}
+                marginsButtonRef={marginsButtonRef}
+                markCount={index.entries.length}
+                overflowMenuItems={slots?.overflowMenuItems?.(context)}
+                onNotify={(message, tone) => setToast({ message, tone: tone ?? "success" })}
+              />
+              <PropertyStrip controller={studio} shellRef={shellRef} endSlot={slot(slots?.propertyStripEnd)} />
+              <ToolRail controller={studio} />
+              {desk}
+              {slots?.margins !== undefined ? (
+                slot(slots.margins)
+              ) : (
+                <MarginRail
+                  ref={marginsRef}
+                  controller={studio}
+                  index={index}
+                  tier={tier}
+                  width={marginsWidth}
+                  onWidthChange={setMarginsWidth}
+                  onResizingChange={setIsResizing}
+                  extraTabs={slots?.extraTabs}
+                  renderNote={slots?.renderNote}
+                  renderActions={slots?.renderActions}
+                  searchInputRef={searchRef}
+                  streamRef={streamRef}
+                />
+              )}
+              {hasMargins && <MarginPeekBar controller={studio} index={index} />}
+              <SelectionLeader
+                entry={selectedId === undefined ? undefined : index.byId.get(selectedId)}
+                scale={scale}
+                revision={[mode, slice?.page, slice?.viewMode, layerVersion].join()}
+                isShown={isMarginsOpen && !isCompact && marginsTab === "margins"}
+                shellRef={shellRef}
+                deskRef={deskRef}
                 streamRef={streamRef}
               />
-            )}
-            {hasMargins && <MarginPeekBar controller={studio} index={index} />}
-            <SelectionLeader
-              entry={selectedId === undefined ? undefined : index.byId.get(selectedId)}
-              scale={scale}
-              revision={[mode, slice?.page, slice?.viewMode, layerVersion].join()}
-              isShown={isMarginsOpen && !isCompact && marginsTab === "margins"}
-              shellRef={shellRef}
-              deskRef={deskRef}
-              streamRef={streamRef}
-            />
-            <ToastRegion toast={toast} onDismiss={() => setToast(null)} />
+              <ToastRegion toast={toast} onDismiss={() => setToast(null)} />
+            </div>
           </div>
         </div>
-      </div>
+      </EscapeStackProvider>
     </StudioProvider>
   );
 }

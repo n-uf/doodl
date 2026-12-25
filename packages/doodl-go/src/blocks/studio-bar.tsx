@@ -213,7 +213,7 @@ export function StudioBar({
     { id: "export-png", label: "Export PNG", icon: <DownloadIcon />, onSelect: exportAs("png") },
   ];
   const clearItem: StudioMenuItem = { id: "clear", label: "Clear", icon: <TrashIcon />, isDanger: true, isDisabled: readOnly, onSelect: () => void controller.clear() };
-  const openItem: StudioMenuItem | false = isPdf && !!pdf && { id: "open-pdf", label: "Open PDF", icon: <UploadIcon />, onSelect: pdf.openPicker };
+  const openItem: StudioMenuItem | false = isPdf && !!pdf && { id: "open-pdf", label: "Open PDF", icon: <UploadIcon />, isDisabled: readOnly, onSelect: pdf.openPicker };
   const themeItem: StudioMenuItem = { id: "theme", label: themeLabel, icon: <ThemeIcon />, onSelect: () => setTheme(nextTheme) };
 
   return (
@@ -232,11 +232,19 @@ export function StudioBar({
             </div>
           )}
         </div>
-        <div className="dg-bar-center">{isPdf && pdfControls}</div>
-        <div className="dg-bar-end">
+        {/* (where there is no room for them, the menu has them) */}
+        <div className="dg-bar-center dg-hide-md dg-hide-short">{isPdf && pdfControls}</div>
+        {/* (at the right also where the centre, which fills the bar, is hidden) */}
+        <div className="dg-bar-end" style={{ marginLeft: "auto" }}>
           {isPdfReady && (
             <button type="button" className="dg-btn dg-btn-icon" aria-label="Find" title="Find" aria-pressed={pdf.find.isOpen} onClick={() => pdf.setFindOpen(!pdf.find.isOpen)}>
               <SearchIcon />
+            </button>
+          )}
+          {/* Before the history: what comes and goes with the mode moves none of the buttons after it. */}
+          {openItem && (
+            <button type="button" className="dg-btn dg-hide-md" aria-disabled={ariaDisabled(readOnly)} onClick={guardAriaDisabled(openItem.onSelect)}>
+              Open PDF
             </button>
           )}
           <div className="dg-set" role="group" aria-label="History">
@@ -248,11 +256,6 @@ export function StudioBar({
               <RedoIcon />
             </button>
           </div>
-          {openItem && (
-            <button type="button" className="dg-btn dg-hide-md" onClick={openItem.onSelect}>
-              Open PDF
-            </button>
-          )}
           <button type="button" className="dg-btn dg-hide-lg" aria-disabled={ariaDisabled(readOnly)} onClick={guardAriaDisabled(clearItem.onSelect)}>
             Clear
           </button>
