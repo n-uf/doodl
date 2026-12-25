@@ -51,10 +51,11 @@ footer { padding: 0 0 16px; font-size: 13.5px; }
 #hint { transition: opacity 0.3s ease; } #hint[data-off] { opacity: 0; }
 .hint { fill: none; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; } .hint text { font: 600 47px var(--hand); stroke: none; letter-spacing: -0.01em; } text.hand, .hand text { font-family: var(--hand); font-weight: 600; letter-spacing: -0.02em; }
 .leaving { z-index: 1; pointer-events: none; } .leaving > * { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* The line under the picture. Its letters are a part of the card's size, so a wish breaks in the same place for both. */
+/* The line under the picture. Its letters are a part of the card's size, so a wish breaks in the same place for both.
+   (They are taller than their lines: the padding above and below holds that, or greeting.js would take it for a wish that does not fit.) */
 .line { position: relative; display: grid; align-items: center; height: calc(var(--side) * 0.175); font: 600 calc(var(--side) * 0.05) / 1.22 var(--hand); letter-spacing: -0.015em; text-align: center; border-radius: 8px; }
 .line:has(textarea:focus-visible) { outline: 2px solid currentColor; outline-offset: -6px; }
-#words, #read { width: 100%; max-height: calc(var(--side) * 0.175 - 7px); overflow: hidden; padding: 0 1.6em; overflow-wrap: anywhere; text-wrap: balance; } #words { grid-area: 1 / 1; resize: none; border: 0; outline: 0; background: none; text-align: inherit; letter-spacing: inherit; line-height: inherit; font-weight: inherit; field-sizing: content; }
+#words, #read { width: 100%; max-height: calc(var(--side) * 0.175 - 7px); overflow: hidden; padding: 0.15em 1.6em; overflow-wrap: anywhere; text-wrap: balance; } #words { grid-area: 1 / 1; resize: none; border: 0; outline: 0; background: none; text-align: inherit; letter-spacing: inherit; line-height: inherit; font-weight: inherit; field-sizing: content; }
 .line [data-size="long"] { font-size: 0.86em; } .line [data-size="longer"] { font-size: 0.68em; }
 #read { white-space: pre-line; transition: clip-path 1.1s linear; clip-path: inset(-10% 0 -10% 0); } #read[data-wait] { clip-path: inset(-10% 100% -10% 0); transition: none; }
 .tag svg, .tool svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
