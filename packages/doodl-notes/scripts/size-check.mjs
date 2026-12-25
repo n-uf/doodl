@@ -5,7 +5,7 @@
 // Builds, from source, into node_modules/.cache/doodl-notes-size (nothing is read from or written to `dist`,
 // and the core is bundled from its source, so no build has to run first), minified:
 // - the package code without the core (`index.ts`, the core left external): at most 100 kB gzip (it was 25.2 kB; the owner's decision of 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool; it measured about 28.5 kB after the note UX basics);
-//   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
+//   (gzip sizes come from pako, not node:zlib, so they are the same on every machine; the Brotli size is printed beside them);
 // - `doodl-notes.js` with the core (`src/doodl-notes.ts`, an IIFE): at most 92 kB gzip (92,000 bytes, by the follow-up ruling of the
 //   doodl council of 2026-12-24; its hard cap stays 100,000), and nothing in it of the parts of the core that the notes do not use (`UNUSED_CORE`, read from esbuild's metafile);
 // - the React entry (`src/react.ts`) as a production build leaves it, with `process.env.NODE_ENV` set to
@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, constants } from "node:zlib";
 import { gzip } from "pako";
 import { build } from "tsup";
 import { signScripts } from "../../../scripts/sign-scripts.mjs";
@@ -38,6 +39,15 @@ const outDir = join(root, "node_modules/.cache/doodl-notes-size");
  */
 export function gzipBytes(text) {
   return gzip(new TextEncoder().encode(text), { level: 9 }).length;
+}
+
+/**
+ * The Brotli size of a text (quality 11), in bytes: what most servers and CDNs send a script as. For reading beside the gzip
+ * size, which is what the budgets are in. (Two texts can change places between the two: a change that is to make a bundle
+ * smaller has to do so in both.)
+ */
+export function brotliBytes(text) {
+  return brotliCompressSync(text, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
 }
 
 /** In bytes of gzip output. 1 kB = 1000 bytes. */
@@ -92,7 +102,7 @@ async function bundle(outDir, name, entry, { format, external, production }) {
   });
   const code = await readFile(join(outDir, `${name}.js`), "utf8");
   const files = external ? [] : bundledFiles(JSON.parse(await readFile(join(outDir, `metafile-${format}.json`), "utf8")));
-  return { code, raw: Buffer.byteLength(code), gzip: gzipBytes(code), files };
+  return { code, raw: Buffer.byteLength(code), gzip: gzipBytes(code), brotli: brotliBytes(code), files };
 }
 
 /** Sizes of the bundles, and the code of the `/format` one (for the "no core, no DOM" check) and the `./react` one (for the "no overlay" check). */
@@ -110,13 +120,29 @@ export async function measure() {
   }
 }
 
-async function* walk(dir) {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
+/** `read`, or `gone` when what it reads is not there any more: a build beside this one makes files and takes them away while the package is walked. */
+async function orGone(read, gone) {
+  try {
+    return await read;
+  } catch (error) {
+    if (error.code === "ENOENT") return gone;
+    throw error;
+  }
+}
+
+/** The script files under a folder, as `{ file, text }`. */
+export async function* walk(dir) {
+  for (const entry of await orGone(readdir(dir, { withFileTypes: true }), [])) {
     // (Dot folders hold generated files, such as the Next fixture app's `.next`.)
     if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* walk(path);
-    else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) yield path;
+    // (tsup writes its config out as this next to it, for as long as it takes to load it.)
+    if (/^tsup\.config\.bundled_.*\.mjs$/.test(entry.name)) continue;
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) yield* walk(file);
+    else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) {
+      const text = await orGone(readFile(file, "utf8"), undefined);
+      if (text !== undefined) yield { file, text };
+    }
   }
 }
 
@@ -139,10 +165,9 @@ export function coreNamespaceImports(text) {
 /** Every such place in the package's source, tests and scripts, as `path:line: text`. */
 export async function findNamespaceImports() {
   const found = [];
-  for await (const file of walk(root)) {
+  for await (const { file, text } of walk(root)) {
     // This file holds the patterns in its own text.
     if (file === fileURLToPath(import.meta.url)) continue;
-    const text = await readFile(file, "utf8");
     for (const hit of coreNamespaceImports(text)) found.push(`${relative(root, file)}:${hit.line}: ${hit.text}`);
   }
   return found;
@@ -176,9 +201,9 @@ export function strayCoreImports(text, file = join(root, "index.ts")) {
 /** Every such place in the package's source, tests and scripts, as `path:line: text`. */
 export async function findStrayCoreImports() {
   const found = [];
-  for await (const file of walk(root)) {
+  for await (const { file, text } of walk(root)) {
     if (file === fileURLToPath(import.meta.url)) continue;
-    for (const hit of strayCoreImports(await readFile(file, "utf8"), file)) {
+    for (const hit of strayCoreImports(text, file)) {
       found.push(`${relative(root, file)}:${hit.line}: ${hit.text}`);
     }
   }
@@ -211,17 +236,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const sizes = await measure();
   const namespaces = await findNamespaceImports();
   const rows = [
-    ["package without the core (index)", sizes.lib.gzip, BUDGETS.packageWithoutCore],
-    ["doodl-notes.js with the core", sizes.embed.gzip, BUDGETS.embedWithCore],
-    ["./react wrapper in a production build", sizes.react.gzip, BUDGETS.reactWrapperInProduction],
+    ["package without the core (index)", sizes.lib, BUDGETS.packageWithoutCore],
+    ["doodl-notes.js with the core", sizes.embed, BUDGETS.embedWithCore],
+    ["./react wrapper in a production build", sizes.react, BUDGETS.reactWrapperInProduction],
   ];
+  /** The two sizes, to the byte. */
+  const both = ({ gzip, brotli }) => `${gzip} B gzip-9, ${brotli} B Brotli-11`;
   let failed = false;
   for (const [label, size, budget] of rows) {
-    const ok = size <= budget;
+    const ok = size.gzip <= budget;
     if (!ok) failed = true;
-    console.log(`${ok ? "ok  " : "FAIL"} ${label}: ${kb(size)} gzip (budget ${kb(budget)})`);
+    console.log(`${ok ? "ok  " : "FAIL"} ${label}: ${kb(size.gzip)} gzip (budget ${kb(budget)}): ${both(size)}`);
   }
-  console.log(`     /format entry: ${kb(sizes.format.gzip)} gzip`);
+  console.log(`     /format entry: ${both(sizes.format)}`);
   const unused = sizes.embed.files.filter(({ file }) => UNUSED_CORE.test(file));
   if (unused.length > 0) {
     failed = true;
@@ -232,7 +259,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   // `--files`: what is in doodl-notes.js, by file.
   if (process.argv.includes("--files")) {
-    console.log(`     doodl-notes.js: ${sizes.embed.gzip} bytes gzip, ${sizes.embed.raw} bytes minified`);
+    console.log(`     doodl-notes.js: ${sizes.embed.raw} bytes minified`);
     for (const { file, bytes } of sizes.embed.files) console.log(`${String(bytes).padStart(8)}  ${file}`);
   }
   if (namespaces.length > 0) {
