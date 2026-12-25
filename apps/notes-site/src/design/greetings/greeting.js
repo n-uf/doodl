@@ -39,7 +39,7 @@
   $("draw").addEventListener("click", () => tool().then((t) => { picture.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" }); if (!t.adding) t.startDrawing(); yellow(t); }, () => say("The drawing tool did not load. Please try again.", true)));
   /** This card's address: with the wish it came with, if it came with one. */
   const card = linked ? CAME : location.origin + location.pathname;
-  const copy = async (button) => { try { await navigator.clipboard.writeText(card); done(button, "Link copied"); } catch { say("The link could not be copied. You can copy it from the address bar.", true); } };
+  const copy = async (button) => { try { await navigator.clipboard.writeText(card); done(button, "Link copied"); } catch { say("The link could not be copied. Please try again.", true); } };
   $("link").addEventListener("click", async (e) => {
     const button = e.currentTarget, t = window.doodlNotes;
     if (!t?.getDocument().notes.length) return copy(button);
