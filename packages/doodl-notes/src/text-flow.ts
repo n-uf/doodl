@@ -16,16 +16,15 @@
  * Reads only the text nodes and tag names, so it forces no layout.
  */
 
+import { isEditableHost, isFormControl } from "./editable-guard";
+
+export { isEditableRegion, isFormControl } from "./editable-guard";
+
 const hasTag = (tags: ReadonlySet<string>, element: Element): boolean => tags.has(element.tagName.toUpperCase());
 
 /** Elements that are nothing to see. */
 const NON_VISUAL_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "LINK", "META", "BASE", "HEAD", "TITLE"]);
 export const isNonVisual = (element: Element): boolean => hasTag(NON_VISUAL_TAGS, element);
-
-/** Form controls whose own content is what a person typed or chose. */
-const CONTROL_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "OPTION", "OPTGROUP", "DATALIST"]);
-/** Is this element a form control (or part of one)? */
-export const isFormControl = (element: Element): boolean => hasTag(CONTROL_TAGS, element);
 
 /** Inline tags: text on either side of one of these stays in one run. */
 const INLINE_TAGS = new Set([
@@ -83,12 +82,6 @@ export interface TextFlow {
 const isSpace = (ch: string) =>
   ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v" || ch === " ";
 
-/** Does this element itself start an editable region? */
-function isEditableHost(element: Element): boolean {
-  const editable = element.getAttribute("contenteditable");
-  return editable !== null && editable.toLowerCase() !== "false";
-}
-
 /** Is this element's text kept out of the flow? */
 export const isSkippedElement = (element: Element, ignored?: IgnorePredicate): boolean =>
   isNonVisual(element) || isFormControl(element) || isEditableHost(element) || ignored?.(element) === true;
@@ -112,18 +105,6 @@ function blockOf(element: Element | null, cache: Map<Element, Element | null>): 
   }
   for (const el of trail) cache.set(el, found);
   return found;
-}
-
-/**
- * Is this element inside an editable region (`contenteditable`, on itself or
- * an ancestor, or a document in `designMode`)? What a person typed there must
- * not be read.
- */
-export function isEditableRegion(element: Element): boolean {
-  if (element.ownerDocument.designMode === "on") return true;
-  if ((element as HTMLElement).isContentEditable === true) return true;
-  for (let node: Element | null = element; node; node = node.parentElement) if (isEditableHost(node)) return true;
-  return false;
 }
 
 /**
