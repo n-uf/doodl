@@ -27,3 +27,4 @@
 - [Source and issues on GitHub](https://github.com/n-uf/doodl): the repository, licence and issue tracker.
 - [Changelog](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md): behaviour changes per release, newest first.
 - [@n-uf/doodl on npm](https://www.npmjs.com/package/@n-uf/doodl): the core package.
+- [doodl-notes](https://doodl-notes.n-uf.com/): a website annotation tool built on doodl.
