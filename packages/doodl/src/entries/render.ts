@@ -12,5 +12,5 @@ export { rectPainter } from "../shapes/rect/paint";
 export { textMarkupPainter } from "../shapes/text-markup/paint";
 export { textPainter } from "../shapes/text/paint";
 
-export type { PaintOptions, ShapePainter, ShapeRenderContext, ShapeRenderer } from "../contracts";
+export type { AnyShapePainter, PaintOptions, ShapePainter, ShapeRenderContext, ShapeRenderer } from "../contracts";
 export type { OrganicMarkerSettings } from "../shapes/organic-marker";

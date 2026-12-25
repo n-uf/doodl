@@ -814,6 +814,7 @@ export interface DocumentPlugin {
 /** What `createHistory` makes. */
 export interface HistoryPlugin extends DocumentPlugin {
   readonly name: "history";
+  attach<TShape extends BaseShape>(doc: DoodlDocument<TShape, ModelSchema<TShape>>): PluginHandle<TShape>;
 }
 
 export interface HistoryOptions {

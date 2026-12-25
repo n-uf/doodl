@@ -1,5 +1,5 @@
 // On its own on purpose: who only extracts takes this file, the boxes and the index, and nothing of search, binding or markup.
-import type { BaseShape, Bounds, ExtractTextOptions, OrientedBox, Point, Schema, ShapeDef, TextLayerIndex } from "../contracts";
+import type { AnyShapeModel, BaseShape, Bounds, ExtractTextOptions, ModelSchema, OrientedBox, Point, ShapeModel, TextLayerIndex } from "../contracts";
 import { middle, onOneLine, sharedHeight, sharedWidth } from "./rects";
 import { hasVisualTextGap } from "./text-layer-index";
 
@@ -214,10 +214,10 @@ const isEnclosed = ({ x, y }: Point, points: readonly Point[]): boolean => {
 export const extractTextInShape: <TShape extends BaseShape>(
   index: TextLayerIndex,
   shape: TShape,
-  def: Schema<TShape> | ShapeDef<TShape["type"], TShape & BaseShape<TShape["type"]>>,
+  def: ModelSchema<TShape> | ShapeModel<TShape["type"], TShape & BaseShape<TShape["type"]>>,
   options?: ExtractTextOptions
 ) => string = (index, shape, def, options) => {
-  const own = "getDef" in def ? def.getDef(shape.type) : (def as Pick<ShapeDef, "getOBB" | "getAABB" | "hitTest">);
+  const own = "getDef" in def ? def.getDef(shape.type) : (def as Pick<AnyShapeModel, "getOBB" | "getAABB" | "hitTest">);
   if (!own) return "";
   const { points } = shape as { points?: readonly Point[] };
   // A shape made of points that has none is nowhere: its empty box, thickened, would meet the text at the origin.
