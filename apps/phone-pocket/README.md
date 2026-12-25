@@ -11,8 +11,9 @@ inside; another click, or Escape, flies it back into its place. Private to this 
 
 In the frame **the mouse is a finger** (`attachFinger` of `@n-uf/phone-sim/touch`, which the stage attaches on every load):
 the framed page gets touch input in place of the mouse's, so each part of it does what it does on a phone. Fields,
-scrollbars, the wheel and real touch stay as they are. A page of another origin is left alone. Escape in the middle of a
-drag ends the drag and nothing else (`drag-escape.ts`).
+scrollbars, the wheel and real touch stay as they are. A page of another origin is left alone. While the finger is down,
+Escape in the framed page gives up its press, moved or not, and does nothing else (`press-escape.ts`). The press takes the
+focus into the frame once it is a drag; until then the key goes where the focus is, also to the page around the phone.
 
 The frame's phones are the library's, but lying they have the status bar and the margin at one side that the framed pages
 are laid out for (`PRESETS` in `geometry.ts`).

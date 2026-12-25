@@ -12,9 +12,9 @@ import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
 import { attachFinger, type Finger } from "@n-uf/phone-sim/touch";
-import { escapeEndsDrag } from "./drag-escape";
 import { PHONES, PRESETS, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
+import { escapeEndsPress } from "./press-escape";
 import { createTeaser } from "./teaser";
 
 export interface StageWords {
@@ -328,8 +328,8 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     for (const [name, value] of Object.entries(FINGERTIP)) win.document.documentElement.style.setProperty(`--phone-sim-finger-${name}`, value);
     finger = attachFinger(win);
     held.push(finger.destroy);
-    // before the next one: an Escape that ends a drag goes no further
-    held.push(escapeEndsDrag(win, finger.stop));
+    // before the next one: an Escape that ends a press goes no further
+    held.push(escapeEndsPress(win, finger));
     held.push(listenForEscape(win, () => options.busy?.(win) ?? false, options.onEscape));
     if (gestured) return;
     let end = () => {};
