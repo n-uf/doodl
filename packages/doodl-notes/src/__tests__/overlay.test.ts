@@ -10,6 +10,7 @@ import { parseNotes, serializeNotes } from "../notes";
 import type { Note } from "../notes";
 import { mount } from "../overlay";
 import type { NotesOverlay } from "../overlay";
+import { saveNotes } from "../storage";
 import { openPage } from "./page";
 import type { Page } from "./page";
 
@@ -260,6 +261,22 @@ describe("live, for an add-on", () => {
     host.setPeerDraftComment("cy", null);
     expect([query(".draft"), query(".peer-draft.on")]).toEqual([null, null]);
     expect(notes()[0]!.comment).toBe("");
+  });
+
+  it("what someone types stays on the page it was typed on, also where the next page has a note of the same id", async () => {
+    const host = start();
+    const { id } = drawBox([38, 60], [218, 90]);
+    overlay.stopDrawing();
+    await page.settle();
+    saveNotes("/other", overlay.getDocument());
+    host.setPeerDraftComment("cy", { noteId: id, text: "bigger", author: "Cy", color: "#30a46c" });
+    expect(query(".draft")!.textContent).toBe("Cy: bigger");
+    page.win.history.pushState({}, "", "/other");
+    page.win.dispatchEvent(new page.win.PopStateEvent("popstate"));
+    await page.settle();
+    expect(notes().map((note) => note.id)).toEqual([id]);
+    expect(query(".badge")).not.toBeNull();
+    expect([query(".draft"), query(".typing")]).toEqual([null, null]);
   });
 
   it("the pointer of a tool is the core's drawing of it, with where it points", () => {
