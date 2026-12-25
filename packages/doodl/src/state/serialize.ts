@@ -1,10 +1,10 @@
-import type { BaseShape, DoodlDocument, SerializedDocument, SerializeOptions } from "../contracts";
+import type { BaseShape, DoodlDocument, ModelSchema, SerializedDocument, SerializeOptions } from "../contracts";
 import { resolveBehavior } from "../kernel/behavior";
 import { createState } from "./version";
 
 /** The document as an object to save with `JSON.stringify`. */
 export const serializeState = <TShape extends BaseShape>(
-  doc: DoodlDocument<TShape>,
+  doc: DoodlDocument<TShape, ModelSchema<TShape>>,
   { metadata }: SerializeOptions = {}
 ): SerializedDocument<TShape> =>
   createState(
