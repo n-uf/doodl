@@ -141,7 +141,7 @@ function unpack(card, payload) {
     };
     if (byte() !== FORMAT) return came;
     const paper = byte(); came.paper = PAPERS[paper] ? paper : 0;
-    came.words = text(MAX_WORDS); came.name = text(MAX_NAME);
+    came.words = text(MAX_WORDS); came.name = text(MAX_NAME).replace(/\s+/g, " ").trim(); // (it stands in the page's own sentences)
     for (let left = take(); left > 0; left--) stroke(byte(), came.sign);
     for (let left = take(); left > 0; left--) {
       const kind = byte();

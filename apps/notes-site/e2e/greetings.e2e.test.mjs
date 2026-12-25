@@ -484,6 +484,12 @@ for (const greeting of GREETINGS) {
       await page.click("#again"); assert.equal(await layer.count(), 0); await isDone(page); assert.deepEqual(errors, []); await context.close();
     }
     const key = await open(sent, { reducedMotion: "no-preference" }); await uncover(key.page); await isDone(key.page); assert.deepEqual(key.errors, []); await key.context.close();
+    // Nor does it stay for whoever only presses: a second press where it is clear opens it, and so does a screen reader's, which has no pointer.
+    const taps = await open(sent, { reducedMotion: "no-preference" }); await taps.page.locator(".cover canvas").click(); await taps.page.waitForTimeout(200); assert.equal(await taps.page.locator(".cover").count(), 1); await taps.page.locator(".cover canvas").click(); await taps.page.locator(".cover").waitFor({ state: "detached", timeout: 3000 }); await taps.context.close();
+    const reader = await open(sent, { reducedMotion: "no-preference" }); await reader.page.locator(".cover canvas").evaluate((c) => c.click()); await reader.page.locator(".cover").waitFor({ state: "detached", timeout: 3000 }); await reader.context.close();
+    // A browser that has no moves in between to tell of: the one it tells of counts.
+    const plain = await open(path, { reducedMotion: "no-preference" }); await plain.context.addInitScript(() => { PointerEvent.prototype.getCoalescedEvents = () => []; }); await plain.page.goto(site.url + sent); await plain.page.reload(); await plain.page.locator(".cover").waitFor(); const area = await plain.page.locator("#picture").boundingBox(); await plain.page.waitForTimeout(300);
+    await plain.page.mouse.move(area.x + 30, area.y + 0.2 * area.height); await plain.page.mouse.down(); for (const y of [0.2, 0.38, 0.55, 0.72, 0.88]) for (const x of [0.08, 0.92]) await plain.page.mouse.move(area.x + x * area.width, area.y + y * area.height, { steps: 5 }); await plain.page.locator(".cover").waitFor({ state: "detached", timeout: 2500 }); await plain.page.mouse.up(); await plain.context.close();
     // Whoever only looks at it sees the card too, a little later. And with less motion there is nothing to wipe.
     const idle = await open(sent, { reducedMotion: "no-preference" }); await idle.page.locator(".cover").waitFor(); await idle.page.locator(".cover").waitFor({ state: "detached", timeout: 12_000 }); await isDone(idle.page); await idle.context.close();
     const calm = await open(sent); assert.equal(await calm.page.locator(".cover").count(), 0); assert.equal(await amount(calm.page), true); await calm.context.close();
@@ -507,6 +513,22 @@ for (const greeting of GREETINGS) {
     // Taken off, it stays behind.
     await page.click("#unclip"); await page.locator("#theirs").waitFor({ state: "hidden" }); assert.equal((await cardOf(page)).to, undefined);
     assert.deepEqual(came.errors, []); await came.context.close();
+    // Names come out of a link that anybody can have made: none is left blank, and none is too wide for its place.
+    const back = (card) => writeLink(card, path).url.replace("#card=", "#back=");
+    for (const [name, says] of [["   ", /^Somebody drew you a card\./], ["W".repeat(24), /^W{24} drew you a card\./], ["Maximilian", /^Maximilian drew/], ["<b>Bo</b>", /^<b>Bo<\/b> drew/]]) {
+      const { context, page: one, errors } = await open(back({ ...theirs, name })); assert.match(await one.locator(".words p").first().innerText(), says);
+      for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768], [375, 812], [320, 640]]) { await one.setViewportSize({ width, height }); await settle(one); assert.ok(await one.locator("#said").evaluate((e) => e.scrollHeight <= e.clientHeight + 1), `${name} at ${width} x ${height}: ${await one.locator("#said").innerText()}`); assert.equal(await one.evaluate(() => document.documentElement.scrollWidth), width); }
+      assert.deepEqual(errors, []); await context.close();
+    }
+    // The plain card's colours can all be pressed beside it, and stay where they are when it is taken off.
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1020, height: 700 }, { width: 375, height: 812 }, { width: 320, height: 640 }]) {
+      const { context, page: one } = await open(back({ card: cards.at(-1).id }), { viewport }), where = () => one.locator(".paper").evaluateAll((all) => all.map((e) => { e.scrollIntoView({ block: "center" }); const { x, y, width, height } = e.getBoundingClientRect(); return [e.contains(document.elementFromPoint(x + width / 2, y + height / 2)), x, width]; })), was = await where();
+      assert.ok(was.length === PAPERS.length - 1 && was.every(([free, x, width]) => free && x >= 0 && x + width <= viewport.width), `${viewport.width}: ${JSON.stringify(was)}`); await one.click("#unclip"); await one.locator("#theirs").waitFor({ state: "hidden" }); assert.deepEqual(await where(), was); await context.close();
+    }
+    // Two windows, two answers: the one that goes on keeps all that it had.
+    const [one, two] = await (async () => { const { context, page: a } = await open(back(theirs)), b = await context.newPage(); return [a, b]; })(); await take(one, "Red"); await draw(one, [300, 700], [600, 700]); await one.fill("#words", "Ours"); await one.waitForTimeout(400);
+    await two.goto(site.url + back({ card: second.id })); await ready(two); await draw(two, [300, 800], [600, 800]); await two.waitForTimeout(400); await pick(one, first.id === theirs.card ? second.id : first.id); await draw(one, [300, 200], [600, 200]); await one.waitForTimeout(400); await one.reload(); await ready(one); await settle(one);
+    assert.equal(await one.inputValue("#words"), "Ours"); assert.equal((await cardOf(one)).things.length, 1); await pick(one, theirs.card); assert.equal((await cardOf(one)).things.length, 1, "the first card of it is still there"); await one.context().close();
     // Another card to answer is another desk; a card that this page does not have is none to answer.
     const other = await open(writeLink({ card: second.id, things: [] }, path).url.replace("#card=", "#back=")); assert.equal((await cardOf(other.page)).to.card, second.id); await other.context.close();
     const odd = await open(`${path}#back=nothing.AgAAAAAA`); assert.equal(await odd.page.locator("#theirs").isVisible(), false); assert.equal((await cardOf(odd.page)).to, undefined); assert.deepEqual(odd.errors, []); await odd.context.close();
