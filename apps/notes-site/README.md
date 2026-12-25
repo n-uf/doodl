@@ -30,7 +30,9 @@ nothing else, and how it was made. The card is in the address, `#card=<id>.<payl
 there. So a card's id, what stands where in its picture, and the order of the pens, widths and papers in `link.js` and of
 the stickers in `stickers.js` never change; new ones go to the end. The pages stay up after the holidays: cards and posts
 link to them. `greeting.js` is the desk, `handy.js` the bar beside what is in hand, `show.js` plays a card, `shapes.js` has
-what can be on one (a sticker is a doodl shape of its own). `film.js` makes a GIF of a card in the browser and `gif.js`
+what can be on one (a sticker is a doodl shape of its own). A card that came lies under snow, sand or gold to wipe off
+(`cover.js`). Who answers it does so at `#back=<id>.<payload>`: the same desk, with that card clipped to the new one; the
+link of the answer is `#card=<id>.<payload>.<id>.<payload>`, the other card behind the own one. `film.js` makes a GIF of a card in the browser and `gif.js`
 writes it, without a library. Each card has a twin in the south (`south` in `greetings.ts`, `warm-christmas.ts`,
 `warm.ts`): the same scene, with one thing in it that is of a warm state; the page around it does not change. For another
 card: an entry in `greetings.ts`, its twin, a picture of 1000 x 1000 with its hint for both, and four ready drawings in
