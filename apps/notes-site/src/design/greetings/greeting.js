@@ -40,7 +40,7 @@ async function saveFilm(card, label) {
     const file = new File([filmed.blob], `${root.querySelector(".christmas") ? "christmas" : "new-year"}-card.gif`, { type: "image/gif" });
     if (finger && navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file] }); } catch (error) { if (error?.name === "NotAllowedError") return tell("Ready"); if (error?.name !== "AbortError") throw error; }
-    } else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); if (!root.matches(".got:not(.preview)")) say("The GIF is saved. It plays how you drew the card."); }
+    } else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); if (!root.matches(".got:not(.preview)")) say("The GIF is saved. Send it: it plays how you drew the card."); }
     tell(words);
   } catch { tell(words); say("The GIF could not be made in this browser.", { wrong: true }); } finally { isFilming = false; }
 }
@@ -335,7 +335,7 @@ async function make() {
     }
     try { await navigator.clipboard.writeText(url); } catch { return say("The link was not copied.", { wrong: true, link: url, label: "Open the card", after: " and copy its address." }); }
     button.dataset.done = ""; clearTimeout(soon.get(button)); soon.set(button, setTimeout(() => delete button.dataset.done, 2200)); if (!calm) cheer(button);
-    say(fits === "well" ? "Your card’s link is copied. Paste it to somebody." : "Copied. Some chat apps cut links this long.", { link: url });
+    say(fits === "well" ? "The link is copied. Now send it to a friend." : "Copied. Some chat apps cut links this long.", { link: url });
   }
   for (const button of all("[data-send]")) button.addEventListener("click", () => send(button));
   toFilm = current;
