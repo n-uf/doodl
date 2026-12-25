@@ -11,7 +11,7 @@ import { defineConfig } from "vitest/config";
  * tests load each fixture page into an iframe whose width they control.
  *
  * Every test runs twice: at a device pixel ratio of 1 and of 2, because the
- * text offset the core needs (see `text-offset.browser.test.ts`) is read from
+ * place of the text under a mark (see `text-offset.browser.test.ts`) is read from
  * layout and must not depend on it.
  */
 export default defineConfig({

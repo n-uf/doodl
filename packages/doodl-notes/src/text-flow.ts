@@ -337,6 +337,35 @@ export function rangeFromFlow(doc: Document, flow: TextFlow, start: number, end:
   return range;
 }
 
+/**
+ * Measure the characters of the segments `first` to `last` whose text node reaches into `area` (viewport px), and call
+ * `visit` for each with its place in the flow (`at` to `end`: a character outside the basic plane is two long), its box,
+ * and whether it is the first of its text node. The spaces of the flow are passed over. At most `limit` are measured.
+ */
+export function readFlowCharsInArea(
+  flow: TextFlow,
+  { first, last }: { first: number; last: number },
+  area: { x: number; y: number; width: number; height: number },
+  visit: (at: number, end: number, rect: DOMRect, isFirst: boolean) => void,
+  limit = Infinity,
+): void {
+  for (const { node, start, end, offsets } of flow.segments.slice(first, last + 1)) {
+    const range = node.ownerDocument.createRange();
+    range.selectNodeContents(node);
+    const { left, top, right, bottom } = range.getBoundingClientRect();
+    if (Math.min(right, area.x + area.width) <= Math.max(left, area.x) || Math.min(bottom, area.y + area.height) <= Math.max(top, area.y)) continue;
+    for (let at = start, next: number; at < end; at = next) {
+      next = Math.min(end, at + (flow.text.codePointAt(at)! > 0xffff ? 2 : 1));
+      if (flow.text[at] === " ") continue;
+      if (limit-- <= 0) return;
+      range.setStart(node, offsets[at - start]!);
+      range.setEnd(node, offsets[next - 1 - start]! + 1);
+      // (At the start of a line a character may have a second box, of no width, at the end of the line before.)
+      visit(at, next, [...range.getClientRects()].find((rect) => rect.width && rect.height) ?? range.getBoundingClientRect(), at === start);
+    }
+  }
+}
+
 /** Every index where `needle` starts in `haystack` (overlaps allowed). */
 export function findAll(haystack: string, needle: string): number[] {
   const found: number[] = [];

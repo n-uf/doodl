@@ -48,6 +48,7 @@ import {
   isFormControl,
   localFlow,
   rangeFromFlow,
+  readFlowCharsInArea,
   segmentIndexAt,
   segmentSpan,
   type FlowSegment,
@@ -788,39 +789,23 @@ function textUnderBox(
   noteBox: NoteBox,
 ): { from: number; to: number } | undefined {
   const scroll = scrollOf(doc);
-  const range = doc.createRange();
-  const inside = (rect: DOMRect) =>
-    rect.left + scroll.x + rect.width / 2 >= noteBox.x &&
-    rect.left + scroll.x + rect.width / 2 <= noteBox.x + noteBox.width &&
-    rect.top + scroll.y + rect.height / 2 >= noteBox.y &&
-    rect.top + scroll.y + rect.height / 2 <= noteBox.y + noteBox.height;
-  const near = (rect: DOMRect) =>
-    overlap(rect.left + scroll.x, rect.right + scroll.x, noteBox.x, noteBox.x + noteBox.width) > 0 &&
-    overlap(rect.top + scroll.y, rect.bottom + scroll.y, noteBox.y, noteBox.y + noteBox.height) > 0;
-
+  const { width, height } = noteBox;
+  const [x, y] = [noteBox.x - scroll.x, noteBox.y - scroll.y];
   let from = -1;
   let to = -1;
-  let budget = MAX_TEXT_PROBE_CHARS;
-  for (let s = span.first; s <= span.last; s++) {
-    const segment = flow.segments[s];
-    if (!segment) continue;
-    range.selectNodeContents(segment.node);
-    if (!near(range.getBoundingClientRect())) continue;
-    for (let at = segment.start; at < segment.end && budget > 0; at++) {
-      if (flow.text.charAt(at) === " ") continue;
-      budget--;
-      const offset = segment.offsets[at - segment.start] as number;
-      range.setStart(segment.node, offset);
-      range.setEnd(segment.node, offset + 1);
-      const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) continue;
-      if (inside(rect)) {
-        if (from === -1) from = at;
-        to = at;
-      }
-    }
-    if (budget <= 0) break;
-  }
+  readFlowCharsInArea(
+    flow,
+    span,
+    { x, y, width, height },
+    (at, end, rect) => {
+      if (!rect.width && !rect.height) return;
+      const [cx, cy] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+      if (cx < x || cx > x + width || cy < y || cy > y + height) return;
+      if (from === -1) from = at;
+      to = end - 1;
+    },
+    MAX_TEXT_PROBE_CHARS,
+  );
   return from === -1 ? undefined : { from, to };
 }
 

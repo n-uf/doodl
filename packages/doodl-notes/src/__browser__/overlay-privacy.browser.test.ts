@@ -1,18 +1,15 @@
 /**
  * The words stored with a note never come from what a person typed.
  *
- * The overlay reads the words under the marks with the core's
- * `extractTextInShape`, which reads every text node of its text layer,
- * `contenteditable` text included unless it is told not to. `wordsUnder` tells
- * it, and refuses a layer that holds user input besides (a form control, an
- * editable region, or a layer that contains one): the note then carries no
- * `words` (the target is made from the page's own text flow, which skips them).
+ * The overlay reads the words under the marks from the page's text flow, which
+ * passes over form controls and editable regions, and `wordsUnder` refuses a
+ * layer that holds user input besides (a form control, an editable region, or a
+ * layer that contains one): the note then carries no `words`.
  */
 
 import { createRect } from "@n-uf/doodl/shapes";
-import { createTextLayerIndex, extractTextInShape } from "@n-uf/doodl/text-layer";
-import { schema } from "../marks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildFlow } from "../text-flow";
 import { holdsUserInput, wordsUnder } from "../words";
 import { loadPage, type LoadedPage } from "./harness";
 import typedHtml from "./fixtures/typed-input.html?raw";
@@ -53,13 +50,13 @@ function markOver(selector: string) {
   return createRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
 }
 
-describe("why the guard exists", () => {
-  it("the core reads an editable region's text when it is the text layer", () => {
-    const editor = page.get("#editor");
-    const rect = editor.getBoundingClientRect();
-    const read = (skipEditable: boolean) => extractTextInShape(createTextLayerIndex(editor, { offset: { x: -rect.left, y: -rect.top }, skipEditable }), markOver("#editor"), schema);
-    expect(read(false)).toContain("hunter2");
-    expect(read(true)).toBe("");
+describe("the flow the words are read from", () => {
+  it("has nothing of an editable region, on its own or in the page", () => {
+    expect(page.get("#editor").textContent).toContain("hunter2");
+    expect(buildFlow(page.get("#editor")).text).toBe("");
+    const all = buildFlow(page.doc.body).text;
+    expect(all).toContain("Plain page words about delivery");
+    expect(all).not.toContain("hunter2");
   });
 });
 
