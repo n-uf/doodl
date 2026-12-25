@@ -11,11 +11,11 @@ const picture = $("picture");
 /** The picture under the drawing. `own`: the colour of its paper, where it has one that can be chosen. */
 export function put(input, paper = 0) {
   for (const what of ["card", "hint"]) $(what === "card" ? "scene" : "hint").firstElementChild.setAttribute("href", `#${what}-${input.value}`);
-  $("scene").setAttribute("aria-label", input.dataset.picture); tint($("scene"), paper);
+  $("scene").setAttribute("aria-label", input.dataset.picture); for (const svg of [$("scene"), $("hint")]) tint(svg, paper);
 }
 export function tint(svg, paper) {
-  const { color, seam } = PAPERS[paper] ?? {};
-  for (const [name, value] of [["--paper", color], ["--seam", seam]]) if (value) svg.style.setProperty(name, value); else svg.style.removeProperty(name);
+  const { color, seam, isLight } = PAPERS[paper] ?? {};
+  for (const [name, value] of [["--paper", color], ["--seam", seam], ["--hint", isLight ? "#23264d" : undefined]]) if (value) svg.style.setProperty(name, value); else svg.style.removeProperty(name);
 }
 
 /** The line under the picture: a longer wish is written smaller, and one of many wide letters smaller still. */

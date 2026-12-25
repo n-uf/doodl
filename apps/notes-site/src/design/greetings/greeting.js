@@ -4,7 +4,7 @@
 import { createDocument, defineTool, mountView, selectTool } from "@n-uf/doodl";
 import { createHistory } from "@n-uf/doodl/history";
 import { createFreehand, eraserTool, freehandTool } from "@n-uf/doodl/shapes";
-import { INKS, MAX_WORDS, readLink, writeLink } from "./link.js";
+import { INKS, MAX_WORDS, PAPERS, readLink, writeLink } from "./link.js";
 import { SIDE, SIGN, createSticker, lettersFor, look, measure, paint, schema, signLook, toShapes, toSign, toThing, write } from "./shapes.js";
 import { $, calm, cheer, fall, fit, ink, put, root, show, sign, tint } from "./show.js";
 
@@ -80,12 +80,16 @@ async function make() {
   });
   for (const input of all('input[name="size"]')) input.addEventListener("change", hold);
 
+  /** The pen that suits the card and its paper. It lies ready until the visitor takes one. */
+  const suited = () => (PAPERS[papers.get(card.value)]?.isLight ? String(INKS.findIndex((one) => one.name === "Coal")) : card.dataset.pen);
+  function lieReady() { document.querySelector(`input[name="pen"][value="${suited()}"]`).checked = true; }
+  /** The drawing as it is on the screen at this moment, on a canvas of its own. */
+  const inkNow = () => { const copy = document.createElement("canvas"); [copy.width, copy.height] = [canvas.width, canvas.height]; if (canvas.width) copy.getContext("2d").drawImage(canvas, 0, 0); return copy; };
   const scaled = () => picture.clientWidth / SIDE, measured = () => ({ width: picture.clientWidth, height: picture.clientWidth });
   function open(next) {
     doc.clearSelection(); card = next; card.checked = true; put(card, papers.get(card.value)); view?.destroy(); doc.setActivePage(card.value);
     $("card").toggleAttribute("data-plain", card.hasAttribute("data-plain")); $("papers").querySelector(`[value="${papers.get(card.value) || card.dataset.plain || 1}"]`).checked = true;
-    // The pen that suits the card lies ready, until the visitor takes one.
-    if (!chosen) document.querySelector(`input[name="pen"][value="${card.dataset.pen}"]`).checked = true;
+    if (!chosen) lieReady();
     // (`allow`: a line may go over the card's edge, and is cut there as on paper)
     hold(); view = mountView(doc, canvas, { pageId: card.value, scale: scaled(), boundsPolicy: "allow", onEditText: (target) => "shapeId" in target && retype(target.shapeId) }); view.resize(measured()); state();
   }
@@ -93,8 +97,7 @@ async function make() {
   for (const input of cards) input.addEventListener("change", () => {
     touched.add("card"); keep();
     // The card that was there fades out over the new one.
-    const old = document.createElement("div"), drawn = document.createElement("canvas"); old.className = "leaving"; [drawn.width, drawn.height] = [canvas.width, canvas.height]; if (canvas.width) drawn.getContext("2d").drawImage(canvas, 0, 0);
-    old.append($("scene").cloneNode(true), drawn); for (const one of old.querySelectorAll("[id]")) one.removeAttribute("id"); picture.append(old);
+    const old = document.createElement("div"); old.className = "leaving"; old.append($("scene").cloneNode(true), inkNow()); for (const one of old.querySelectorAll("[id]")) one.removeAttribute("id"); picture.append(old);
     open(input); input.closest(".pick").scrollIntoView({ block: "nearest", inline: "nearest", behavior: calm ? "auto" : "smooth" });
     old.animate({ opacity: [1, 0], scale: [1, 1.04] }, { duration: calm ? 0 : 320, easing: "ease-out" }).finished.finally(() => old.remove());
   });
@@ -125,7 +128,11 @@ async function make() {
 
   const isTyping = () => /^(input|textarea)$/.test(document.activeElement?.localName ?? "") && !["radio", "checkbox"].includes(document.activeElement.type);
   undo.addEventListener("click", () => doc.undo(card.value));
-  clear.addEventListener("click", () => doc.transact("Start over", (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" }));
+  clear.addEventListener("click", () => {
+    doc.clearSelection(); view.renderNow(); const gone = inkNow(); gone.className = "leaving"; picture.append(gone); // (what was on the card is crumpled up, and thrown away)
+    doc.transact("Start over", (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" });
+    gone.animate([{ opacity: 1 }, { scale: "0.5 0.62", rotate: "-14deg", opacity: 1, offset: 0.45 }, { scale: 0.12, rotate: "70deg", opacity: 0 }], { duration: calm ? 0 : 420, easing: "cubic-bezier(.5,0,.7,.4)" }).finished.finally(() => gone.remove());
+  });
   addEventListener("keydown", (e) => {
     if (isTyping() || opened || root.classList.contains("got")) return; // (under an open sheet nothing changes)
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); }
@@ -133,7 +140,7 @@ async function make() {
   });
 
   /* The paper of the plain card. (It is not a step of undo: another press is as short.) */
-  for (const input of $("papers").querySelectorAll("input")) input.addEventListener("change", () => { papers.set(card.value, Number(input.value)); touched.add(`#${card.value}`); keep(); tint($("scene"), Number(input.value)); state(); });
+  for (const input of $("papers").querySelectorAll("input")) input.addEventListener("change", () => { papers.set(card.value, Number(input.value)); touched.add(`#${card.value}`); keep(); put(card, Number(input.value)); if (!chosen) { lieReady(); hold(); } state(); });
 
   /* ---------- the sheets: the wishes, the stickers, a text, the signature. One is open at a time, over the card. ---------- */
   const openers = all("[aria-controls]"), sheetOf = (opener) => $(opener.getAttribute("aria-controls"));
@@ -174,7 +181,7 @@ async function make() {
   /* A sticker or a text comes to the middle of the card and is in hand: it can be moved, resized and turned at once. */
   let count = 0;
   const place = () => { count++; return { x: 500 + 130 * Math.sin(count * 2.4), y: 400 + 110 * Math.cos(count * 2.4) }; };
-  function lay(shape, label) { if (chosenPen() === "rubber") { document.querySelector(`input[name="pen"][value="${card.dataset.pen}"]`).checked = true; hold(); } doc.transact(label, (tx) => { tx.add(card.value, shape); tx.select([shape.id]); }, { origin: "user" }); }
+  function lay(shape, label) { if (chosenPen() === "rubber") { lieReady(); hold(); } doc.transact(label, (tx) => { tx.add(card.value, shape); tx.select([shape.id]); }, { origin: "user" }); }
   for (const button of all("#stickers button")) button.addEventListener("click", () => { const art = Number(button.value); lay(createSticker(art, { ...place(), turn: ((count * 7) % 5) * 5 - 10 }), "Sticker"); fold(true); });
 
   const type = $("type"); let editing;
@@ -185,8 +192,8 @@ async function make() {
     e.preventDefault(); const text = type.value.trim(), shape = editing && doc.getShape(editing), id = editing; editing = undefined; fold(true); if (!text && !shape) return;
     await lettersFor([{ text }]);
     if (shape) return void doc.transact("Text", (tx) => (text ? tx.update(id, { text }) : tx.remove(id)), { origin: "user" });
-    const chosenInk = chosenPen(), inkNow = Number(chosenInk === "rubber" ? card.dataset.pen : chosenInk), size = text.length > 22 ? 64 : 92, wrap = text.length > 14 ? 760 : 0;
-    const one = write({ text, ink: inkNow, x: 0, y: 0, size, wrap }), { width, height } = schema.getDef("text").getOBB(one, measure), { x, y } = place(); lay({ ...one, x: x - width / 2 + (500 - x) * 0.7, y: y - height / 2 }, "Text");
+    const colour = Number(chosenPen() === "rubber" ? suited() : chosenPen()), size = text.length > 22 ? 64 : 92, wrap = text.length > 14 ? 760 : 0;
+    const one = write({ text, ink: colour, x: 0, y: 0, size, wrap }), { width, height } = schema.getDef("text").getOBB(one, measure), { x, y } = place(); lay({ ...one, x: x - width / 2 + (500 - x) * 0.7, y: y - height / 2 }, "Text");
   });
 
   /* The signature: drawn in its field, or typed. The last of the two counts. */

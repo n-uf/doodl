@@ -354,6 +354,10 @@ for (const { path, wishes, cards, other } of GREETINGS) {
     assert.equal(await papers.isVisible(), false); await pick(page, plain.id); await papers.waitFor();
     // (The first of the strip is one page's own colour: a press on it changes nothing until another one was chosen.)
     for (const { name, color } of [...PAPERS.slice(2), PAPERS[1]]) { await page.locator(`.paper[title="${name}"]`).click(); assert.equal(await rect(page, "#scene"), color); }
+    // On a light paper the hint is dark, and so is the pen that lies ready, until the visitor takes another.
+    const pen = () => page.locator('input[name="pen"]:checked').getAttribute("aria-label"), hint = () => page.locator("#hint").evaluate((e) => e.style.getPropertyValue("--hint"));
+    await page.locator('.paper[title="Snow"]').click(); assert.deepEqual([await pen(), await hint()], ["Coal", "#23264d"]); await page.locator('.paper[title="Rose"]').click(); assert.deepEqual([await pen(), await hint()], [plain.pen, ""]);
+    await take(page, "Red"); await page.locator('.paper[title="Snow"]').click(); assert.equal(await pen(), "Red");
     await page.locator('.paper[title="Gold"]').click(); await pick(page, first.id); await papers.waitFor({ state: "hidden" }); assert.equal(await rect(page, "#scene"), "");
     await page.waitForTimeout(400); await page.reload(); await ready(page); await pick(page, plain.id); assert.equal(await page.locator('.paper[title="Gold"] input').isChecked(), true);
     const link = await copy(page), there = await open(link.slice(site.url.length)); assert.equal(await rect(there.page, "#scene"), PAPERS.find(({ name }) => name === "Gold").color);
