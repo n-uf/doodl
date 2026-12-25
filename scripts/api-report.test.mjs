@@ -13,6 +13,7 @@ import {
   COLLISION_ALLOWLIST,
   CORE_SIZE_BUDGETS,
   entriesOf,
+  externalProblems,
   findCollisions,
   loadEsbuild,
   packageDirOf,
@@ -248,9 +249,15 @@ describe("tree-shaking of the budget bundles", () => {
   it("does not take text-markup for text", () => assert.deepEqual(problems(["src/shapes/text-markup.ts"], ["shapes/text"]), []));
   it("fails on an exclusion that no source file matches", () => assert.match(problems([], ["shapes/oval"])[0], /src\/shapes\/oval, which does not exist/));
   it("fails on a file that is not from src/", () => assert.match(problems(["dist/index.mjs"], [])[0], /holds dist\/index\.mjs/));
+  it("takes a `*` for one name of the path", () => {
+    assert.match(problems(["src/shapes/line/render.ts"], ["shapes/*/render"])[0], /holds src\/shapes\/line\/render\.ts: it must have nothing of src\/shapes\/\*\/render/);
+    assert.deepEqual(problems(["src/shapes/rect.ts", "src/shapes/line/render-all.ts"], ["shapes/*/render"]), []);
+    assert.match(problems([], ["shapes/*/hit"])[0], /src\/shapes\/\*\/hit, which does not exist/);
+  });
 
-  // A real bundle of one name of an entry that also exports `other`; `chained` imports it.
-  const leaks = async (name) => {
+  // A real bundle of one name of an entry that also exports `other`; `chained` imports it, and `remote` and `outside`
+  // what no bundle of this package holds.
+  const bundleOf = async (name) => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "api-report-")));
     roots.push(root);
     fs.mkdirSync(path.join(root, "src"));
@@ -259,17 +266,30 @@ describe("tree-shaking of the budget bundles", () => {
     write("src/other.ts", "export const other = { type: 'other' };\n");
     write("src/plain.ts", "export const plain = { type: 'plain' };\n");
     write("src/chained.ts", "import { other } from './other';\nexport const chained = [other];\n");
-    write("src/shapes.ts", "export { other } from './other';\nexport { plain } from './plain';\nexport { chained } from './chained';\n");
-    const { inputs, gzip } = await bundleImports(loadEsbuild(), { name: "@n-uf/x", root }, { "./shapes": [name] });
-    assert.ok(gzip > 0);
-    return treeShakeProblems(name, inputs, ["other"], ["src/other.ts"]);
+    write("src/remote.ts", "import { far } from 'https://example.com/far.js';\nexport const remote = [far];\n");
+    write("src/outside.ts", "export const outside = () => import('left-out');\n");
+    write(
+      "src/shapes.ts",
+      "export { other } from './other';\nexport { plain } from './plain';\nexport { chained } from './chained';\nexport { remote } from './remote';\nexport { outside } from './outside';\n"
+    );
+    const bundle = await bundleImports(loadEsbuild(), { name: "@n-uf/x", root }, { "./shapes": [name] }, { external: ["left-out"] });
+    assert.ok(bundle.gzip > 0);
+    return bundle;
   };
+  const leaks = async (name) => treeShakeProblems(name, (await bundleOf(name)).inputs, ["other"], ["src/other.ts"]);
+  const externals = async (name) => externalProblems(name, (await bundleOf(name)).externals);
   it("a bundle leaves out what its entry exports and nobody imports", async () => assert.deepEqual(await leaks("plain"), []));
   it("a bundle that pulls an excluded file in through another one fails", async () => assert.match((await leaks("chained"))[0], /holds src\/other\.ts/));
+  it("a bundle that holds all it needs imports nothing", async () => assert.deepEqual(await externals("chained"), []));
+  it("a bundle that imports something from outside fails, also when it does so later, and its files alone do not show it", async () => {
+    assert.deepEqual(await externals("remote"), ['bundle "remote" imports https://example.com/far.js: it must import nothing from outside.']);
+    assert.match((await externals("outside"))[0], /imports left-out:/);
+    assert.deepEqual(await leaks("remote"), []);
+  });
 });
 
 describe("the core's budgets", () => {
-  it("are the five v2 profiles", () =>
+  it("are the five v2 profiles, and those of the parts of Wave 2", () =>
     assert.deepEqual(
       CORE_SIZE_BUDGETS.map((b) => [b.label, b.maxGzipBytes]),
       [
@@ -278,14 +298,37 @@ describe("the core's budgets", () => {
         ["headless-doc", 11_500],
         ["lean-interactive", 22_100],
         ["full-interactive", 37_200],
+        ["render-single", 2_500],
+        ["render-all", 6_500],
+        ["models-headless", 9_800],
+        // (these two are only told what to leave out)
+        ["effects-ping-only", undefined],
+        ["state-v2-only", undefined],
       ]
     ));
+  it("a renderer has nothing of how a shape is hit or changed, and a model nothing that paints", async () => {
+    const core = publishedPackages().find((pkg) => pkg.name === "@n-uf/doodl");
+    /** The names that the bundle of a profile declares. */
+    const declared = async (label) => {
+      const { code } = await bundleImports(loadEsbuild(), core, CORE_SIZE_BUDGETS.find((b) => b.label === label).imports, { minify: false });
+      return new Set([...code.matchAll(/^(?:var|function) (\w+)/gm)].map(([, name]) => name));
+    };
+    const [renderer, models, whole] = await Promise.all(["render-all", "models-headless", "full-interactive"].map(declared));
+    const geometry = ["hitBox", "hitPath", "pathBounds", "pointMap", "movePoint", "transformBox", "snapAngle", "paintedBounds", "isShape"];
+    const painting = ["paint", "paintBox", "paintLoop", "paintInPage", "traceBox", "traceRibbon", "traceLines", "lettersOf"];
+    assert.deepEqual(geometry.filter((name) => renderer.has(name)), []);
+    assert.deepEqual(painting.filter((name) => models.has(name)), []);
+    // The names are right: each is in the bundle that needs it.
+    assert.deepEqual(geometry.filter((name) => !whole.has(name)), []);
+    assert.deepEqual(painting.filter((name) => !renderer.has(name)), []);
+  });
   it("are measured in gzip, with the Brotli size beside it", async () => {
     const core = publishedPackages().find((pkg) => pkg.name === "@n-uf/doodl");
     const [budget] = CORE_SIZE_BUDGETS;
     const { gzip, brotli } = await bundleImports(loadEsbuild(), core, budget.imports);
     assert.ok(brotli > 0 && brotli < gzip, `${brotli} B br, ${gzip} B gzip`);
     assert.equal(sizeLine(budget, { gzip: 3280, brotli: 3000 }), 'size "single-shape" (createSchema, rectShape): 3280 B gzip, 3000 B br, budget 3450 B');
+    assert.equal(sizeLine({ label: "x", imports: { ".": ["a"] } }, { gzip: 20, brotli: 10 }), 'size "x" (a): 20 B gzip, 10 B br, no budget');
   });
   it("no profile holds how an SVG is written", () => {
     for (const { label, excludes } of CORE_SIZE_BUDGETS) assert.ok(excludes.includes("export/"), label);
