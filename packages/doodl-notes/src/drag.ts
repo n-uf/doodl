@@ -259,8 +259,8 @@ export interface MovableOptions {
 }
 
 export interface Movable {
-  /** Where the piece is from where it was put (px). */
-  shift(): { x: number; y: number };
+  /** The piece is not where it was put. */
+  readonly moved: boolean;
   /** Put it back on screen (after the window or the piece changed size or place). */
   clamp(): void;
   /** Move the piece a little more (kept on screen). */
@@ -311,7 +311,9 @@ export function movable(piece: HTMLElement, { grip, handles = [], frame = true, 
   const gone = new AbortController();
   window.addEventListener("resize", clamp, { passive: true, signal: gone.signal });
   return {
-    shift: () => ({ x, y }),
+    get moved() {
+      return x !== 0 || y !== 0;
+    },
     clamp,
     shiftBy: (dx, dy) => set(x + dx, y + dy),
     destroy() {

@@ -28,12 +28,11 @@
  * `drag.ts`); it sits beside the mark when it opens and the person's move is kept while it is open (not stored).
  */
 
-import { gripFor, movable } from "./drag";
 import { attrs, el } from "./dom";
 import type { Note } from "./notes";
 import { pressSwatch, swatches } from "./palette";
 import { same } from "./sync";
-import { clearOf, draftLine, isApple, placeNear } from "./ui";
+import { avoidRect, createDialogFrame, draftLine, isApple, placeNear } from "./ui";
 import type { PeerDraft } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
@@ -306,7 +305,6 @@ export function openCommentField(options: CommentOptions): CommentBox {
   const made = commentForm(options);
   const { form } = made;
   form.className = "comment";
-  form.setAttribute("aria-label", "Comment on this note");
   form.style.cssText = `width:${WIDTH}px`;
   form.style.setProperty("--c", options.color);
   // The colours: the row an open note's box has, under the field. A press on a dot keeps the caret in the field (the
@@ -323,23 +321,19 @@ export function openCommentField(options: CommentOptions): CommentBox {
   for (const swatch of colors.querySelectorAll<HTMLElement>("button")) guardKeys(swatch);
   const draft = draftLine();
   form.append(draft.element, colors);
-  // The header is what the box is moved by (with the grip, and the frame).
-  const grip = gripFor("Move this box");
-  const head = el<HTMLDivElement>("div", { className: "head" }, grip, el("i", { className: "dot" }), document.createTextNode(options.title));
-  form.prepend(head);
+  const { move } = createDialogFrame({ box: form, label: "Comment on this note", grip: "Move this box", head: [el("i", { className: "dot" }), options.title] });
   options.root.append(form);
-  const move = movable(form, { grip, handles: [head] });
   // Beside the mark, inside the window; the person's move is kept on top of that, and the window's size is minded again.
   let box = options.box;
   const place = (): void => {
     placeNear(form, box, WIDTH);
-    // (Off the standing bar or the list; a box the person moved keeps the place they gave it.)
-    const moved = move.shift();
-    if (!moved.x && !moved.y) clearOf(form, options.avoid?.());
+    // (Off the standing bar or the list, to its nearer side; a box the person moved keeps the place they gave it.)
+    if (!move.moved) avoidRect(form, options.avoid?.(), { to: (left) => void (form.style.left = `${left}px`) });
     move.clamp();
   };
   place();
-  window.addEventListener("resize", place, { passive: true });
+  const gone = new AbortController();
+  window.addEventListener("resize", place, { passive: true, signal: gone.signal });
   made.focus();
   return {
     ...made,
@@ -354,8 +348,9 @@ export function openCommentField(options: CommentOptions): CommentBox {
       place();
     },
     destroy() {
-      window.removeEventListener("resize", place);
+      gone.abort();
       move.destroy();
+      // (It saves what was typed before the form goes.)
       made.destroy();
     },
   };
