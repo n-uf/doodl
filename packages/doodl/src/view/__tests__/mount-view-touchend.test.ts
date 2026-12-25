@@ -129,9 +129,9 @@ describe("touchend after opening text editing", () => {
 
     // 4. Mouse press opening onEditText does not arm touchend prevention
     withTools.view.setOptions({ readOnly: false });
-    send(withTools.canvas, "pointerdown", 40, 40);
-    send(withTools.canvas, "pointerup", 40, 40);
-    expect(onEditText).toHaveBeenCalledExactlyOnceWith({ point: { x: 40, y: 40 } });
+    send(withTools.canvas, "pointerdown", 150, 150);
+    send(withTools.canvas, "pointerup", 150, 150);
+    expect(onEditText).toHaveBeenCalledExactlyOnceWith({ point: { x: 150, y: 150 } });
     expect(touchEnd(withTools.canvas).defaultPrevented).toBe(false);
   });
 
