@@ -222,16 +222,12 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
 
   // ── Idle: icons only, each a square button with its name as the accessible name and the tooltip (which names the key, see `setKeys`) ──
   const launcher = button("primary launcher", "Add note", [icon("plus")], handlers.add);
-  // Undo and redo, one pair in the idle bar and one in the adding bar.
-  const historyButton = (name: "undo" | "redo", press: () => void): HTMLButtonElement => {
-    const made = button(`quiet ${name}`, "", [icon(name)], press);
+  // Undo and redo: one pair, that is in the bar that is shown (see `update`).
+  const [undo, redo] = (["undo", "redo"] as const).map((name) => {
+    const made = button(`quiet ${name}`, "", [icon(name)], handlers[name]);
     made.dataset.icon = name;
     return made;
-  };
-  const history = [
-    { undo: historyButton("undo", handlers.undo), redo: historyButton("redo", handlers.redo) },
-    { undo: historyButton("undo", handlers.undo), redo: historyButton("redo", handlers.redo) },
-  ] as const;
+  }) as [HTMLButtonElement, HTMLButtonElement];
   // The count is a small number on the list icon; the amber dot at the other corner says a note is not found.
   const listText = el<HTMLSpanElement>("span", { className: "count" });
   const warn = el<HTMLElement>("i", { className: "warn" });
@@ -249,7 +245,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
   const handoff = button("quiet handoff", "More", [icon("chevron")], handlers.menu);
   handoff.title = "More";
   handoff.ariaHasPopup = "menu";
-  const idle = el<HTMLDivElement>("div", { className: "group idle" }, launcher, history[0].undo, history[0].redo, list, showText, share, handoff);
+  const idle = el<HTMLDivElement>("div", { className: "group idle" }, launcher, undo, redo, list, showText, share, handoff);
 
   // ── Adding ──
   /** A note's box is open (the view's `busy`): a click on a tool takes no focus, so the caret stays in the box's field. */
@@ -274,7 +270,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
   const colors = el<HTMLDivElement>("div", { className: "swatches" }, ...dots);
   colors.setAttribute("role", "group");
   colors.setAttribute("aria-label", "Colour");
-  const adding = el<HTMLDivElement>("div", { className: "group adding" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
+  const adding = el<HTMLDivElement>("div", { className: "group adding" }, ...tools, rule(), colors, rule(), done);
 
   // The tail of the idle bar: the add-ons' buttons, then Copy for agent, the very last control (the add-ons' buttons are
   // replaced as they change, `copy` stays at the end). The adding bar has none of it.
@@ -339,24 +335,22 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
   const apple = isApple();
   // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
   const historyKeys = [
-    ["undo", "Undo", apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", "Control+Z Meta+Z"],
-    ["redo", "Redo", apple ? comboLabel("Shift+Meta+Z", true) : "Ctrl+Shift+Z", `Control+Shift+Z Meta+Shift+Z${apple ? "" : " Control+Y"}`],
+    ["undo", undo, "Undo", apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", "Control+Z Meta+Z"],
+    ["redo", redo, "Redo", apple ? comboLabel("Shift+Meta+Z", true) : "Ctrl+Shift+Z", `Control+Shift+Z Meta+Shift+Z${apple ? "" : " Control+Y"}`],
   ] as const;
   /** The step each would act on, named; none when it is off. */
   let steps: Partial<Pick<DockView, "undo" | "redo">> = {};
   /** The shortcuts are on: the tooltips name the keys. */
   let shortcuts = false;
   const paintHistory = (): void => {
-    for (const [kind, verb, label, keys] of historyKeys) {
+    for (const [kind, made, verb, label, keys] of historyKeys) {
       const step = steps[kind];
       const name = step ? `${verb}: ${step}` : verb;
-      for (const { [kind]: made } of history) {
-        made.ariaDisabled = String(!step);
-        made.ariaLabel = name;
-        made.title = shortcuts ? `${name} (${label})` : name;
-        // (Null takes the attribute off.)
-        made.ariaKeyShortcuts = shortcuts ? keys : null;
-      }
+      made.ariaDisabled = String(!step);
+      made.ariaLabel = name;
+      made.title = shortcuts ? `${name} (${label})` : name;
+      // (Null takes the attribute off.)
+      made.ariaKeyShortcuts = shortcuts ? keys : null;
     }
   };
 
@@ -693,7 +687,7 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
     strip,
     // (With notes of one's own the menu has "Copy share link" at any width.)
     overflow: () =>
-      [history[0].undo, history[0].redo, share, ...addons.querySelectorAll<HTMLButtonElement>(".addon")].filter(
+      [undo, redo, share, ...addons.querySelectorAll<HTMLButtonElement>(".addon")].filter(
         (made) => !made.offsetWidth && (made !== share || made.dataset.off),
       ),
     setMinimized(on) {
@@ -722,6 +716,13 @@ export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
       const noneOwn = view.own ? "" : ": no notes of your own yet";
       need(share, "Copy share link", noneOwn);
       need(copy, "Copy for agent", noneOwn);
+      if (addingNow !== view.adding) {
+        // After [+], or before [Done]. (A focus on one of the two does not come along: the overlay gives it to the tool, or to
+        // what had it before adding. A focus in the bar that goes is the overlay's to place, too.)
+        focused = undefined;
+        if (view.adding) done.before(undo, redo);
+        else launcher.after(undo, redo);
+      }
       addingNow = view.adding;
       // (The style sheet leaves out what is not for reading.)
       const turned = bar.classList.contains("reading") !== view.reading || view.adding !== lastAdding;
