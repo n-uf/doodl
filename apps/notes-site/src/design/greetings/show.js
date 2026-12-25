@@ -34,9 +34,11 @@ export function ink(canvas, shapes, width) {
 }
 /** Who made it: drawn or typed. A card that nobody signed has a signature too. */
 export const NOBODY = "a secret artist";
+/** A name that is wider than its place is made to fit in it. */
+function fitName() { const by = $("by"), room = $("sig").clientWidth; by.style.scale = room && by.offsetWidth > room ? String(room / by.offsetWidth) : ""; }
 export function sign({ name, sign: strokes }) {
   const by = $("by"), drawn = strokes.length > 0; by.textContent = drawn ? "" : name || NOBODY; const { length } = by.textContent; by.dataset.size = length > 17 ? "longer" : length > 13 ? "long" : length > 8 ? "" : "short";
-  $("sig").toggleAttribute("data-drawn", drawn);
+  $("sig").toggleAttribute("data-drawn", drawn); fitName();
 }
 
 /** How long a hand needs, in milliseconds. */
@@ -45,12 +47,13 @@ const timeOf = (shape) => (shape.type === "sticker" ? 420 : shape.type === "text
 /** A shape that is only partly made: `part` from 0 to 1. */
 function partOf(shape, part) {
   if (shape.type === "sticker") { const grow = 1 + 2.2 * (part - 1) ** 3 + 1.2 * (part - 1) ** 2, size = Math.max(0.01, grow); return { ...shape, width: shape.width * size, height: shape.height * size }; } // (a little too large, then right)
-  if (shape.type === "text") return { ...shape, text: shape.text.slice(0, Math.ceil(part * shape.text.length)) };
+  if (shape.type === "text") { const letters = [...shape.text]; return { ...shape, text: letters.slice(0, Math.ceil(part * letters.length)).join("") }; } // (a whole emoji, not a half of one)
   const at = Math.max(1, Math.ceil(part * part * (3 - 2 * part) * shape.points.length)); // (a hand starts and ends a line more slowly than it draws it)
   return { ...shape, points: shape.points.slice(0, at), ...(shape.pressures && { pressures: shape.pressures.slice(0, at) }) };
 }
 /** What is made of `shapes` after so many milliseconds, and how much time is left over (`undefined`: it is not done yet). */
 function madeOf(shapes, times, spent) {
+  if (spent < 0) return { made: [] };
   let done = 0; while (done < shapes.length && spent >= times[done]) spent -= times[done++];
   return done === shapes.length ? { made: shapes, left: spent } : { made: spent > 0 ? [...shapes.slice(0, done), partOf(shapes[done], spent / times[done])] : shapes.slice(0, done) };
 }
@@ -66,9 +69,9 @@ const DRAWING = 9000, SIGNING = 1500, WISH = 1000, NAME = 800;
 export function show(card, input, onEnd) {
   const read = $("read"), canvas = $("ink"), sigCanvas = $("sigInk"), by = $("by"), shapes = toShapes(card.things), strokes = card.sign.map(toSign);
   put(input, card.paper); read.textContent = card.words; sign(card);
-  let drawn = shapes, signed = strokes, frame = 0;
+  let drawn = shapes, signed = strokes, frame = 0, isOver = false;
   const draw = () => { ink(canvas, drawn, SIDE); ink(sigCanvas, signed, SIGN.width); };
-  const refit = () => { draw(); fit(read, card.words); };
+  const refit = () => { if (isOver) return; draw(); fit(read, card.words); fitName(); };
   const sizes = new ResizeObserver(refit); sizes.observe(picture); addEventListener("resize", draw); document.fonts.ready.then(refit); // (a zoom, or another screen, changes the pixels and not the size)
   const wait = (is) => { for (const line of [read, by]) line.toggleAttribute("data-wait", is); };
   const end = () => { root.classList.add("done"); onEnd?.(); };
@@ -88,7 +91,7 @@ export function show(card, input, onEnd) {
     };
     frame = requestAnimationFrame(next);
   }
-  return { play, stop() { cancelAnimationFrame(frame); sizes.disconnect(); removeEventListener("resize", draw); wait(false); root.classList.remove("done"); } };
+  return { play, stop() { isOver = true; cancelAnimationFrame(frame); sizes.disconnect(); removeEventListener("resize", draw); wait(false); root.classList.remove("done"); } };
 }
 
 /** Bits of paper fly up from a button when the card is ready to go. */

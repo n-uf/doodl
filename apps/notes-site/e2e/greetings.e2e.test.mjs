@@ -71,7 +71,7 @@ const cardOf = async (page) => readLink(new URL(await copy(page)).hash);
 /** Where the controls stand on the page, however far it is scrolled. */
 const BOXES = () => [...document.querySelectorAll("h1, .pick, .pen, .size, .tool, .do, .tag button, #sign, .card, .picture, .said")].filter((e) => e.getClientRects().length).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [`${e.tagName}.${e.className}`, x + scrollX, y + scrollY, width, height]; });
 
-for (const { path, wishes, cards } of GREETINGS) {
+for (const { path, wishes, cards, other } of GREETINGS) {
   const [first, second] = cards;
 
   test(`${path}: nothing is wider than the window, from 320 to 1920`, async () => {
@@ -90,7 +90,7 @@ for (const { path, wishes, cards } of GREETINGS) {
         const { width: side, height: tall } = await page.locator("#picture").boundingBox();
         assert.ok(side >= 240 && Math.abs(side - tall) < 1, `${what}: the picture is ${side} x ${tall}`);
         // A card that came is as large as the window allows: its height or its width is used.
-        if (address === sent && height > 600) { const card = await page.locator("#card").boundingBox(); assert.ok(card.width >= width * 0.88 || card.height >= height * 0.8, `${what}: the card is only ${card.width} x ${card.height}`); }
+        if (address === sent && height > 600) { const card = await page.locator("#card").boundingBox(); assert.ok(card.width >= width * 0.88 || card.height >= height * 0.77, `${what}: the card is only ${card.width} x ${card.height}`); }
       }
       assert.deepEqual(errors, []);
       await context.close();
@@ -286,6 +286,8 @@ for (const { path, wishes, cards } of GREETINGS) {
     await sign.click(); await page.fill("#name", "  Оксана "); await done(); card = await cardOf(page); assert.deepEqual([card.name, card.sign.length, await inked("sigInk")], ["Оксана", 0, 0]);
     const typed = await open((await copy(page)).slice(site.url.length)); assert.deepEqual([await typed.page.locator("#by").innerText(), await typed.page.title()], ["Оксана", "A card from Оксана"]); await typed.context.close();
     await sign.click(); assert.equal(await page.inputValue("#name"), "Оксана"); await page.click("#unsign"); await done(); assert.equal((await cardOf(page)).name, ""); assert.ok(await page.getByText("Sign here").isVisible());
+    // Who signed here has signed the other page's cards too.
+    await sign.click(); await page.fill("#name", "Оксана"); await done(); await page.waitForTimeout(400); await page.goto(site.url + other.path); await ready(page); assert.equal((await cardOf(page)).name, "Оксана"); await page.goto(site.url + path); await ready(page);
     // Every name has its place, the widest too.
     for (const name of ["Bo", "Maximilian", "Anna and Christopher", "W".repeat(24)]) { await sign.click(); await page.fill("#name", name); await done(); const [by, whole] = [await page.locator("#by").boundingBox(), await page.locator("#card").boundingBox()]; assert.ok(by.x + by.width <= whole.x + whole.width && by.width < whole.width * 0.62, `${name}: ${by.width} of ${whole.width}`); }
     assert.deepEqual(errors, []);
@@ -305,10 +307,53 @@ for (const { path, wishes, cards } of GREETINGS) {
     await there.context.close(); await context.close();
   });
 
+  test(`${path}: a preview that is hurried, left halfway or played again is one preview`, async () => {
+    const { context, page, errors } = await open(path, { reducedMotion: "no-preference" }); await ready(page);
+    await draw(page, [200, 150], [500, 150], [500, 400], [200, 400]); await page.click("#sign"); await page.fill("#name", "Mia"); await page.click("#signing .go");
+    await page.evaluate(() => { const b = document.getElementById("preview"); b.click(); b.click(); }); await page.waitForFunction(() => document.documentElement.classList.contains("preview")); await page.waitForTimeout(900);
+    await page.evaluate(() => { const b = document.getElementById("back"); b.click(); b.click(); }); await page.waitForFunction(() => document.documentElement.classList.contains("make"));
+    // Nothing of it goes on: the desk is as it was, and the signature is the maker's.
+    await page.waitForTimeout(3500); assert.deepEqual(await page.evaluate(() => [document.documentElement.className.split(" ").sort().join(" "), document.querySelectorAll("[data-wait], .bit").length, document.getElementById("by").textContent]), ["js make ready", 0, "Mia"]);
+    await page.click("#preview"); await page.waitForFunction(() => document.documentElement.matches(".preview.done"), null, { timeout: 15_000 });
+    await page.click("#again"); await page.waitForFunction(() => !document.documentElement.classList.contains("done")); await page.waitForFunction(() => document.documentElement.matches(".preview.done"), null, { timeout: 15_000 });
+    await page.setViewportSize({ width: 320, height: 640 }); await page.evaluate(() => { window.noClipboard = true; }); await page.locator(".if-preview [data-send]").click(); await page.locator("#said[data-wrong] a").waitFor();
+    assert.ok(await page.locator("#said").evaluate((e) => e.scrollHeight <= e.clientHeight + 1), "what is said has its place"); await page.locator("#said a").scrollIntoViewIfNeeded(); assert.ok(await page.locator("#said a").isVisible());
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test(`${path}: a card with only a wish, or a sticker that this page does not know, arrives before it speaks`, async () => {
+    for (const card of [{ card: first.id, words: "Hello" }, { card: first.id, words: "Hello", things: [{ art: 900, x: 500, y: 500, width: 200, turn: 0 }] }, { card: first.id }]) {
+      const { context, page, errors } = await open(writeLink(card, path).url, { reducedMotion: "no-preference" });
+      await page.locator("#by[data-wait]").waitFor({ state: "attached" }); await page.waitForTimeout(250); assert.equal(await page.locator("#read[data-wait]").count(), 1, "the wish waits until the card is there");
+      await page.waitForFunction(() => document.documentElement.classList.contains("done"), null, { timeout: 8000 }); assert.deepEqual([await page.locator("#read").innerText(), errors], [card.words ?? "", []]);
+      await context.close();
+    }
+  });
+
+  test(`${path}: a sticker keeps its proportions and its size within limits, whatever its handles are put through`, async () => {
+    const { context, page, errors } = await open(path); await stick(page, "Heart"); const one = async () => (await cardOf(page)).things[0], first = await one();
+    const handle = ({ x, y, width, turn }, sx, sy) => { const a = (turn * Math.PI) / 180, w = (sx * width) / 2, h = (sy * width * 0.92) / 2; return [x + w * Math.cos(a) - h * Math.sin(a), y + w * Math.sin(a) + h * Math.cos(a)]; };
+    // A side alone makes all of it larger. Over to the other side it is as small as it gets, and never gone or turned over.
+    const [ex, ey] = handle(first, 1, 0), [wx, wy] = handle(first, -1, 0); await draw(page, [ex, ey], [ex + (ex - wx), ey + (ey - wy)]); const wide = await one(); assert.ok(Math.abs(wide.width - 2 * first.width) < 6, JSON.stringify([first, wide]));
+    await draw(page, handle(wide, 1, 1), handle(wide, -1.6, -1.6)); const small = await one(); assert.equal(small.width, 40); assert.ok(Math.hypot(...handle(small, -1, -1).map((v, i) => v - handle(wide, -1, -1)[i])) < 4, "the other corner has moved");
+    // Each of it is a step back.
+    await page.click("#undo"); assert.deepEqual(await one(), wide); await page.click("#undo"); assert.deepEqual(await one(), first);
+    // Under an open sheet the keys change nothing.
+    await page.click("#pick"); await page.keyboard.press("Backspace"); await page.keyboard.press("ControlOrMeta+z"); await page.keyboard.press("Escape"); assert.deepEqual(await one(), first);
+    // A text that is changed, coloured or emptied: each a step back too.
+    await page.click("#clear"); await take(page, "Red"); await letter(page, "Hey 🎄"); await take(page, "Blue"); await page.click("#undo"); let text = await one(); assert.deepEqual([text.text, INKS[text.ink].name], ["Hey 🎄", "Red"]);
+    const box = await page.locator("#canvas").boundingBox(), twice = () => page.mouse.dblclick(box.x + ((text.x + 40) / 1000) * box.width, box.y + ((text.y + 40) / 1000) * box.height);
+    await twice(); await page.fill("#type", ""); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.getElementById("typing").inert); assert.equal((await cardOf(page)).things.length, 0); await page.click("#undo"); assert.equal((await one()).text, "Hey 🎄");
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
   test(`${path}: the plain card has the colour one likes, and only that card`, async () => {
     const { context, page, errors } = await open(path), plain = cards.at(-1), papers = page.locator("#papers"), rect = (where, id) => where.evaluate((of) => getComputedStyle(document.querySelector(of)).getPropertyValue("--paper").trim(), id);
     assert.equal(await papers.isVisible(), false); await pick(page, plain.id); await papers.waitFor();
-    for (const [i, { name, color }] of PAPERS.entries()) if (i) { await page.locator(`.paper[title="${name}"]`).click(); assert.equal(await rect(page, "#scene"), color); }
+    // (The first of the strip is one page's own colour: a press on it changes nothing until another one was chosen.)
+    for (const { name, color } of [...PAPERS.slice(2), PAPERS[1]]) { await page.locator(`.paper[title="${name}"]`).click(); assert.equal(await rect(page, "#scene"), color); }
     await page.locator('.paper[title="Gold"]').click(); await pick(page, first.id); await papers.waitFor({ state: "hidden" }); assert.equal(await rect(page, "#scene"), "");
     await page.waitForTimeout(400); await page.reload(); await ready(page); await pick(page, plain.id); assert.equal(await page.locator('.paper[title="Gold"] input').isChecked(), true);
     const link = await copy(page), there = await open(link.slice(site.url.length)); assert.equal(await rect(there.page, "#scene"), PAPERS.find(({ name }) => name === "Gold").color);

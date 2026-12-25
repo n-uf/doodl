@@ -32,13 +32,14 @@ const stickerShape = defineShape({
     const { cx, cy, width, height, rotation } = shape;
     if (op.kind === "translate") return { ...shape, cx: cx + op.dx, cy: cy + op.dy };
     if (op.kind === "rotate") { const { x, y } = rotatePoint({ x: cx, y: cy }, op.origin, op.deltaRad); return { ...shape, cx: x, cy: y, rotation: normal(rotation + op.deltaRad) }; }
-    if (op.kind === "scale") return { ...shape, cx: op.origin.x + (cx - op.origin.x) * op.sx, cy: op.origin.y + (cy - op.origin.y) * op.sy, width: width * Math.abs(op.sx), height: height * Math.abs(op.sy) };
-    // It keeps its proportions, whichever handle is dragged; what is opposite of the handle stays where it is.
-    if (op.flipX || op.flipY) return shape;
-    const { box } = op, growX = box.width / width, growY = box.height / height, wanted = Math.abs(Math.log(growX)) > Math.abs(Math.log(growY)) ? growX : growY;
-    const grow = Math.min(Math.max(wanted, LEAST / width), MOST / width), held = rotatePoint({ x: box.cx, y: box.cy }, { x: cx, y: cy }, -rotation);
+    // It keeps its proportions, and a size between the least and the most.
+    const within = (grow) => Math.min(Math.max(grow, LEAST / width), MOST / width);
+    if (op.kind === "scale") { const grow = within(Math.sqrt(Math.abs(op.sx * op.sy))); return { ...shape, cx: op.origin.x + (cx - op.origin.x) * op.sx, cy: op.origin.y + (cy - op.origin.y) * op.sy, width: width * grow, height: height * grow }; }
+    // Whichever handle is dragged, what is opposite of it stays where it is. A handle that is dragged over to the other side has made it as small as it gets.
+    const { box, flipX, flipY } = op, toX = (flipX ? -1 : 1) * box.width, toY = (flipY ? -1 : 1) * box.height, growX = toX / width, growY = toY / height;
+    const far = (grow) => (grow > 0 ? Math.abs(Math.log(grow)) : Infinity), grow = within(far(growX) > far(growY) ? growX : growY), held = rotatePoint({ x: box.cx, y: box.cy }, { x: cx, y: cy }, -rotation);
     const side = (moved, change) => (Math.abs(change) > 1e-6 ? Math.sign(moved * change) : 0);
-    const to = rotatePoint({ x: cx + (side(held.x - cx, box.width - width) * width * (grow - 1)) / 2, y: cy + (side(held.y - cy, box.height - height) * height * (grow - 1)) / 2 }, { x: cx, y: cy }, rotation);
+    const to = rotatePoint({ x: cx + (side(held.x - cx, toX - width) * width * (grow - 1)) / 2, y: cy + (side(held.y - cy, toY - height) * height * (grow - 1)) / 2 }, { x: cx, y: cy }, rotation);
     return { ...shape, cx: to.x, cy: to.y, width: width * grow, height: height * grow };
   },
   render(ctx, shape) {
@@ -75,7 +76,10 @@ const ruler = document.createElement("canvas").getContext("2d");
 export const measure = { measureWidth(text, font) { ruler.font = font; return ruler.measureText(text).width; } };
 export const write = ({ text, ink, x, y, size, wrap = 0, turn = 0 }) => createText({ text, x, y, fontSize: size, fontFamily: HAND, fontWeight: 600, lineHeight: 1.15, textAlign: "left", ...(wrap && { maxWidth: wrap }), rotation: normal(turn * DEGREE), style: { fill: INKS[ink].color, stroke: "none" } });
 /** Words are as wide as their letters, so a card that has some waits for the font (a moment at most). */
-export const lettersFor = (things) => { const text = things.map((thing) => thing.text ?? "").join(""); return text ? Promise.race([document.fonts.load(`600 40px ${HAND}`, text), new Promise((done) => setTimeout(done, 2500))]).catch(() => undefined) : Promise.resolve(); };
+export async function lettersFor(things) {
+  const text = things.map((thing) => thing.text ?? "").join(""); if (!text) return;
+  try { await Promise.race([document.fonts.load(`600 40px ${HAND}`, text), new Promise((done) => setTimeout(done, 2500))]); } catch { /* then in the letters that are there */ }
+}
 
 /* ---------- between a shape and a link ---------- */
 export const look = (ink, size) => ({ stroke: INKS[ink].color, strokeWidth: SIZES[size].width, strokeLineCap: "round", strokeLineJoin: "round", fill: "none" });
