@@ -32,6 +32,7 @@ import { gripFor, movable } from "./drag";
 import { attrs, el } from "./dom";
 import type { Note } from "./notes";
 import { pressSwatch, swatches } from "./palette";
+import { same } from "./sync";
 import { clearOf, draftLine, isApple, placeNear } from "./ui";
 import type { PeerDraft } from "./ui";
 
@@ -117,13 +118,7 @@ export function swapText(field: HTMLTextAreaElement, text: string): void {
 }
 
 /** Is anything else than the comment different between these two states of a note? (The order of the fields says nothing.) */
-export function changedBesideComment(was: Note, now: Note): boolean {
-  const rest = (note: Note): string =>
-    JSON.stringify({ ...note, comment: "" }, (_key, value: unknown) =>
-      typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value,
-    );
-  return was !== now && rest(was) !== rest(now);
-}
+export const changedBesideComment = (was: Note, now: Note): boolean => was !== now && same({ ...was, comment: "" }) !== same({ ...now, comment: "" });
 
 /** How many of the texts a field had are remembered (see `CommentField.take`). */
 const PAST_TEXTS = 50;
