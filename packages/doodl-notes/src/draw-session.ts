@@ -33,7 +33,7 @@
 
 import { CURSORS, createDocument, cursorToCss, mountView, selectTool } from "@n-uf/doodl";
 import type { Point, ShapeStyle } from "@n-uf/doodl";
-import { drawingTools } from "@n-uf/doodl/shapes";
+import { arrowTool, ellipseTool, freehandTool, lineTool, rectTool } from "@n-uf/doodl/shapes";
 import { el } from "./dom";
 import { DRAG_THRESHOLD, viewportSize } from "./drag";
 import { moveMark, schema } from "./marks";
@@ -174,6 +174,9 @@ type Begin = NonNullable<Tool["begin"]>;
 type ToolContext = Parameters<Begin>[0];
 type PointerAt = Parameters<Begin>[1];
 type Gesture = NonNullable<ReturnType<Begin>>;
+
+/** The tools that draw a mark (see `SessionTool`): a note's text is highlighted by the browser's own selection, so the core's highlighter is not one. */
+const DRAWING_TOOLS = [rectTool, ellipseTool, lineTool, arrowTool, freehandTool];
 
 /** The one page of the session's document. */
 const PAGE = "main";
@@ -319,7 +322,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     // (With a drawing tool this says whether a press is the select tool's.)
     hoverCursor: (ctx, event) => core.hoverCursor!(ctx, event) ?? (inFrame(event.point) ? CURSOR_MARK : null),
   };
-  const drawn = drawingTools.map((tool): (typeof drawingTools)[number] => ({
+  const drawn = DRAWING_TOOLS.map((tool): (typeof DRAWING_TOOLS)[number] => ({
     ...tool,
     begin(ctx: ToolContext, event: PointerAt): Gesture | null {
       const gesture = swallowed ? null : (tool.begin?.(ctx, event) ?? null);
