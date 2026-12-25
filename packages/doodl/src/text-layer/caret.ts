@@ -1,4 +1,5 @@
 import type { Bounds, Point, TextLayerIndex } from "../contracts";
+import { isIn, middle } from "./rects";
 
 /** A place in the text, as `Selection.setBaseAndExtent` takes it. */
 export type Caret = readonly [node: Text, offset: number];
@@ -13,9 +14,6 @@ interface Char {
   readonly to: number;
   readonly center: Point;
 }
-
-const centerOf = ({ x, y, width, height }: Bounds): Point => ({ x: x + width / 2, y: y + height / 2 });
-const isIn = ({ x, y }: Point, box: Bounds): boolean => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
 
 /**
  * Finds the place in a layer's text that is nearest to a point in page units, also where the point is over no letter.
@@ -42,7 +40,7 @@ export function createCaretFinder({ layer, nodes, getRects }: TextLayerIndex): (
       const from = to;
       to += char.length;
       const [box] = getRects(line.start + from, line.start + to);
-      const center = box && centerOf(box);
+      const center = box && middle(box);
       return center && isIn(center, line.box) ? [{ from, to, center }] : [];
     });
     chars.set(line, found);

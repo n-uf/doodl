@@ -1,6 +1,5 @@
 /**
- * What a bundle gets that takes only the extraction, as doodl-notes does: two files of this package, and a small
- * size. (In Node: esbuild does not run in jsdom.)
+ * What a bundle gets that takes only the extraction: three files of this package, and a small size. (In Node: esbuild does not run in jsdom.)
  */
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -33,9 +32,9 @@ async function bundle(names: string): Promise<{ files: string[]; code: string; g
 }
 
 describe("a bundle that only extracts text", () => {
-  it("has the index and the extraction, and nothing of search, binding or markup", async () => {
+  it("has the index, the extraction and its boxes, and nothing of search, binding or markup", async () => {
     const { files, gzip } = await bundle("createTextLayerIndex, extractTextInBounds, extractTextInShape");
-    expect(files.sort()).toEqual(["src/text-layer/extract.ts", "src/text-layer/text-layer-index.ts"]);
+    expect(files.sort()).toEqual(["src/text-layer/extract.ts", "src/text-layer/rects.ts", "src/text-layer/text-layer-index.ts"]);
     // (2,560 B, and 125 B for `measureGaps` and the rule of a visible gap that the two share)
     expect(gzip).toBeLessThan(2_700);
   });
