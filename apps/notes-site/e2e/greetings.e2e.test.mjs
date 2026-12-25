@@ -40,6 +40,9 @@ for (const { path, wishes } of GREETINGS) {
     const { context, page, errors } = await open(path);
     for (const [width, height] of [[320, 640], [375, 812], [600, 900], [820, 1180], [1024, 640], [1440, 900], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
+      // (The window has its new size a frame before the rules for that size apply.)
+      await page.waitForFunction(([w, h]) => matchMedia(`(width: ${w}px) and (height: ${h}px)`).matches, [width, height]);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${width} x ${height}`);
       if (width >= 1440) assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), height, `${width} x ${height}: the card fits its window`);
       const cut = await page.evaluate(() => [...document.querySelectorAll("header a, h1, .do, .side p, .window, footer p")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth + 0.5); }).map((e) => e.outerHTML.slice(0, 60)));
