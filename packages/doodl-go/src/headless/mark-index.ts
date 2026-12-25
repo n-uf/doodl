@@ -233,9 +233,9 @@ export function useMarkIndex(doc: DoodlDocument<AnnotationShape>, options: UseMa
         for (const pageId of new Set(pending.map((entry) => entry.pageId))) {
           const shapes = pending.filter((entry) => entry.pageId === pageId && isPending(entry)).map(({ shape }) => shape);
           const texts = shapes.length ? await hydrateMarkText(pageId, shapes, signal) : null;
+          if (signal.aborted) break;
           for (const shape of texts ? shapes : []) cache.write(shape, pageId, texts!.get(shape.id) ?? "");
           isRead ||= !!texts;
-          if (signal.aborted) break;
         }
       } catch {
         // (a page that cannot be read, or a file that was closed: its marks keep waiting)

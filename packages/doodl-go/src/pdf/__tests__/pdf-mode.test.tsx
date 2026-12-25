@@ -341,7 +341,7 @@ describe("the text of marks", () => {
     expect(papers()).toEqual(["1"]);
     expect(await read()).toEqual(new Map([["m", "b.pdf 3"]]));
     expect(await read("main")).toBeNull();
-    expect(await read("3", AbortSignal.abort())).toEqual(new Map());
+    expect(await read("3", AbortSignal.abort())).toBeNull();
     const pdfDoc = doc();
     act(() => studio.setMode("text"));
     expect(await read("3", undefined, pdfDoc)).toBeNull();

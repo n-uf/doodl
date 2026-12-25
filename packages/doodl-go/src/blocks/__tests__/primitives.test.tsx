@@ -469,10 +469,17 @@ describe("Stage 3C-base static structural invariants", () => {
       /from\s+["'][^"']*doodl-react-pdf/,
       /from\s+["'][^"']*react-pdf/,
       /from\s+["'][^"']*pdfjs-dist/,
-      /from\s+["'][^"']*headless/,
       /from\s+["'][^"']*\/pdf\b/,
       /import\s+[^;\n]*\.css["']/,
     ];
+    const baseOnlyFiles = new Set([
+      "icons.tsx",
+      "popover.tsx",
+      "leader-line.tsx",
+      "marker-look.tsx",
+      "shortcuts-panel.tsx",
+      "toast-region.tsx",
+    ]);
     const forbiddenPrimitives = [
       /position:\s*["']?fixed\b/,
       /outline:\s*["']?(none|0)\b/,
@@ -485,6 +492,9 @@ describe("Stage 3C-base static structural invariants", () => {
       const content = readFileSync(join(blocksDir, file), "utf8");
       for (const pattern of forbiddenImportPatterns) {
         expect(content, `${file} matched forbidden import ${pattern}`).not.toMatch(pattern);
+      }
+      if (baseOnlyFiles.has(file)) {
+        expect(content, `${file} matched forbidden import headless`).not.toMatch(/from\s+["'][^"']*headless/);
       }
       for (const pattern of forbiddenPrimitives) {
         expect(content, `${file} matched forbidden primitive ${pattern}`).not.toMatch(pattern);

@@ -279,7 +279,7 @@ const STUDIO_PDF_ADAPTER: StudioPdfAdapter = {
       onPageHydrated: ({ textByShapeId }) => shapes.forEach(({ id }) => texts.set(id, textByShapeId[id] ?? "")),
     });
     // (closed while it was read: these are not the texts of what is open now)
-    return signal.aborted || pdfByDoc.get(doc) === pdf ? texts : null;
+    return !signal.aborted && pdfByDoc.get(doc) === pdf ? texts : null;
   },
 };
 
