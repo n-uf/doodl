@@ -25,11 +25,11 @@ export const SHARE_IMAGE = {
 
 /** The icons of every page (scripts/render-assets.mjs draws them all from public/favicon.svg). */
 export const ICONS = [
-  { rel: "icon", href: "/favicon.svg?v=1", type: "image/svg+xml", sizes: "any" },
-  { rel: "icon", href: "/favicon.ico?v=1", type: "image/x-icon", sizes: "16x16 32x32 48x48" },
-  { rel: "icon", href: "/favicon-96.png?v=1", type: "image/png", sizes: "96x96" },
-  { rel: "icon", href: "/favicon-192.png?v=1", type: "image/png", sizes: "192x192" },
-  { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=1", type: "image/png", sizes: "180x180" },
+  { rel: "icon", href: "/favicon.svg?v=2", type: "image/svg+xml", sizes: "any" },
+  { rel: "icon", href: "/favicon.ico?v=2", type: "image/x-icon", sizes: "16x16 32x32 48x48" },
+  { rel: "icon", href: "/favicon-96.png?v=2", type: "image/png", sizes: "96x96" },
+  { rel: "icon", href: "/favicon-192.png?v=2", type: "image/png", sizes: "192x192" },
+  { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=2", type: "image/png", sizes: "180x180" },
 ];
 
 /** n-uf, who makes doodl-notes: the same node id on every n-uf site. */
