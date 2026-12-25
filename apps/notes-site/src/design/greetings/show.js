@@ -70,13 +70,20 @@ export function story(card) {
   return { shapes, strokes, length: signed + (strokes.length ? signing.length : NAME), at: (spent) => ({ drawn: drawing.at(spent), wish: part(spent - drawing.length, WISH), signed: signing.at(spent - signed), by: part(spent - signed, NAME) }) };
 }
 
+/** The card that this one answers, small, with a clip at the corner. Without one there is nothing. */
+export function clip(to) {
+  const theirs = $("theirs"); theirs.hidden = !to; if (!to || !$(`card-${to.card}`)) { theirs.hidden = true; return; }
+  const svg = theirs.querySelector("svg.small"); svg.firstElementChild.setAttribute("href", `#card-${to.card}`); tint(svg, to.paper); theirs.setAttribute("aria-label", to.name ? `The card from ${to.name}, which this one answers` : "The card that this one answers");
+  paint(theirs.querySelector("canvas"), toShapes(to.things ?? []));
+}
+
 /**
  * Show a card. It stands complete until `play`, which makes it again and calls `onEnd`.
  * @param {ReturnType<import("./link.js").readLink>} card @param {HTMLInputElement} input its card on the shelf
  */
 export function show(card, input, onEnd) {
   const read = $("read"), canvas = $("ink"), sigCanvas = $("sigInk"), by = $("by"), tale = story(card), { shapes, strokes } = tale;
-  put(input, card.paper); read.textContent = card.words; sign(card);
+  put(input, card.paper); read.textContent = card.words; sign(card); clip(card.to);
   let drawn = shapes, signed = strokes, frame = 0, isOver = false;
   const draw = () => { ink(canvas, drawn, SIDE); ink(sigCanvas, signed, SIGN.width); };
   const refit = () => { if (isOver) return; draw(); fit(read, card.words); fitName(); };
@@ -84,9 +91,10 @@ export function show(card, input, onEnd) {
   const wait = (is) => { for (const line of [read, by]) line.toggleAttribute("data-wait", is); };
   const end = () => { root.classList.add("done"); onEnd?.(); };
 
+  /** The card with nothing on it yet. */
+  function hold() { cancelAnimationFrame(frame); root.classList.remove("done"); if (calm) return; drawn = []; signed = []; wait(true); draw(); }
   function play(delay = 0) {
-    cancelAnimationFrame(frame); root.classList.remove("done"); if (calm) return end();
-    drawn = []; signed = []; wait(true); draw(); let from;
+    hold(); if (calm) return end(); let from;
     // (The wish and a typed name are written by the style sheet, once they no longer wait.)
     const next = (now) => {
       from ??= now + delay; frame = requestAnimationFrame(next); const spent = now - from, there = tale.at(spent), isOver = spent >= tale.length;
@@ -96,7 +104,7 @@ export function show(card, input, onEnd) {
     };
     frame = requestAnimationFrame(next);
   }
-  return { play, stop() { isOver = true; cancelAnimationFrame(frame); sizes.disconnect(); removeEventListener("resize", draw); wait(false); root.classList.remove("done"); } };
+  return { play, hold, stop() { isOver = true; cancelAnimationFrame(frame); sizes.disconnect(); removeEventListener("resize", draw); wait(false); root.classList.remove("done"); } };
 }
 
 const over = () => { const canvas = document.createElement("canvas"); canvas.className = "leaving"; picture.append(canvas); return canvas; };
