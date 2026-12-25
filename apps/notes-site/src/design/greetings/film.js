@@ -55,7 +55,7 @@ export async function film(card, onProgress = () => {}) {
   // The card that this one answers, held to its corner by a clip.
   const { to } = card;
   function clipped(on, picture, drawn) {
-    const small = S * 0.262, rim = small * 0.045; on.save(); on.translate(DESK - 13 + small / 2, DESK - 10 + small / 2); on.rotate(-0.122); on.translate(-small / 2, -small / 2);
+    const small = S * 0.262, rim = small * 0.045; on.save(); on.translate(DESK - 1 + small / 2, DESK + 13 + small / 2); on.rotate(-0.122); on.translate(-small / 2, -small / 2);
     on.shadowColor = "rgb(18 10 50 / .4)"; on.shadowBlur = 12; on.shadowOffsetY = 5; on.fillStyle = "#fffaf0"; on.beginPath(); on.roundRect(-rim, -rim, small + 2 * rim, small * 1.2 + rim, 5); on.fill(); on.shadowColor = "transparent"; on.drawImage(picture, 0, 0, small, small); on.drawImage(drawn, 0, 0, small, small);
     on.translate(small * 0.36, -small * 0.2); on.scale(small * 0.0066, small * 0.0066); on.strokeStyle = "#8b93a8"; on.lineWidth = 3; on.lineCap = "round"; on.stroke(new Path2D("M7 20V42A5.500 5.500 0 0 0 18 42V12A8 8 0 0 0 2 12V42A10.500 10.500 0 0 0 22.500 42V16")); on.restore();
   }
