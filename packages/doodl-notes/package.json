@@ -1,6 +1,6 @@
 {
   "name": "@n-uf/doodl-notes",
-  "version": "27.1.0",
+  "version": "27.1.1",
   "private": true,
   "publishConfig": {
     "access": "public"
