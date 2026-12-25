@@ -20,12 +20,12 @@ A React drawing canvas with doodl is the `<DoodlCanvas />` component from `@n-uf
 - The drawing is a list of shapes you can select, move, resize, turn and delete, saved as JSON.
 - `toSVG` and `toCanvasBlob` turn it into an SVG file, or a PNG, WebP or JPEG.
 - A mouse, a finger or a pen draws. With a drawing tool one finger draws and two zoom.
-- For a small bundle, leave the component out and put the core together from its parts: 21.5 kB gzip for four shapes and their tools.
+- For a small bundle, leave the component out and put the core together from its parts: 21.7 kB gzip for four shapes and their tools.
 
 ## A drawing canvas in React
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom
 ```
 
 ```tsx
@@ -176,7 +176,7 @@ const view = mountView(doc, canvas, { pageId: "main" });
 view.resize({ width: 800, height: 500 });
 ```
 
-The README gives 21.5 kB gzip for this set: `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools`. Undo is a part of its own, `history: createHistory()` from `@n-uf/doodl/history`, and so are the keys, `bindKeyboard(doc, window)` from `@n-uf/doodl/keyboard`. They include Ctrl+A, which selects every shape; `commands` picks the ones you want. `createDoodl(canvas, options)` is the same in one call, for one page. In React, `usePageView(doc, canvasRef, options)` mounts a view on a canvas of your own.
+The README gives 21.7 kB gzip for this set: `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools`. Undo is a part of its own, `history: createHistory()` from `@n-uf/doodl/history`, and so are the keys, `bindKeyboard(doc, window)` from `@n-uf/doodl/keyboard`. They include Ctrl+A, which selects every shape; `commands` picks the ones you want. `createDoodl(canvas, options)` is the same in one call, for one page. In React, `usePageView(doc, canvasRef, options)` mounts a view on a canvas of your own.
 
 ## How doodl compares with other React drawing components
 
@@ -222,7 +222,7 @@ A (51 words): Yes. `toCanvasBlob` from `@n-uf/doodl/export` gives a PNG, WebP or
 Install the two packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom
 ```
 
 ## Related

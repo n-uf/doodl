@@ -2,14 +2,14 @@
 
 - url: `/docs`
 - main keyword: doodl documentation
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-24), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-25), FAQPage
 - title: doodl documentation: React annotation and drawing guides [56]
 - description: The doodl documentation: install it, draw on a React canvas, highlight text on PDF pages, annotate images and save the marks as JSON. [133]
 - h1: doodl documentation
 
 ## Intro
 
-The doodl documentation covers four npm packages for drawing and annotating in the browser: how to install them, draw on a React canvas, mark up PDF pages and images, and save the result as JSON. Everything here is for version 27.1.0, published on 24 December 2026. The API is not final.
+The doodl documentation covers four npm packages for drawing and annotating in the browser: how to install them, draw on a React canvas, mark up PDF pages and images, and save the result as JSON. Everything here is for version 27.1.1, published on 25 December 2026. The API is not final.
 
 ## Key takeaways
 
@@ -24,7 +24,7 @@ The doodl documentation covers four npm packages for drawing and annotating in t
 **1. Install.**
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom
 ```
 
 The React components place everything with inline styles, so a canvas needs no Tailwind and no stylesheet.
@@ -88,24 +88,27 @@ For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 11.1.0 and `pdfjs-dist` 6
 |---|---|---|
 | `@n-uf/doodl` | Vanilla core: shapes, documents, views, undo, text marking, export, JSON | nothing |
 | `@n-uf/doodl-react` | `<DoodlCanvas />`, `<ImageAnnotation />`, `<PageAnnotationLayer />` and hooks | React 19 |
-| `@n-uf/doodl-react-pdf` | `PdfAnnotationViewer`, `usePdfAnnotations`, find, worker helper | React 19, `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438 |
+| `@n-uf/doodl-react-pdf` | `PdfAnnotationViewer`, `usePdfAnnotations`, find, worker helper | React 19, `react-pdf` 11 with `pdfjs-dist` 6, or 10 with 5 |
 | `@n-uf/doodl-go` | Ready-made UI with toolbar, style bar, PDF and TEXT modes | the other three; `react-pdf` and `pdfjs-dist` are optional peers |
 
-The core has eight entries, and a bundle holds only what you import: `@n-uf/doodl` (schema, document, view, select tool), `/shapes`, `/text-layer`, `/history`, `/keyboard`, `/effects`, `/export` and `/state`. In `@n-uf/doodl-react-pdf`, components come from `/components` and hooks from `/hooks`.
+The core has ten entries, and a bundle holds only what you import: `@n-uf/doodl` (schema, document, view, select tool), `/shapes`, `/render`, `/models`, `/text-layer`, `/history`, `/keyboard`, `/effects`, `/export` and `/state`. In `@n-uf/doodl-react-pdf`, components come from `/components` and hooks from `/hooks`.
 
 ### Size of the core
 
-From the README of 27.1.0: gzip (level 9) of a minified bundle of the ES module build, without React and the React packages.
+From the README of 27.1.1: gzip (level 9) of a minified bundle of the ES module build, without React and the React packages.
 
 | What you import | Size |
 |---|---|
-| `createSchema`, `rectShape` | 3.3 kB |
+| `createRenderer`, `rectPainter` (showing one shape) | 2.0 kB |
+| `createRenderer`, `standardPainters` (showing all shapes) | 5.1 kB |
+| `createSchema`, `rectShape` | 3.4 kB |
 | `createSchema`, `paintShapes`, `standardShapes` (painting only) | 9.1 kB |
-| `createSchema`, `createDocument`, `drawingShapes` (no view) | 11.1 kB |
-| `createDocument`, `mountView`, `selectTool`, `drawingShapes`, `drawingTools` | 21.5 kB |
-| `createDoodl`, `selectTool`, the standard shapes and tools, history, keyboard, text layer, effects and state | 37.0 kB |
+| `createModelSchema`, `createDocument`, `drawingModels` (a document of models) | 9.4 kB |
+| `createSchema`, `createDocument`, `drawingShapes` (no view) | 11.2 kB |
+| `createSchema`, `createDocument`, `mountView`, `selectTool`, `drawingShapes`, `drawingTools` | 21.7 kB |
+| `createDoodl`, `selectTool`, the standard shapes and tools, `organicMarker`, history, keyboard, text layer, effects and state | 37.0 kB |
 
-[React drawing canvas](/docs/react-drawing-canvas) shows how to put the 21.5 kB version together.
+[React drawing canvas](/docs/react-drawing-canvas) shows how to put the 21.7 kB version together.
 
 ## Versions and the changelog
 
@@ -135,14 +138,14 @@ A (43 words): For a canvas or images in React, install `@n-uf/doodl` and `@n-uf/
 A (41 words): React 19. Every React package lists `react` and `react-dom` `^19` as peer dependencies. The PDF package also needs `react-pdf` and `pdfjs-dist`: install 11.1.0 and 6.5.438, the pair doodl is tested with. The vanilla core needs no framework and has no dependencies.
 
 **Q: Where do I report a bug or read the source?**
-A (48 words): The source is on GitHub at n-uf/doodl, and issues go to the repository's issue tracker. Each package ships a CHANGELOG with the changes, fixes and additions of every release. Put the exact version number (for example 27.1.0) in a report, since any release can change how doodl behaves.
+A (48 words): The source is on GitHub at n-uf/doodl, and issues go to the repository's issue tracker. Each package ships a CHANGELOG with the changes, fixes and additions of every release. Put the exact version number (for example 27.1.1) in a report, since any release can change how doodl behaves.
 
 ## CTA
 
 Install with an exact version and work through the quickstart. Source and issues: [github.com/n-uf/doodl](https://github.com/n-uf/doodl).
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom
 ```
 
 ## Related
@@ -153,4 +156,4 @@ pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - Further reading: [Annotate a web page with JavaScript](/blog/annotate-a-web-page-with-javascript)
 
-updated: 2026-12-24
+updated: 2026-12-25

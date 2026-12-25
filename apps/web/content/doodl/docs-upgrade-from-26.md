@@ -2,7 +2,7 @@
 
 - url: `/docs/upgrade-from-26`
 - main keyword: doodl upgrade
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-24), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-25), FAQPage
 - title: doodl upgrade: from 26.x to 27.1.0, name by name [48]
 - description: The doodl upgrade from 26.x to 27.1.0: old and new names for each package, what compiles but behaves differently, saved files, before and after. [144]
 - h1: doodl upgrade: from 26.x to 27.1.0
@@ -26,16 +26,16 @@ This doodl upgrade is a rewrite of the calls, not of your data. 27.1.0 is versio
 4. Go through the list "What compiles but behaves differently" below.
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1
 ```
 
-Add `@n-uf/doodl-react-pdf@27.1.0` and `@n-uf/doodl-go@27.1.0` if you use them, with `react-pdf@11.1.0` and `pdfjs-dist@6.5.438`. If you are on `react-pdf` 10, move to 11.1.0: version 10 brings `pdfjs-dist` 5.4.296, which leaves out a size doodl reads, so highlights land beside the words.
+Add `@n-uf/doodl-react-pdf@27.1.1` and `@n-uf/doodl-go@27.1.1` if you use them, with `react-pdf@11.1.0` and `pdfjs-dist@6.5.438`. If you are on `react-pdf` 10, you can stay for now: from 27.1.1, `@n-uf/doodl-react-pdf` puts text marks on the words with 10.5.0 and `pdfjs-dist` 5.4.296 too. That `pdfjs-dist` can still draw one line of its text layer too wide at some zooms, with or without doodl, and 6.5.438 did not in our test.
 
 Not now? Pin 26.12.1, the last release of the old API, in every install command: a plain `pnpm add @n-uf/doodl` gets you the new one.
 
 ## Old and new names: @n-uf/doodl
 
-The package now has eight entries. "From" says where the new name is.
+The package now has ten entries. "From" says where the new name is.
 
 | 26.x | 27.1.0 | From |
 |---|---|---|
@@ -433,7 +433,7 @@ export function Highlights() {
 A (49 words): Yes. `importJSON`, `importAnnotations`, `readImageDocument` and `parseState` read files of 26.x and convert them: highlights get their new type, and degrees become radians. Only a `region` needs your own conversion. The other way doesn't work: 26.x can't read what 27.1.0 has saved, so keep a copy of the old files.
 
 **Q: Can I stay on 26.x for now?**
-A (53 words): Yes, if you pin it: `pnpm add @n-uf/doodl@26.12.1`, and the same number for the other doodl packages. Without a version you get the newest release, and code for 26.x doesn't compile with that. The guides on this site are for 27.1.0, so for 26.x use the README inside the package you have installed.
+A (53 words): Yes, if you pin it: `pnpm add @n-uf/doodl@26.12.1`, and the same number for the other doodl packages. Without a version you get the newest release, and code for 26.x doesn't compile with that. The guides on this site are for 27.1.1, so for 26.x use the README inside the package you have installed.
 
 **Q: Why does undo do nothing after the upgrade?**
 A (50 words): In the core, undo is now a part you add: pass `history: createHistory()` from `@n-uf/doodl/history`. In React it is there, but `PdfAnnotationViewer` with a `doc` leaves the keys to you, so set `keyboard`. Shapes that come in through the `shapes` or `annotations` prop are never undone, because they are yours.
@@ -446,7 +446,7 @@ A (53 words): Your code still sets `rotation` in degrees. From 27.1.0 on it is i
 Upgrade all packages to one exact version, then run your type check.
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1
 ```
 
 ## Related
@@ -457,4 +457,4 @@ pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0
 - [Highlight text in a PDF in React](/docs/react-pdf-highlight-text)
 - [CHANGELOG of @n-uf/doodl](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md)
 
-updated: 2026-12-24
+updated: 2026-12-25

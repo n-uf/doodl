@@ -2,7 +2,7 @@
 
 - url: `/docs/react-pdf-highlight-text`
 - main keyword: react pdf highlight text (variants in body: react pdf highlight, highlight selected text react)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-24), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-25), FAQPage
 - title: React PDF highlight text: select, mark, export [46]
 - description: Highlight text in a PDF in React with doodl: select it, highlight, underline or strike it out, read the words back, erase, and save as JSON. [140]
 - h1: React PDF highlight text: select, mark, export
@@ -27,10 +27,12 @@ doodl does React PDF highlight text with one component, `PdfAnnotationViewer` fr
 Install the PDF packages and call `configureDefaultPdfWorker()` once before you render. It points PDF.js at a version-pinned worker on the jsDelivr CDN, which means your page fetches from jsDelivr. To host the worker yourself, set `pdfjs.GlobalWorkerOptions.workerSrc` before the helper runs; it leaves a value you set alone.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@27.1.0 @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom react-pdf@11.1.0 pdfjs-dist@6.5.438
+pnpm add @n-uf/doodl-react-pdf@27.1.1 @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
-The command installs `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438, the pair doodl is tested with. Don't use `react-pdf` 10 for text: it brings `pdfjs-dist` 5.4.296, which leaves out a size doodl reads, so highlights land beside the words. Without polyfills this `pdfjs-dist` needs Safari or iOS 26.2 or newer. Keep one `pdfjs-dist` copy, because the worker version has to match. To build your app, this pair needs Node 22.13 or newer.
+The command installs `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438, the pair to start with. Without polyfills this `pdfjs-dist` needs Safari or iOS 26.2 or newer. Keep one `pdfjs-dist` copy, because the worker version has to match. To build your app, this pair needs Node 22.13 or newer.
+
+From doodl 27.1.1, `react-pdf` 10 works too. With 27.1.0 and `react-pdf` 10, text marks took the wrong words. We tried 10.5.0 with `pdfjs-dist` 5.4.296 and 11.1.0 with 6.5.438 in Chrome on 25 December 2026. Highlights landed on the words with both, except where `pdfjs-dist` 5.4.296 got its own text layer wrong: at some mixes of type size, zoom and screen, one line of it comes out three times too wide, with or without doodl.
 
 ```tsx
 import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
@@ -296,7 +298,7 @@ A (54 words): Only if the scan has a text layer. Text markup selects text from P
 Install the PDF packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@27.1.0 @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react-pdf@11.1.0 pdfjs-dist@6.5.438
+pnpm add @n-uf/doodl-react-pdf@27.1.1 @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
 ## Related
@@ -306,4 +308,4 @@ pnpm add @n-uf/doodl-react-pdf@27.1.0 @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.
 - [Upgrade doodl from 26.x to 27](/docs/upgrade-from-26)
 - [doodl documentation](/docs)
 
-updated: 2026-12-24
+updated: 2026-12-25
