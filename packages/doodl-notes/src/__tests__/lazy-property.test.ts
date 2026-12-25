@@ -163,8 +163,9 @@ async function run(r: Random, page: LoaderPage, trail: string[]): Promise<void> 
     async serve() {
       if (m.scripts === 0 || (m.state !== "loading" && m.state !== "unmounted")) return;
       saw(m.state === "loading" ? "loaded" : "served after unmount");
+      const before = page.handed.length;
       await page.serve();
-      if (m.state === "unmounted") return expect(page.handed.length).toBeLessThanOrEqual(1);
+      if (m.state === "unmounted") return expect(page.handed).toHaveLength(before);
       m.state = "loaded";
       const [handed] = page.handed;
       const fragment = m.fragment?.path === here() ? m.fragment.payload : undefined;
