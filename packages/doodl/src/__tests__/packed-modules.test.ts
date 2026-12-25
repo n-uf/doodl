@@ -55,11 +55,25 @@ const filesIn = async (dir: string, extension: string): Promise<string[]> =>
   (await readdir(dir, { recursive: true })).filter((file) => file.endsWith(extension)).map((file) => file.split(path.sep).join("/"));
 
 describe("the built files", () => {
-  it("are one ES module for each source file, with no test among them", async () => {
-    const sources = (await filesIn(path.join(root, "src"), ".ts")).filter((file) => !/__tests__\/|\.test\.ts$/.test(file));
+  it("are one ES module for each source file, with no test among them and none that is only types", async () => {
+    const sources = (await filesIn(path.join(root, "src"), ".ts")).filter((file) => !/__tests__\/|\.test\.ts$|^contracts\.ts$/.test(file));
     const expected = sources.map((file) => file.replace(/^entries\//, "").replace(/\.ts$/, ".mjs"));
-    expect((await filesIn(dist, ".mjs")).sort()).toEqual(expected.sort());
+    const files = await filesIn(dist, ".mjs");
+    expect(files.sort()).toEqual(expected.sort());
+    for (const file of files) expect(await readFile(path.join(dist, file), "utf8"), file).toMatch(/\bexport\b/);
   });
+
+  it("are the same whatever folder the build is started in", async () => {
+    const elsewhere = path.join(app, "elsewhere");
+    await mkdir(elsewhere);
+    const tsup = path.join(path.dirname(createRequire(import.meta.url).resolve("tsup/package.json")), "dist/cli-default.js");
+    const outDir = path.join(app, "dist-elsewhere");
+    await run(process.execPath, [tsup, "--config", path.join(root, "tsup.config.ts"), "--no-dts", "--no-sourcemap", "--silent", "--out-dir", outDir], { cwd: elsewhere });
+    expect(await readdir(elsewhere)).toEqual([]);
+    const files = await filesIn(dist, "js");
+    expect((await filesIn(outDir, "js")).sort()).toEqual(files.sort());
+    for (const file of files) expect(await readFile(path.join(outDir, file), "utf8"), file).toBe(await readFile(path.join(dist, file), "utf8"));
+  }, 60_000);
 
   it("import each other by the file's full name, as Node asks for", async () => {
     const files = await filesIn(dist, ".mjs");
