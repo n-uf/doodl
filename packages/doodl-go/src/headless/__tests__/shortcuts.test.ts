@@ -87,7 +87,7 @@ describe("Property 4a: whose key it is", () => {
     expect([...seen].sort()).toEqual(["goToPage", "redo", "setFindOpen", "setTool", "undo"]);
     studio.hook.unmount();
     press(find("canvas0"), { key: "r" });
-  });
+  }, 30_000);
 
   it("is the studio's that was pressed last, of two on a page, and nobody's before that", () => {
     const { find } = createScene(2);

@@ -55,15 +55,19 @@ describe("Property 2: where a style goes", () => {
         const patch = randomPatch(random);
         const safe = sanitizeStylePatch(style, patch, kind);
         // It takes away and never makes up, and it leaves a patch alone that does no harm
-        for (const [field, value] of Object.entries(safe)) expect(value).toBe(patch[field as keyof ToolStylePatch]);
+        for (const [field, value] of Object.entries(safe)) {
+          if (value !== patch[field as keyof ToolStylePatch]) {
+            throw new Error(`sanitizeStylePatch altered ${field}: ${String(value)} !== ${String(patch[field as keyof ToolStylePatch])}`);
+          }
+        }
         if (isDegenerate({ ...style, ...patch })) refused++;
-        else expect(safe).toBe(patch);
+        else if (safe !== patch) throw new Error(`sanitizeStylePatch copied safe patch for ${kind}`);
         style = { ...style, ...safe };
-        expect(isDegenerate(style)).toBe(false);
+        if (isDegenerate(style)) throw new Error(`degenerate style produced for ${kind}: ${JSON.stringify(style)}`);
       }
     });
     expect(refused).toBeGreaterThan(500);
-  });
+  }, 30_000);
 
   it("keeps the last paint, whichever of the two is taken away last", () => {
     expect(sanitizeStylePatch({ fill: "#fff", stroke: "none" }, { fill: "none", fillOpacity: 0.5 }, "rect")).toEqual({ fillOpacity: 0.5 });

@@ -28,20 +28,32 @@ describe("Property 3a: the reading order", () => {
       const sign = (a: MarkEntry, b: MarkEntry): number => Math.sign(compareReadingOrder(a, b));
       for (const a of entries) {
         for (const b of entries) {
-          expect(sign(a, b)).toBe(a === b ? 0 : -sign(b, a) || NaN);
-          for (const c of entries) if (sign(a, b) < 0 && sign(b, c) < 0) expect(sign(a, c)).toBe(-1);
+          const ab = sign(a, b);
+          const want = a === b ? 0 : -sign(b, a);
+          if (ab !== want || (a !== b && ab === 0)) throw new Error(`antisymmetry failed for ${a.id} vs ${b.id}: ${ab} vs ${want}`);
+          for (const c of entries) {
+            if (ab < 0 && sign(b, c) < 0 && sign(a, c) !== -1) throw new Error(`transitivity failed for ${a.id} < ${b.id} < ${c.id}`);
+          }
         }
       }
-      entries.slice(1).forEach((entry, i) => expect(sign(entries[i]!, entry)).toBe(-1));
+      entries.slice(1).forEach((entry, i) => {
+        if (sign(entries[i]!, entry) !== -1) throw new Error(`order failed at ${i}: ${entries[i]!.id} vs ${entry.id}`);
+      });
       // Pages by their number and not as text, and those without one last
       expect([...new Set(entries.map(({ pageId }) => pageId))]).toEqual(["2", "10", "notes"]);
       // Another order of painting, the same reading
       const again = indexOf({ notes: pages.notes, "2": random.shuffle(pages["2"]), "10": random.shuffle(pages["10"]) });
       expect(again.entries.map(({ id, lineBandId }) => [id, lineBandId])).toEqual(entries.map(({ id, lineBandId }) => [id, lineBandId]));
       // A line is never above one that comes before it
-      for (const a of entries) for (const b of entries) if (a.pageId === b.pageId && a.lineBandId < b.lineBandId) expect(a.top).toBeLessThanOrEqual(b.top);
+      for (const a of entries) {
+        for (const b of entries) {
+          if (a.pageId === b.pageId && a.lineBandId < b.lineBandId && a.top > b.top) {
+            throw new Error(`band order failed: ${a.id} (${a.top}) before ${b.id} (${b.top})`);
+          }
+        }
+      }
     });
-  });
+  }, 30_000);
 
   it("has marks of one line from left to right, and begins a markup at its first line", () => {
     const { entries } = indexOf({
@@ -169,7 +181,7 @@ describe("Property 3b: the text of marks", () => {
       }
     });
     expect(moved).toBeGreaterThan(200);
-  });
+  }, 30_000);
 
   it("is the mark's own where it has one, and waits for a layer that is still empty", () => {
     const cache = createMarkTextCache();

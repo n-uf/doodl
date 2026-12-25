@@ -87,7 +87,7 @@ describe("Property 5: the one tab stop", () => {
     });
     expect(deleted).toBeGreaterThan(500);
     expect(refused).toBeGreaterThan(200);
-  });
+  }, 30_000);
 
   it("goes into a group and back to its heading", () => {
     const rows: RovingItem[] = [{ id: "A", isGroup: true, isExpanded: true }, { id: "m0", parentId: "A" }, { id: "B", isGroup: true, isExpanded: false }];

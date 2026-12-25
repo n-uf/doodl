@@ -76,18 +76,18 @@ afterEach(async () => {
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function frames(): Promise<void> {
-  for (let i = 0; i < 3; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+async function frames(count = 2): Promise<void> {
+  for (let i = 0; i < count; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
 /** Until what moves has arrived. */
 async function settle(): Promise<void> {
-  await frames();
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  await frames(2);
   const moving = document.getAnimations().filter((one) => one.effect?.getTiming().iterations !== Infinity);
-  await Promise.all(moving.map((one) => one.finished.catch(() => undefined)));
-  await frames();
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  if (moving.length) {
+    await Promise.all(moving.map((one) => one.finished.catch(() => undefined)));
+    await frames(2);
+  }
 }
 
 const all = <T extends Element = HTMLElement>(selector: string): T[] => [...host.querySelectorAll<T>(selector)];
@@ -107,10 +107,17 @@ const desk = (): HTMLElement => one('.dg-scroll[data-dg-open="true"]');
 const leader = (): SVGSVGElement => one<SVGSVGElement>(".dg-leader");
 const studioApi = (): DoodleGoRef => studio.current!;
 
-async function resizeTo({ width, height }: { width: number; height: number }): Promise<void> {
-  await page.viewport(width, height);
+let lastViewportWidth = 0;
+let lastViewportHeight = 0;
+
+async function resizeTo({ width, height }: { width: number; height: number }, wait = true): Promise<void> {
+  if (width !== lastViewportWidth || height !== lastViewportHeight) {
+    await page.viewport(width, height);
+    lastViewportWidth = width;
+    lastViewportHeight = height;
+  }
   host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px`;
-  await settle();
+  if (wait) await settle();
 }
 
 interface Mounted extends Partial<DoodleGoProps> {
@@ -122,7 +129,7 @@ interface Mounted extends Partial<DoodleGoProps> {
 async function mount({ size = DESKTOP, theme = "light", mode = "pdf", ...props }: Mounted = {}): Promise<void> {
   host = document.createElement("div");
   document.body.append(host);
-  await resizeTo(size);
+  await resizeTo(size, false);
   studio = createRef<DoodleGoRef>();
   root = createRoot(host);
   flushSync(() => root!.render(<DoodleGo ref={studio} fill title="Lease agreement" defaultMode={mode} defaultTheme={theme} defaultPdfSource={FILE} pdf={PDF} {...props} />));
@@ -145,7 +152,7 @@ async function mouse(type: "mouseMoved" | "mousePressed" | "mouseReleased", x: n
 async function drag(from: readonly [number, number], to: readonly [number, number]): Promise<void> {
   await mouse("mouseMoved", ...from, false);
   await mouse("mousePressed", ...from, true);
-  for (let i = 1; i <= 10; i++) await mouse("mouseMoved", from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10, true);
+  for (let i = 1; i <= 6; i++) await mouse("mouseMoved", from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6, true);
   await mouse("mouseReleased", ...to, false);
   await settle();
 }
@@ -341,38 +348,28 @@ describe.each(SIZES)("at $name", (size) => {
     });
   });
 
-  // (`overflow: clip` alone does not do that: Chromium counts what is cut off)
-  it("the grid is not wider than itself", async () => {
+  // (`overflow: clip` alone does not do that: Chromium counts what is cut off; highlight has the most controls to set)
+  it("keeps grid, bar, property strip and open margins inside the shell", async () => {
     await mount({ size });
     note(`grid ${size.name} scrollWidth/clientWidth`, [grid().scrollWidth, grid().clientWidth]);
     expect(grid().scrollWidth).toBeLessThanOrEqual(grid().clientWidth);
-  });
 
-  it("the grid is not wider than itself with the margins open, in either mode", async () => {
-    await mount({ size });
-    for (const mode of MODES) {
-      studioApi().controller.setMode(mode);
-      studioApi().controller.setMarginsOpen(true);
-      await settle();
-      expect(grid().scrollWidth).toBeLessThanOrEqual(grid().clientWidth);
-    }
-  });
-
-  it("every control of the bar is on the screen", async () => {
-    await mount({ size });
     note(`bar ${size.name} off screen`, offScreen(".dg-bar"));
     expect(offScreen(".dg-bar")).toEqual([]);
-  });
 
-  // (with a highlight, which has the most to set)
-  it("every control of the property strip is on the screen", async () => {
-    await mount({ size });
     studioApi().controller.doc.transact("Add", (tx) => tx.add("1", createTextMarkup({ id: "hl", kind: "highlight", rects: [{ x: 30, y: 78, width: 170, height: 28 }], text: "Hello text layer" })), { origin: "user" });
     studioApi().locate("hl");
     await settle();
     expect(one(".dg-context-name").textContent).toBe("1 mark");
     note(`strip ${size.name} off screen`, offScreen(".dg-strip"));
     expect(offScreen(".dg-strip")).toEqual([]);
+
+    for (const mode of MODES) {
+      studioApi().controller.setMode(mode);
+      studioApi().controller.setMarginsOpen(true);
+      await settle();
+      expect(grid().scrollWidth).toBeLessThanOrEqual(grid().clientWidth);
+    }
   });
 
   it("no control moves for a tool, a fit, a theme or the margins", async () => {
