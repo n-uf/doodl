@@ -1,6 +1,6 @@
 # doodl-react-pdf architecture
 
-`react-pdf` pages under the layers of `@n-uf/doodl-react`: one `DoodlDocument` for a PDF, with a page for each PDF page.
+`react-pdf` pages under the layers of `@n-uf/doodl-react`: one `DoodlDocument` for a PDF, with a page for each PDF page. See [_agent/architecture.md](../../../_agent/architecture.md) for repo-wide tiers, canonical v2.x terms, and invariants.
 
 ```mermaid
 flowchart TD
@@ -32,8 +32,10 @@ flowchart TD
 ## Rules
 
 - **The main entry is SSR-safe.** What imports `react-pdf` is only in `/components` and `/unstyled`.
-- **CSS comes in by `/components` only.** No `-core` module imports a stylesheet, nor what it imports
+- **CSS comes in by `/components` only (until `28.1.0`).** No `-core` module imports a stylesheet, nor what it imports
   (`unstyled-bundle.test.ts`). The two wrappers with the stylesheets are in `sideEffects`, so no bundler drops them.
+  Consumers using `@n-uf/doodl-react-pdf/unstyled` must import `react-pdf/dist/Page/TextLayer.css` first and
+  `@n-uf/doodl-react-pdf/styles.css` (alias of `./styles/text-layer.css`) second so the scoped overrides win.
 - **One document.** The viewer hands its document to every page, and binds the keys, settings and events once.
   A page that is not mounted keeps its shapes and its undo.
 - **An undo for each page.** `usePdfAnnotations` and the viewer's own document use `history: { mode: "per-page" }`, and in
@@ -42,4 +44,9 @@ flowchart TD
   transaction, no undo and no file. `getShapesForPage` is for a host that shows them itself. The active one flashes by
   `doc.effects.pingBounds`, which the document keeps with its start time, so a page that is mounted by the jump shows it.
 - **`accept` is asked first.** `usePdfFind` hands it to the core, which asks it before it joins or measures a match.
-- **The text-layer stylesheet** is scoped to `[data-doodl-page]`, the wrapper `PdfAnnotationPage` renders.
+- **The text-layer stylesheet** (`src/styles/text-layer.css`, exported as `./styles.css`) is scoped to
+  `[data-doodl-page]`, the wrapper `PdfAnnotationPage` renders. Its `--font-height` `font-size` rule is gated to
+  `span[style*="--font-height"]` so `react-pdf@10` + `pdfjs-dist@5.4.296` (which writes inline `font-size`/`transform`
+  without setting `--font-height`, while `react-pdf`'s CSS defaults `--font-height: 0`) keeps its real glyph sizes;
+  the `transform` rule also lists `.markedContent span:not(.markedContent)` to win on tagged PDFs against
+  `--min-font-size` scaling.

@@ -1,7 +1,7 @@
 # doodl-react architecture
 
 React components and hooks over one `DoodlDocument` of `@n-uf/doodl`. The document is the only state: no component
-keeps a copy of the shapes, the tool, the selection or the undo.
+keeps a copy of the shapes, the tool, the selection or the undo. See [_agent/architecture.md](../../../_agent/architecture.md) for repo-wide tiers, canonical v2.x terms, and invariants.
 
 ```mermaid
 flowchart TD

@@ -1,3 +1,5 @@
+> Historical note (26.x, pre-v2): kept for background only. For current v2.x architecture and canonical APIs, see [packages/doodl/_agent/architecture.md](./architecture.md) and [_agent/architecture.md](../../../_agent/architecture.md).
+
 # Card: find takes a host test, `accept` (i1323)
 
 Asked for by a host app: the host decides which candidates count, doodl keeps
