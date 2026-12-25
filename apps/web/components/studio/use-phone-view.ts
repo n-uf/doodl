@@ -6,6 +6,7 @@
  * words are in phone-view-copy.ts, the pure rules in phone-view.ts.
  */
 
+import { fingerPressed } from "phone-pocket";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { createPhoneAddress, type AddressWindow, type PhoneAddress } from "./phone-address";
 import { ABOVE_STUDIO, PHONE_VIEW_QUERY, isPlainClick, leavesOnResize, phoneViewFor } from "./phone-view";
@@ -86,7 +87,10 @@ export function usePhoneView(button: RefObject<HTMLAnchorElement | null>): Phone
   useEffect(() => {
     if (!view.on) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector(ABOVE_STUDIO)) return;
+      if (e.key !== "Escape") return;
+      // a finger that is down in the phone gives up its press with this key, which it hears by itself on this window
+      if (fingerPressed(window)) return e.stopPropagation();
+      if (e.defaultPrevented || e.isComposing || document.querySelector(ABOVE_STUDIO)) return;
       e.preventDefault();
       e.stopPropagation();
       leave(true);

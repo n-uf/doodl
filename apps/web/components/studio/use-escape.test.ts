@@ -1,3 +1,4 @@
+import { answerFor } from "phone-pocket";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { waitForEscape, type EscapeOptions } from "./use-escape";
 
@@ -137,6 +138,54 @@ describe("Escape", () => {
     page.activeElement = null;
     expect(escape()).toBe(false);
     expect(closed).toEqual(["find"]);
+  });
+
+  describe("with a finger down in the phone", () => {
+    /** What the stage answers on its frame; this is the page in it. */
+    let down = true;
+    beforeEach(() => {
+      down = true;
+      const frame = {} as Element;
+      answerFor(frame, () => down);
+      Object.assign(win, { frameElement: frame });
+    });
+
+    it("closes nothing, not even what has the focus or is written in, and is not used here", () => {
+      const closed: string[] = [];
+      open("text", closed);
+      page.activeElement = open("strip", closed);
+      expect(escape()).toBe(false);
+      page.activeElement = Object.assign(openFind(closed), { tagName: "INPUT", type: "text" });
+      expect(escape()).toBe(false);
+      expect(closed).toEqual([]);
+      down = false;
+      expect(escape()).toBe(true);
+      expect(closed).toEqual(["find"]);
+    });
+
+    it.each(["before", "after"])("is the finger's, whether the finger hears it %s the studio", (when) => {
+      const closed: string[] = [];
+      const finger = (e: Event) => e.preventDefault();
+      if (when === "before") win.addEventListener("keydown", finger, true);
+      open("text", closed);
+      if (when === "after") win.addEventListener("keydown", finger, true);
+      expect(escape()).toBe(true);
+      expect(closed).toEqual([]);
+    });
+
+    it("leaves a half-drawn polygon as it is: the next one is the polygon's, the one after closes", () => {
+      const closed: string[] = [];
+      open("text", closed);
+      page.tool = "polygon";
+      click();
+      // (held down, the key repeats)
+      expect([escape(), escape({ repeat: true })]).toEqual([false, false]);
+      down = false;
+      expect(escape()).toBe(false);
+      expect(closed).toEqual([]);
+      expect(escape()).toBe(true);
+      expect(closed).toEqual(["text"]);
+    });
   });
 
   it("still goes to the others when one was ended twice", () => {

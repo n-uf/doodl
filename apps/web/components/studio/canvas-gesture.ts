@@ -3,7 +3,12 @@
  * told from the visitor's presses on the document, the tool, and the number of marks, which a finished polygon changes.
  * Wrong once (a polygon taken back by undo), it only leaves one press of Escape to the canvas. A drag under way is not
  * told: Escape in the middle of one is for what is open.
+ *
+ * A finger that is down in the phone goes before all of this: Escape gives up its press, and the polygon goes on.
  */
+
+import { fingerPressed } from "phone-pocket";
+
 export interface CanvasGesture {
   /** At this press of Escape. The canvas ends the gesture with it, so the next press is no longer for it. */
   under: (escape: Event) => boolean;
@@ -32,9 +37,10 @@ export function canvasGesture(win: Window): CanvasGesture {
   const under = (e: Event) => {
     const told = answers.get(e);
     if (told) return told.busy;
-    const busy = corner !== null && tool() === "polygon" && marks() === corner;
+    const finger = fingerPressed(win);
+    const busy = finger || (corner !== null && tool() === "polygon" && marks() === corner);
     answers.set(e, { busy, corner });
-    corner = null;
+    if (!finger) corner = null;
     return busy;
   };
   win.addEventListener("pointerdown", down, true);

@@ -3,10 +3,12 @@
 /**
  * Escape, for what opens inside the studio: the text of a mark, the strips and popovers of the bars, Find. One press
  * closes one thing and does nothing else: the one with the focus in it, else the one opened last. What the visitor has in
- * hand keeps the key: a text being written elsewhere, a half-drawn polygon.
+ * hand keeps the key: a text being written elsewhere, a half-drawn polygon, and before all else a finger that is down in
+ * the phone.
  */
 
 import { isEditableKeyboardTarget } from "@n-uf/doodl/keyboard";
+import { fingerPressed } from "phone-pocket";
 import { useEffect, useRef } from "react";
 import { canvasGesture } from "./canvas-gesture";
 import { ABOVE_STUDIO } from "./phone-view";
@@ -32,6 +34,7 @@ export const isWriting = (el: Element | null): boolean =>
 
 /** Whose this press is; none: it stays with what the visitor has in hand. */
 function next(win: Window, e: Event): Waiting | undefined {
+  if (fingerPressed(win)) return undefined;
   const focused = win.document.activeElement;
   const writing = isWriting(focused);
   if (!writing && canvasGesture(win).under(e)) return undefined;
