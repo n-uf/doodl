@@ -17,7 +17,7 @@ const script = {
   outExtension: () => ({ js: ".js" }),
 } satisfies Options;
 
-// `pnpm build` clears `dist` first (`rm -rf dist && tsup`): the configs below run side by side, so none may clean.
+// `pnpm build` makes `src/overlay-css.ts` of `src/overlay.css` and clears `dist` first: the configs below run side by side, so none may clean.
 // (Four: the library, the React wrapper, and the two script files.)
 export default defineConfig([
   {
