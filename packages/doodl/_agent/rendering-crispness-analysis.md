@@ -1,3 +1,5 @@
+> Historical note (26.x, pre-v2): kept for background only. For current v2.x architecture and canonical APIs, see [packages/doodl/_agent/architecture.md](./architecture.md) and [_agent/architecture.md](../../../_agent/architecture.md).
+
 # Doodl vs Surface: Rendering Crispness Analysis
 
 **Status:** ✅ IMPLEMENTED (2025-12-23)
