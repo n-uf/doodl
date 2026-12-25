@@ -21,6 +21,7 @@ import { VIEW_CHANGE } from "../kernel/view-signal";
 import { type Caret, createCaretFinder } from "./caret";
 import { readChars } from "./extract";
 import { mergeHighlightRects, rectsTouch, subtractToPieces } from "./markup-rects";
+import { hullOf, isIn } from "./rects";
 import { createTextLayerIndex } from "./text-layer-index";
 import { growToWords } from "./text-words";
 
@@ -93,18 +94,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
     if (!layer.isConnected) return null;
     const now = getIndex();
     if (!now.nodes.some(({ node, start }) => now.getRects(start, start + node.length).length)) return null;
-    const x = Math.min(...rects.map((rect) => rect.x));
-    const y = Math.min(...rects.map((rect) => rect.y));
-    const bounds = {
-      x,
-      y,
-      width: Math.max(...rects.map((rect) => rect.x + rect.width)) - x,
-      height: Math.max(...rects.map((rect) => rect.y + rect.height)) - y,
-    };
-    const { text, start, end } = readChars(now, {
-      bounds,
-      contains: (point) => rects.some((rect) => point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height),
-    });
+    const { text, start, end } = readChars(now, { bounds: hullOf(rects), contains: (point) => rects.some((rect) => isIn(point, rect)) });
     return { rects, text, anchor: toAnchor(start, end) };
   };
 
