@@ -32,6 +32,7 @@ flowchart TD
 | `use-text-editing.tsx`, `text-shape.ts`, `components/text-editor.tsx` | typing text on a page |
 | `use-document-props.ts`, `use-document-keyboard.ts` | props to the document, its events to props, its keys |
 | `annotation-tools.ts`, `tool-icons.tsx`, `tool-items.ts` | the tools for a toolbar |
+| `annotation-display.ts` | label, icon and order of a mark by its type; `doodl-react-pdf` re-exports them |
 | `canvas-pool.ts` | canvases that pages of a scrolling list use again |
 
 ## Rules

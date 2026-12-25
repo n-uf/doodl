@@ -1,5 +1,9 @@
 # @n-uf/doodl-react
 
+## Unreleased
+
+- New: `getAnnotationType`, `getAnnotationDisplayInfo`, `compareAnnotationTypes`, `ANNOTATION_TYPE_LABELS`, `ANNOTATION_TYPE_ICONS`, `ANNOTATION_TYPE_ORDER` and `AnnotationDisplayInfo`, for a list of marks: the label, the icon and the place of each type. They were only in `@n-uf/doodl-react-pdf`, which still exports them.
+
 ## 27.1.0 — 2026-12-24
 
 For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to be changed; saved drawings open.

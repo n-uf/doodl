@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix: with `react-pdf` 10 and `pdfjs-dist` 5.4.296 (the pair that `react-pdf` 10.5.0 installs) text is marked, found and selected where it is. `styles/text-layer.css` set every word to 16 px there, so highlights landed beside the words. Nothing changes with `react-pdf` 11 and `pdfjs-dist` 6.
+- Change: the labels, icons and order of annotation types (`getAnnotationType`, `getAnnotationDisplayInfo` and the rest) are now in `@n-uf/doodl-react`. They are still exported here, and are the same ones.
 
 ## 27.1.0 — 2026-12-24
 

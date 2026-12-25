@@ -76,6 +76,20 @@ export {
 export type { AnnotationToolDefinition, UseAnnotationShortcutsOptions } from "./annotation-tools";
 
 // =============================================================================
+// ANNOTATION DISPLAY (what a reader calls a mark: label, icon and order by type)
+// =============================================================================
+
+export {
+  ANNOTATION_TYPE_ICONS,
+  ANNOTATION_TYPE_LABELS,
+  ANNOTATION_TYPE_ORDER,
+  compareAnnotationTypes,
+  getAnnotationDisplayInfo,
+  getAnnotationType,
+} from "./annotation-display";
+export type { AnnotationDisplayInfo } from "./annotation-display";
+
+// =============================================================================
 // TOOL ITEMS (adapter to generic toolbars; also at "@n-uf/doodl-react/tool-items")
 // =============================================================================
 
