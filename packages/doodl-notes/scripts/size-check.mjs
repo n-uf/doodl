@@ -63,7 +63,7 @@ export const CORE_ENTRIES = ["@n-uf/doodl", "@n-uf/doodl/shapes"];
 
 /** The parts of the core that no byte of may be in doodl-notes.js, by their place in the core's source. */
 export const UNUSED_CORE =
-  /^(?:shapes\/(?:polygon|text|text-markup|organic-marker|ink-chrome)\.ts|shapes\/presets\/standard(?:-(?:shapes|tools))?\.ts|shapes\/tools\/(?:polygon|text|eraser)-tool\.ts|(?:text-layer|history|keyboard|effects|export|state)\/.*)$/;
+  /^(?:shapes\/(?:polygon|text|text-markup|organic-marker|ink-chrome)\.ts|shapes\/presets\/standard(?:-(?:shapes|tools))?\.ts|shapes\/tools\/(?:polygon|text|eraser|highlighter)-tool\.ts|(?:text-layer|history|keyboard|effects|export|state)\/.*)$/;
 
 /** Bytes (minified, not gzipped) of each source file in the one output of a metafile, the largest first: those of the core by their place in its source, those of this package under `notes/`. */
 export function bundledFiles(metafile) {
