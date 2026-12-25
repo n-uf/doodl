@@ -18,14 +18,12 @@ PDF annotation components and hooks for React.
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
-`react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438 is the pair to use. The peer ranges also accept `react-pdf` 10 with
-`pdfjs-dist` 5, but do not use `react-pdf` 10 with `pdfjs-dist` 5.4.296 to highlight text: that `pdfjs-dist` does not
-set a size that `text-layer.css` reads, so the highlights land beside the words. A fix of `text-layer.css` has not
-shipped yet.
+Two pairs are supported: `react-pdf` 11 with `pdfjs-dist` 6 (11.1.0 with 6.5.438, as in the command above, is the pair
+to start with), and `react-pdf` 10 with `pdfjs-dist` 5 (10.5.0 with 5.4.296).
 
-The peer ranges also accept versions inside a security advisory (`pdfjs-dist` 5.6.83 up to 6.2.107), so with another
-pair take `pdfjs-dist` 6.2.108 or newer. Install the same `pdfjs-dist` that your `react-pdf` pins (with
-pnpm, an `overrides` entry keeps one copy), as the worker version has to match the API version.
+The peer ranges also accept versions inside a security advisory (`pdfjs-dist` 5.6.83 up to 6.2.107): stay out of that
+range. Install the same `pdfjs-dist` that your `react-pdf` pins (with pnpm, an `overrides` entry keeps one copy), as the
+worker version has to match the API version.
 
 Import browser-only components via dynamic import to avoid SSR issues.
 
