@@ -104,6 +104,33 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 The component is **for development**. A production build leaves the notes out and keeps about 0.2 kB. To have notes on a
 staging site, use the script tag, or call `mount()` in an effect of your own.
 
+### Loading it when it is wanted
+
+`doodl-notes.js` is about 90 kB. Most visits to a page do not need it. The loader puts a small **Notes** button there (under
+7.5 kB), and gets the rest when someone presses the button or Alt+Shift+D, opens a share link, or comes to a page with saved
+notes.
+
+- **Script tag:** put `doodl-notes.loader.js` in the same folder as `doodl-notes.js`, from the same release, and point the tag
+  at it: `<script src="/doodl-notes.loader.js"></script>`. It takes the same [options](#options). From a CDN, name a version in
+  the address: the loader only runs the `doodl-notes.js` it was built with.
+- **Bundler:** call `mountLazy()` from `@n-uf/doodl-notes/lazy` instead of `mount()`.
+- **React:** `<DoodlNotes lazy />`.
+
+The handle is there at once, with `use`, `importNotes`, `getDocument`, `getBrief` and `unmount`. The other methods come with the
+notes: wait for them with `await notes.load()`, which loads them now, or `await notes.ready`, which waits until something
+does.
+
+```ts
+import { mountLazy } from "@n-uf/doodl-notes/lazy";
+
+const notes = mountLazy({ position: "bottom-left" });
+
+document.querySelector("#feedback")?.addEventListener("click", async () => (await notes.load()).toggle());
+```
+
+[More on the loader](https://github.com/n-uf/doodl/blob/main/packages/doodl-notes/docs/behaviour.md#the-loader): another address
+for the script, a Content-Security-Policy, and what happens when it can't be loaded.
+
 ## Using it
 
 ### The bar
@@ -288,6 +315,7 @@ On the script tag, in `mount({ … })`, and as props of `<DoodlNotes />`:
 | | `addons` | A list of add-ons to start with | none |
 | | `document` | The page's `document`, if it is not the global one | `document` |
 | | `enabled` | Only for `<DoodlNotes />`: `false` turns it off in development too | `true` |
+| | `lazy` | Only for `<DoodlNotes />`: `true` starts with a small button and [loads the rest when it is wanted](#loading-it-when-it-is-wanted) | `false` |
 
 ```html
 <script src="/doodl-notes.js" data-key="Ctrl+." data-theme="dark" data-position="bottom-left"></script>
