@@ -1329,7 +1329,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     waiting = undefined;
     if (state !== "commenting" && session?.gesturing()) {
       waiting = next;
-      return window.addEventListener("mouseup", () => waiting && pickTool(waiting), { once: true });
+      return window.addEventListener("mouseup", () => waiting && pickTool(waiting), { once: true, signal: lifetime.signal });
     }
     if (state === "commenting") return pickWhileWriting(next);
     const was = tool;
