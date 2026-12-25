@@ -98,7 +98,7 @@ Gzip (level 9) of a minified bundle:
 | Painting only: `createSchema`, `paintShapes`, `standardShapes` | 8.9 kB (8,920 B) |
 | A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.0 kB (11,049 B) |
 | Lean interactive: `createSchema`, `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.6 kB (21,557 B) |
-| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, `organicMarker`, history, keyboard, text layer, effects and state | 36.8 kB (36,763 B) |
+| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, `organicMarker`, history, keyboard, text layer, effects and state | 36.8 kB (36,765 B) |
 
 An app that shows a drawing before anybody edits it can load the tools later. Import them in a module of your own, and
 load that one with `import()`:
