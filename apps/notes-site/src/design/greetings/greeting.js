@@ -81,7 +81,7 @@ function make() {
     return { ...gesture, up(end) { const left = gesture.up(end); if (ctx.doc.getPageSnapshot(ctx.pageId) === was) ctx.commit(createFreehand({ points: [{ x, y }, { x: x + 1, y }], closed: false, style: ctx.style }), "Dot"); return left; } };
   } });
   // Each card of the shelf is a page of one document, so each keeps its own drawing and its own undo.
-  const doc = createDocument({ schema, pages: cards.map(({ value }) => ({ id: value, size: { width: SIDE, height: SIDE }, shapes: before(value) })), tools: [pen, eraserTool], tool: pen.id, history: createHistory() });
+  const doc = createDocument({ schema, pages: cards.map(({ value }) => ({ id: value, size: { width: SIDE, height: SIDE }, shapes: before(value) })), tools: [pen, eraserTool], tool: pen.id, history: createHistory({ mode: "per-page" }) });
   let card = cards.find(({ value }) => value === kept.card) ?? cards[0], view, chosen = false;
   const chosenPen = () => document.querySelector('input[name="pen"]:checked'), size = () => Number(document.querySelector('input[name="size"]:checked').value);
   const strokes = (id = card.value) => doc.getPageSnapshot(id).map(toStroke);
