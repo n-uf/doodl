@@ -68,7 +68,7 @@ Optional PDF / UI shells:
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl-go react-pdf pdfjs-dist
 ```
 
-From 26.12.0 `react-pdf` 10 with `pdfjs-dist` 5 and `react-pdf` 11 with `pdfjs-dist` 6 both work. For 26.11.1, pin `react-pdf@10 pdfjs-dist@5.4.296`.
+`react-pdf` 11 with `pdfjs-dist` 6 works from 26.12.0. With `react-pdf` 10 and `pdfjs-dist` 5, use 27.1.1 or newer to mark text. For 26.11.1, pin `react-pdf@10 pdfjs-dist@5.4.296`.
 
 `react` and `react-dom` are peer dependencies (version `^19`).
 
