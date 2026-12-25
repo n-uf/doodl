@@ -10,6 +10,7 @@ The first release. doodl-notes puts a small bar on a web page of yours. With it 
 - A note in a closed section is not drawn over what is there now: the section says "2 notes inside", and a press opens it. A drawing over several blocks keeps to the first and the last of them, and grows when something between them opens.
 - Notes are saved in the browser, one set for each path of the site. They can be shared as a link or a file. Tabs open on one page keep each other's notes.
 - Three ways to add it: a script tag (`doodl-notes.js`), `mount()` with a bundler, and `<DoodlNotes />` from `@n-uf/doodl-notes/react` for React 18 and 19, which leaves nothing of the overlay in a production build.
+- Each of the three can load the notes only when they are wanted, and start with a small button (under 7.5 kB): `doodl-notes.loader.js` next to `doodl-notes.js`, `mountLazy()` from `@n-uf/doodl-notes/lazy`, and `<DoodlNotes lazy />`. A share link and saved notes load them at once.
 - `@n-uf/doodl-notes/format` reads and writes the notes JSON and builds the brief in Node, with no browser.
 - Add-ons: `@n-uf/doodl-notes-live` for real-time collaboration, `doodl-notes-anywhere.js` (in this package) to use the notes on another site, and an interface for your own, which can also pass on and show what people are drawing and typing at the moment.
 - Built on version 2 of `@n-uf/doodl`: `doodl-notes.js` is about 90 kB (gzip). The notes JSON is the same, with one new optional field, `endTarget`.

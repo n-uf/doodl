@@ -71,6 +71,57 @@ which every bundler replaces with a constant, so a production build keeps only t
 overlay code or chunk. `enabled={false}` switches it off in development; nothing switches it on in production. For
 a staging build, use the script tag (`doodl-notes.js`) or call `mount()` from the main entry behind your own flag.
 
+`lazy` (default `false`) makes it `mountLazy()` instead of `mount()`: see the next section.
+
+### The loader
+
+```html
+<script src="/doodl-notes.loader.js" data-key="Alt+Shift+D" data-theme="auto"></script>
+```
+
+`doodl-notes.loader.js` (and `mountLazy()` from `@n-uf/doodl-notes/lazy`, the same with a dynamic `import()`) puts one button,
+"Notes", where the dock will be: at the place, in the look and with the shortcuts that the site or the person chose. It takes
+the attributes of `doodl-notes.js`. Nothing is asked of the network until one of these:
+
+- The address has `#doodl=` at the start, or gets it later (`hashchange`). The fragment is taken off the address before the
+  loader's script ends, so a router after it does not see it, and the overlay gets it when it is there. As with the overlay, a
+  shared set is for the route it opened: when the app has gone to another one meanwhile, it is dropped.
+- The address has an add-on's link (`#doodl-<name>=`). It stays there for the add-on, which gets it even when a router took it
+  off meanwhile.
+- The path has something in storage that the overlay would show: at the start, and after a route change (the overlay's own
+  path check). Not a page whose notes were all deleted.
+- The button or the toggle key is pressed. The button brings the dock; the key also starts adding, as it does when the dock is
+  there. The key follows the overlay's rule for fields.
+- The page calls `load()` or `importNotes()`.
+
+A mouse over the button, or the focus on it, asks for the file ahead of the press (`<link rel="preload">`, or the `import()`),
+and runs nothing. Loads are one at a time.
+
+**The handle** (`window.doodlNotes`, or what `mountLazy()` returns) is one object from the start. Before the notes are there it
+has `host`, `ready`, `isLoaded()`, `load()`, `use()`, `unmount()`, `getDocument()` (a document without notes), `getBrief()`
+(empty) and `importNotes()` (which loads them, and answers with a promise). Then it gets all of the overlay's, in place, and
+`importNotes()` answers at once. Add-ons given to `use()` before are put on in the order they came; one taken off before is not
+put on. So `doodl-notes-anywhere.js` goes after the loader as it goes after `doodl-notes.js`. `unmount()` in the middle of a load
+takes the button away, and the load puts nothing on the page.
+
+**Which script it runs.** `doodl-notes.js` next to the loader, or the one that `data-runtime` names (relative to the loader).
+Only an `http:` or `https:` address, and only one of the loader's own origin (the page's, when the loader has no address of its
+own), unless the tag has `data-allow-cross-origin` (empty, or `true`). Anything else is not loaded.
+
+**Integrity.** The build puts the SHA-384 of its `doodl-notes.js` in the loader, and the browser checks the file next to it
+against that: the two files go together, from one release and unchanged. From a CDN, name the version in the address, or a
+new release can reach a page as one new file and one old. `data-integrity` gives another hash (needed for a file you minified
+again), and for a `data-runtime` elsewhere there is none unless you give one. `data-crossorigin` sets the script's `crossorigin`;
+without it that is `anonymous` when a file of another origin than the page's has a hash to check.
+
+**Content-Security-Policy.** `script-src` has to allow both files. A `nonce` on the loader's tag is passed on to the script it
+adds and to the style element that a browser without constructed style sheets gets (for `mountLazy()`: the option `nonce`). No
+`eval`, no `blob:`.
+
+**When it fails** (no network, a policy, a wrong hash, a file that is not this `doodl-notes.js`) the button stays, a message in
+an alert region says "The notes could not be loaded.", with "Try again", and the console says why. `load()` rejects, and the next
+call tries again. `ready` never rejects.
+
 ## Use it
 
 The overlay is one small bar, the **dock**, at the bottom right of the page (it can be moved, see below). It is icons
@@ -677,9 +728,10 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 71.5 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
-| `doodl-notes.js`, with the drawing engine | 89.6 kB | 92 kB (the doodl council's follow-up ruling, 2026-12-24; the hard cap is 100 kB) |
-| `@n-uf/doodl-notes/format` | 4.9 kB | |
+| The package code, without the drawing engine | 72.0 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
+| `doodl-notes.js`, with the drawing engine | 87.2 kB | 92 kB (the doodl council's follow-up ruling, 2026-12-24; the hard cap is 100 kB) |
+| `doodl-notes.loader.js` | 7.1 kB | 7.5 kB (the doodl council's Wave 2 ruling, 2026-12-25), and nothing of the drawing engine in it |
+| `@n-uf/doodl-notes/format` | 4.8 kB | |
 | `@n-uf/doodl-notes/react` in a production build | 0.2 kB | 0.3 kB |
 
 The sizes are computed with pako (a JavaScript port of zlib, level 9) rather than `node:zlib`, so every machine gets
