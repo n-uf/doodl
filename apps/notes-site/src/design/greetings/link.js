@@ -132,7 +132,7 @@ export function readLink(hash) {
     for (let left = take(); left > 0; left--) {
       const kind = byte();
       if (kind & TEXT) { const ink = kind & 7, value = text(MAX_TEXT), x = step(), y = step(), size = take(), wrap = take(), turn = take() % 360; if (INKS[ink] && value.trim() && size) came.things.push({ text: value, ink, x, y, size: Math.min(size, 1000), wrap, turn }); }
-      else if (kind & STICKER) came.things.push({ art: take(), x: step(), y: step(), width: Math.min(take(), 3000), turn: take() % 360 });
+      else if (kind & STICKER) { const art = take(), x = step(), y = step(), width = Math.min(take(), 3000), turn = take() % 360; if (width) came.things.push({ art, x, y, width, turn }); }
       else stroke(kind, came.things);
     }
     came.whole = true;
