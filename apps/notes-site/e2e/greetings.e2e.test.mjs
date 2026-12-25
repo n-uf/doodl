@@ -31,7 +31,7 @@ async function open(path, options = {}) {
   await context.addInitScript(() => {
     window.copied = []; window.shared = [];
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { if (window.noClipboard) throw new Error("no"); window.copied.push(text); } } });
-    Object.defineProperty(navigator, "share", { value: async ({ url }) => void window.shared.push(url) });
+    Object.defineProperty(navigator, "share", { value: async ({ url }) => { if (window.refusal) throw new DOMException("no", window.refusal); window.shared.push(url); } });
   });
   const page = await context.newPage(), errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -186,6 +186,11 @@ for (const { path, wishes, cards } of GREETINGS) {
     await page.locator("#send").tap();
     await page.waitForFunction(() => window.shared.length);
     assert.equal(readLink(new URL(await page.evaluate(() => window.shared[0])).hash).strokes.length, 1);
+    // Who closes the menu is told nothing; where there is none after all, the link is copied.
+    await page.evaluate(() => { window.refusal = "AbortError"; }); await page.locator("#send").tap(); await settle(page);
+    assert.equal(await page.evaluate(() => window.copied.length), 0); assert.equal(await page.locator("#said a").count(), 0);
+    await page.evaluate(() => { window.refusal = "NotAllowedError"; }); await page.locator("#send").tap();
+    await page.waitForFunction(() => window.copied.length === 1);
     assert.deepEqual(errors, []);
     await context.close();
   }, ENGINE !== "chromium" && "touches are sent through Chromium's own protocol");
@@ -237,11 +242,50 @@ for (const { path, wishes, cards } of GREETINGS) {
     await opener.click(); await draw(page, [500, 60]); assert.equal(await isOpen(), false); assert.equal((await ink(page, 500, 60))[3], 0);
     await draw(page, [500, 60]); assert.equal((await ink(page, 500, 60))[3], 255);
     assert.deepEqual(errors, []);
-    // Every wish, and the longest there can be, has its place on the line.
-    for (const words of [...wishes, "Wonderful winter wishes to the whole warm household, Wilma".slice(0, MAX_WORDS)]) {
-      await page.fill("#words", words);
-      assert.ok(await page.locator("#words").evaluate((e) => e.scrollHeight <= e.parentElement.clientHeight + 1), words);
+    // The focus that goes on closes it too.
+    await opener.click(); await page.keyboard.press("End"); for (let i = 0; i < 8 && (await isOpen()); i++) await page.keyboard.press("Tab");
+    assert.equal(await isOpen(), false);
+    await context.close();
+  });
+
+  test(`${path}: every wish has its place on the card, and the list its place in the window`, async () => {
+    for (const [width, height] of [[1440, 900], [375, 812], [320, 640], [844, 390]]) {
+      const { context, page } = await open(path, { viewport: { width, height } }), size = `${width} x ${height}`;
+      for (const words of [...wishes, "W".repeat(MAX_WORDS), "Щ".repeat(MAX_WORDS), "Hi"]) {
+        await page.fill("#words", words);
+        const { cut, off } = await page.evaluate(() => { const e = document.getElementById("words"), a = e.getBoundingClientRect(), b = document.querySelector(".line").getBoundingClientRect(); return { cut: e.scrollHeight - e.clientHeight, off: a.y + a.height / 2 - (b.y + b.height / 2) }; });
+        assert.ok(cut <= 1, `${size}: ${words} is cut by ${cut}px`); assert.ok(Math.abs(off) <= 5, `${size}: ${words} stands ${off}px off the middle`);
+      }
+      await page.click("#pick");
+      const list = await page.locator("#wishes").boundingBox(), card = await page.locator("#card").boundingBox();
+      assert.ok(list.x >= 0 && list.x + list.width <= width && list.y >= card.y - 1, `${size}: the list stays on the card`);
+      await page.locator("#mine").scrollIntoViewIfNeeded(); await page.locator("#mine").click();
+      assert.equal(await page.inputValue("#words"), "Hi", size);
+      await context.close();
     }
+  });
+
+  test(`${path}: two windows with the page keep what is drawn in each`, async () => {
+    const { context, page, errors } = await open(path), other = await context.newPage(), at = async (where, x, y) => (await ink(where, x, y))[3] > 200;
+    await take(page, "White"); await draw(page, [200, 150], [500, 150]); await page.fill("#words", "From the first");
+    await page.waitForTimeout(400);
+    await other.goto(site.url + path); await pick(other, second.id); await take(other, "White"); await draw(other, [200, 600], [500, 600]); await other.waitForTimeout(400);
+    // The first one is only looked at, then closed: it had nothing new to say.
+    await page.locator("h1").click(); await page.goto("about:blank");
+    await other.reload(); await settle(other);
+    assert.equal(await at(other, 350, 600), true); assert.equal(await other.inputValue("#words"), "From the first");
+    await pick(other, first.id); await settle(other); assert.equal(await at(other, 350, 150), true);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test(`${path}: where nothing can be kept, the card is made and sent all the same`, async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" }), errors = [];
+    await context.addInitScript(() => { Object.defineProperty(window, "localStorage", { get() { throw new DOMException("no", "SecurityError"); } }); window.copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => void window.copied.push(text) } }); });
+    const page = await context.newPage(); page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(site.url + path); await draw(page, [200, 150], [500, 150]); await page.waitForTimeout(400);
+    assert.equal(readLink(new URL(await copy(page)).hash).strokes.length, 1);
+    assert.deepEqual(errors, []);
     await context.close();
   });
 
@@ -278,12 +322,15 @@ for (const { path, wishes, cards } of GREETINGS) {
 /** Made by the page as it was on its first day, 24 December 2026, with doodl-notes: a zigzag and "Hugs from Oslo". */
 const FIRST_DAY =
   "#doodl=fVOxbtswEP0V47pStiSLTsWtyNIlyNCiRVNkoMmjRIQiBZKObRj69-IkJ3UzVBsf3909vne6gAlxkBkE6BC0W_uQMQGDV4zJBg-iYpB6OeKPG2CUHYK4wCE6ENDnPCax2cwNirnB2hcHs1Zh2Kg-2pQHmTbAINvsEAQ8YIzn1f3b1crEMKxuyoEBnsYQM-ovJK0u611R1UXNv5eN4K3g1Zpv6yeYGCwF4vcFrAYBfKtNq2pTlHvdFI2pZCFlyYud2kuuTbvfSgkMXqwnto7yaH0HDFQYBvQ07Ouhuyp6TC7QVUT5XyVV-USOWTySZjLmaHXuQVRNUzLo0XZ9BtGWJQM9xsVTFYNzv0CUE4MhaLJlwTCSUzJ2OLdK6FDlEJc35vNIzPuUvl1xmizdgdBPqUfMMD0zMNZ3GMdo5ydlUalWKw4M9uFEXU8g2pbBGcS2bNm73rqp_-rlNZ8YoMPFmAtk2ZFn9hVoBaiADtepDJSTKc1ZwAI9T9N1eW4CKodzbQ9qLOnbDcfxsxkHahiszwvvBII3d7O6tpnYAtxVM9DwN6Dd_cvY1R8Yu-ad8UzqQkINwkiXkEHKZzfvsLGOltgHj0BwDC-zl8YovtXv0M_Foe3b-XGUyubznOXeodcPS4aefidHi3mNykTEXno9x6KCC_FDd5kPCQTgSSrKbvoD";
-test("a link of the pages' first day still shows its drawing", async () => {
-  const { context, page, errors } = await open(`/christmas/${FIRST_DAY}`);
+for (const [path, greeting] of [["/christmas/", "Merry Christmas!"], ["/new-year/", "Happy New Year!"]]) test(`${path}: a link of the page's first day still shows its drawing`, async () => {
+  const { context, page, errors } = await open(path + FIRST_DAY);
   await page.waitForFunction(() => window.doodlNotes?.host.shadowRoot.querySelector(".note:not([hidden]) canvas")?.getBoundingClientRect().width);
   const [note, picture] = await page.evaluate(() => [window.doodlNotes.host.shadowRoot.querySelector(".note:not([hidden]) canvas"), document.getElementById("picture")].map((e) => { const { x, y, right, bottom } = e.getBoundingClientRect(); return { x, y, right, bottom }; }));
   assert.ok(note.x >= picture.x && note.right <= picture.right && note.y >= picture.y && note.bottom <= picture.bottom, "it lies on the card");
-  assert.equal(await page.locator("#read").innerText(), "Merry Christmas!");
+  assert.equal(await page.locator("#read").innerText(), greeting);
+  // A card's link that is opened in the same window is that card.
+  await page.goto(writeLink(SAMPLES[path][0], site.url + path).url);
+  await page.getByText(SAMPLES[path][0].words, { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });
