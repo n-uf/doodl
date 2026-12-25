@@ -1,23 +1,9 @@
 // Cards that somebody has finished: what the share pictures show (render-assets.mjs) and what the tests send. Each is
 // what src/design/greetings/link.js puts in an address, in units of the picture (1000 x 1000).
-import { STICKERS } from "../src/design/greetings/stickers.js";
+import { arc, dot, firework, sticker, stroke, through } from "../src/design/greetings/ready.js";
 
 const [WHITE, YELLOW, ORANGE, RED, GREEN, BLUE, COAL] = [0, 1, 2, 3, 4, 5, 6], [MEDIUM, BROAD] = [1, 2];
 
-const stroke = (ink, size, points) => ({ ink, size, points: points.map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) })) });
-const sticker = (id, x, y, width, turn = 0) => ({ art: STICKERS.findIndex((one) => one.id === id), x, y, width, turn });
-/** Through these places as a hand goes: never quite straight. The same each time. */
-function through(...places) {
-  const out = [places[0]];
-  for (let i = 1; i < places.length; i++) {
-    const [[a, b], [c, d]] = [places[i - 1], places[i]], length = Math.hypot(c - a, d - b), n = Math.max(2, Math.round(length / 24));
-    for (let k = 1; k <= n; k++) { const off = k === n ? 0 : 3.4 * Math.sin(k * 2.1 + i * 1.7); out.push([a + ((c - a) * k) / n - ((d - b) / length) * off, b + ((d - b) * k) / n + ((c - a) / length) * off]); }
-  }
-  return out;
-}
-const arc = (cx, cy, rx, ry, from, to, n = 18) => Array.from({ length: n + 1 }, (_, i) => { const t = ((from + ((to - from) * i) / n) * Math.PI) / 180; return [cx + rx * Math.cos(t), cy + ry * Math.sin(t)]; });
-const dot = (ink, size, x, y) => stroke(ink, size, [[x, y], [x + 1, y]]);
-const firework = (ink, x, y, r) => Array.from({ length: 11 }, (_, i) => { const a = (i / 11) * 2 * Math.PI, far = r * (0.86 + 0.16 * Math.sin(i * 4.7)); return stroke(ink, MEDIUM, through([x + 0.3 * r * Math.cos(a), y + 0.3 * r * Math.sin(a)], [x + far * Math.cos(a + 0.06), y + far * Math.sin(a + 0.06)])); });
 const antler = (side) => { const at = (x, y) => [500 + side * x, y]; return [stroke(YELLOW, BROAD, through(at(70, 416), at(100, 340), at(150, 280), at(176, 180))), stroke(YELLOW, BROAD, through(at(134, 300), at(196, 288), at(240, 226))), stroke(YELLOW, BROAD, through(at(158, 236), at(140, 190), at(118, 160)))]; };
 /** A signature that is drawn, in its field of 1000 x 460: "Mia" and a line under it. */
 const MIA = [through([150, 330], [190, 130], [260, 290], [340, 120], [390, 330]), through([470, 220], [478, 326]), [[470, 150], [472, 152]], [...arc(620, 275, 58, 56, -30, -330, 14), ...through([672, 236], [676, 334])], through([140, 398], [430, 376], [860, 372])].map((points) => stroke(COAL, MEDIUM, points));
