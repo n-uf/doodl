@@ -43,7 +43,7 @@ const body = `<div class="page ${kind}">
 <svg class="floor" viewBox="0 0 1440 300" preserveAspectRatio="none" aria-hidden="true"><path class="far" d="M0 120C220 40 420 150 720 96S1220 20 1440 104V300H0Z"/><path class="near" d="M0 214C260 150 520 250 820 196S1260 160 1440 206V300H0Z"/></svg>
 <header><a class="brand" href="/">doodl-notes</a><a href="${other.path}">${other.label}</a></header>
 <main class="desk">
-<div class="words"><h1><span class="if-make">${h1}</span><span class="if-got">Somebody drew this for you</span></h1><p class="if-make">Every card is missing something. Pick one, finish it, add a wish, and send it as a link.</p><p class="if-got">It was drawn by hand, line by line, just as you see it.</p><noscript><p>Drawing needs JavaScript, which is off in your browser.</p></noscript></div>
+<div class="words"><h1><span class="if-make">${h1}</span><span class="if-got">Somebody drew this for you</span></h1><p class="if-make">Every card is missing something. Pick one, finish it, add a wish, and send it as a link.</p><p class="if-got">It was drawn by hand, line by line, just as you see it.</p><p class="if-bare">Drawing needs JavaScript, which is off in your browser.</p></div>
 <fieldset class="shelf if-make needs-js"><legend class="unseen">Pick a card</legend>${shelf}</fieldset>
 <div class="card" id="card">
 <div class="picture" id="picture"><svg id="scene" viewBox="0 0 1000 1000" role="img" aria-label="${first.picture}"><use href="#card-${first.id}"/></svg><svg id="hint" class="if-make" viewBox="0 0 1000 1000" aria-hidden="true"><use href="#hint-${first.id}"/></svg><canvas id="canvas" aria-label="Your drawing"></canvas><div id="sheet"></div></div>
