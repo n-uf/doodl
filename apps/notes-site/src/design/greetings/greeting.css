@@ -1,86 +1,108 @@
-/* A greeting page: the home's wall and its one window, with a picture in it. The tokens are the home's; --u is one px of the drawing at 1440 x 900. */
+/* A greeting page: a desk of coloured paper with one card on it. --side is the picture's side; the card is made of it. */
 :root {
-  color-scheme: light; --text: #14161f; --soft: #434a5b; --sh: 36 48 92; --blue: #3e63dd; --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --sans: ui-sans-serif, -apple-system, "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif;
-  --u: clamp(0.62px, min(100vw / 1440, 100svh / 900), 1.4px); --pad: max(22px, 5.83vw);
-  --r: max(20px, calc(34 * var(--u))); --rim: max(9px, calc(15 * var(--u)));
+  color-scheme: light; --ease: cubic-bezier(0.22, 1, 0.36, 1); --coal: #23264d; --card: #fffaf0; --pad: max(20px, 4.4vw);
+  --sans: ui-sans-serif, -apple-system, "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif; --hand: Shantell, "Comic Sans MS", ui-rounded, var(--sans);
+  --left: clamp(290px, 29.2vw, 420px); --gap: clamp(28px, 4.2vw, 72px);
+  --side: clamp(300px, min((100svh - 150px) / 1.265, (100vw - 2 * var(--pad) - var(--left) - 2 * var(--gap) - 100px) / 1.08), 720px);
 }
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; background: #f8f9fc; }
-body { margin: 0; color: var(--text); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
-h1, p { margin: 0; } button { font: inherit; color: inherit; cursor: pointer; }
-a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; } .nb { white-space: nowrap; }
-:where(a, button):focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, p, fieldset { margin: 0; } fieldset { min-width: 0; padding: 0; border: 0; }
+button, textarea { font: inherit; color: inherit; } button { cursor: pointer; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sources { position: absolute; }
+/* The two faces of the page (src/layouts/Greeting.astro), whatever a rule below says about how they stand. */
+html:not(.got) .if-got, html.got .if-make, html:not(.js) .needs-js { display: none !important; }
+@media (hover: hover) and (pointer: fine) { .touch { display: none; } } @media not ((hover: hover) and (pointer: fine)) { .mouse { display: none; } }
 
-.card { position: relative; isolation: isolate; overflow: clip; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: max(48px, calc(64 * var(--u))) auto minmax(330px, 1fr) auto; min-height: 100vh; min-height: 100svh; padding: 0 var(--pad); background: linear-gradient(164deg, #fff, #f9fafc 50%, #f0f3f8 88%, #f8f9fc); }
-/* the picture lights the wall around it */
-.window::before { content: ""; position: absolute; z-index: -1; inset: -16% -9% -12%; pointer-events: none; background: radial-gradient(50% 50% at 50% 50%, rgb(var(--c) / 0.36) 44%, rgb(var(--c) / 0.11) 74%, transparent); }
-.christmas { --c: 88 104 214; } .new-year { --c: 178 84 190; }
-header { display: flex; align-items: center; justify-content: space-between; font-size: 15px; } header a { padding: 9px 0; color: var(--soft); text-decoration: none; } header a:hover { color: var(--text); }
-header .brand { color: var(--text); font-size: 18px; font-weight: 680; letter-spacing: -0.015em; } nav { display: flex; gap: 26px; }
+/* ---------- the desk ---------- */
+.christmas { --desk: #b8232f; --far: #a51c29; --near: #8f1522; --text: #fff4e2; --shade: 70 4 14; --act: #ffd23f; --act-text: #3a1206; --act-low: #d79f12; --pick: #ffd23f; }
+.new-year { --desk: #f6b62c; --far: #eea51b; --near: #e3930c; --text: #2c1458; --shade: 122 66 0; --act: #3b1f78; --act-text: #fff4e2; --act-low: #210e4b; --pick: #3b1f78; }
+.page { position: relative; isolation: isolate; overflow: clip; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 100vh; min-height: 100svh; padding: 0 var(--pad); background: var(--desk); color: var(--text); }
+:where(a, button):focus-visible, label:has(:focus-visible) { outline: 3px solid currentColor; outline-offset: 3px; }
+.floor { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 38%; } .floor path { filter: drop-shadow(0 -6px 10px rgb(var(--shade) / 0.22)); } .far { fill: var(--far); } .near { fill: var(--near); }
+header { display: flex; align-items: center; justify-content: space-between; height: 64px; font-size: 15px; } header a { padding: 9px 0; text-decoration: none; } header a:hover { text-decoration: underline; }
+.brand { font-size: 18px; font-weight: 680; letter-spacing: -0.015em; }
+.desk { display: grid; grid-template: ". card tray" 1fr "words card tray" auto "shelf card tray" auto "send card tray" auto ". card tray" 1fr / var(--left) auto auto; justify-content: center; align-items: center; column-gap: var(--gap); padding-block: 6px 16px; }
+/* (The tray and the button lie over the shadow of the card.) */
+.words { grid-area: words; } .shelf { grid-area: shelf; } .send { grid-area: send; position: relative; z-index: 1; } .card { grid-area: card; } .tray { grid-area: tray; position: relative; z-index: 1; margin-left: clamp(-34px, -1.6vw, -10px); }
+h1 { font: 600 clamp(34px, 3.75vw, 56px) / 1.04 var(--hand); letter-spacing: -0.024em; text-wrap: balance; }
+.words p { max-width: 24em; margin-top: 12px; font-size: 17.5px; line-height: 1.45; text-wrap: pretty; }
+footer { padding: 0 0 16px; font-size: 13.5px; }
 
-.band { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 44px; align-items: end; padding: calc(9 * var(--u)) 0 calc(24 * var(--u)); }
-h1 { font-size: max(38px, calc(64 * var(--u))); font-weight: 680; line-height: 1.05; letter-spacing: -0.038em; }
-/* (All the wishes lie in one place, so the longest one gives it its height and nothing moves when they change.) */
-.wishes { display: grid; margin-top: calc(10 * var(--u)); font-size: max(18px, calc(22 * var(--u))); font-weight: 620; line-height: 1.32; letter-spacing: -0.016em; text-wrap: balance; }
-.wishes p { grid-area: 1 / 1; opacity: 0; visibility: hidden; translate: 0 8px; transition: opacity 0.25s ease, translate 0.45s var(--ease), visibility 0s 0.25s; }
-.wishes p[data-on] { opacity: 1; visibility: visible; translate: 0 0; transition-delay: 0.18s, 0.18s, 0s; }
-.side { position: relative; display: grid; justify-items: start; gap: 12px; color: var(--soft); font-size: max(14.5px, calc(15.4 * var(--u))); line-height: 1.42; }
-.acts { display: flex; gap: 10px; } html:not(.js) .acts { display: none; }
-.do { flex: none; display: grid; place-items: center; min-width: 138px; height: 44px; padding: 0 18px; border: 0; border-radius: 13px; background: linear-gradient(150deg, #fff, #eff2f8); font-size: 15px; font-weight: 640; white-space: nowrap; color: var(--text); box-shadow: inset 1px 1px 0 #fff, 0 1px 2px rgb(var(--sh) / 0.16), 3px 6px 14px rgb(var(--sh) / 0.14); transition: background-color 0.2s ease, box-shadow 0.2s ease; }
-.do:hover { box-shadow: inset 1px 1px 0 #fff, 0 1px 2px rgb(var(--sh) / 0.24), 3px 7px 18px rgb(var(--sh) / 0.22); } .do.main { background: var(--blue); color: #fff; box-shadow: 0 1px 2px rgb(var(--sh) / 0.3), 3px 6px 14px rgb(62 99 221 / 0.28); } .do.main:hover { background: #3358d4; }
-.do span { grid-area: 1 / 1; transition: opacity 0.2s ease; } .do .two, .do[data-done] .one { opacity: 0; } .do[data-done] .two { opacity: 1; }
-/* Drawing needs a mouse or a trackpad. */
-/* What is said to a screen reader; when something went wrong, everybody sees it, over the picture's edge, so that nothing moves. */
-.said { position: absolute; z-index: 2; right: 0; top: calc(100% + 8px); max-width: 100%; padding: 9px 14px; border-radius: 12px; background: #14161f; color: #fff; font-size: 14.5px; line-height: 1.35; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; } .said[data-wrong] { opacity: 1; }
-@media (hover: hover) and (pointer: fine) { .touch.touch { display: none; } } @media not ((hover: hover) and (pointer: fine)) { .mouse.mouse { display: none; } }
+/* ---------- the shelf ---------- */
+.shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 18px; margin: 26px 0 28px; }
+.pick { position: relative; display: block; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; } .pick input, .pen input, .size input { position: absolute; opacity: 0; inset: 0; margin: 0; pointer-events: none; }
+.mini { position: relative; display: block; aspect-ratio: 1; padding: 5px; border-radius: 9px; background: var(--card); box-shadow: 0 0 0 0 var(--pick), 0 2px 3px rgb(var(--shade) / 0.35), 0 8px 16px rgb(var(--shade) / 0.3); transition: translate 0.35s var(--ease), box-shadow 0.35s var(--ease); }
+.mini svg, .mini canvas { display: block; width: 100%; height: 100%; border-radius: 5px; } .mini canvas { position: absolute; inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); }
+.pick:hover .mini { translate: 0 -3px; } .pick:has(:checked) .mini { translate: 0 -3px; box-shadow: 0 0 0 4px var(--pick), 0 5px 6px rgb(var(--shade) / 0.3), 0 14px 22px rgb(var(--shade) / 0.36); }
+.name { position: relative; z-index: 1; display: block; margin: 7px -8px 0; font: 600 15px/1.25 var(--hand); text-align: center; white-space: nowrap; }
 
-/* ---------- the window and its picture ---------- */
-.window { position: relative; padding: var(--rim); border-radius: var(--r); background: linear-gradient(#cbd3e2, #e8ecf4 16%, #fbfcfe 62%, #fff); box-shadow: inset 7px 9px 16px -5px rgb(var(--sh) / 0.34), inset -2px -3px 4px #fff, 2px 2px 2px #fff, -1px -1px 2px rgb(var(--sh) / 0.12); }
-.picture { position: relative; height: 100%; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain; border-radius: calc(var(--r) - var(--rim)); background: #171b60; } .new-year .picture { background: #22104f; }
-.view { position: relative; height: 100%; container-type: size; overflow: hidden; }
-.window::after { content: ""; position: absolute; inset: var(--rim); border-radius: calc(var(--r) - var(--rim)); pointer-events: none; box-shadow: inset 12px 16px 28px -6px rgb(12 6 50 / 0.5), inset 2px 3px 5px rgb(12 6 50 / 0.3), inset -1px -1px 0 rgb(255 255 255 / 0.4); }
-/* The ground is at the window's foot; a wide window shows more at both sides, a narrow one is seen from further away. */
-.scene { --k: min(100cqh / 444, 100cqw / 1050); position: absolute; left: calc(50% - 621 * var(--k)); bottom: 0; width: calc(1242 * var(--k)); height: calc(444 * var(--k)); max-width: none; overflow: visible; pointer-events: none; }
-.at { transform: translate(calc(var(--x) * 1px), calc(var(--y) * 1px)) scale(var(--s)); } .tall-only { display: none; }
-/* A tall window (a phone) has the scene's other arrangement. Never for who can draw, nor for who was sent a wish: a wish keeps its place only in the wide one. */
-@media not ((hover: hover) and (pointer: fine)) {
-  @container (max-aspect-ratio: 13 / 9) {
-    :root:not(.linked) .scene { --k: min(100cqh / 444, 100cqw / 332); } :root:not(.linked) .at { transform: translate(calc(var(--tx) * 1px), calc(var(--ty) * 1px)) scale(var(--ts)); }
-    :root:not(.linked) .wide-only { display: none; } :root:not(.linked) .tall-only { display: inline; }
-  }
+/* ---------- the card: a sheet, and another one under it ---------- */
+.card { position: relative; isolation: isolate; width: calc(var(--side) * 1.08); padding: calc(var(--side) * 0.04) calc(var(--side) * 0.04) 0; color: var(--coal); }
+.card::before, .card::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: calc(var(--side) * 0.022); background: var(--card); box-shadow: 0 2px 4px rgb(var(--shade) / 0.3), 0 14px 26px rgb(var(--shade) / 0.32), 0 36px 60px rgb(var(--shade) / 0.3); }
+.card::before { z-index: -2; background: #f1e6d2; rotate: 2.2deg; box-shadow: 0 10px 26px rgb(var(--shade) / 0.3); }
+.picture { position: relative; width: var(--side); height: var(--side); overflow: hidden; border-radius: calc(var(--side) * 0.012); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.picture > * { position: absolute; inset: 0; width: 100%; height: 100%; } .picture svg { pointer-events: none; }
+/* (What a doodl-notes link of 24 December 2026 was drawn on, at the size it had: greeting.js.) */
+#sheet { inset: auto 0 0; height: auto; aspect-ratio: 1050 / 444; pointer-events: none; }
+#hint { transition: opacity 0.3s ease; } #hint[data-off] { opacity: 0; }
+.hint { fill: none; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; } .hint text { font: 600 47px var(--hand); stroke: none; letter-spacing: -0.01em; } text.hand, .hand text { font-family: var(--hand); font-weight: 600; letter-spacing: -0.02em; }
+.leaving { z-index: 1; } .leaving > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The line under the picture. Its letters are a part of the card's size, so a wish breaks in the same place for both. */
+.line { position: relative; display: grid; align-items: center; height: calc(var(--side) * 0.175); font: 600 calc(var(--side) * 0.05) / 1.22 var(--hand); letter-spacing: -0.015em; text-align: center; border-radius: 8px; }
+.line:has(textarea:focus-visible) { outline: 2px solid currentColor; outline-offset: -6px; }
+#words, #read { width: 100%; max-height: 100%; overflow: hidden; padding: 0 2.3em; overflow-wrap: anywhere; text-wrap: balance; } #words { grid-area: 1 / 1; resize: none; border: 0; outline: 0; background: none; text-align: inherit; letter-spacing: inherit; line-height: inherit; font-weight: inherit; field-sizing: content; }
+.line [data-long] { font-size: 0.86em; }
+#read { white-space: pre-line; transition: clip-path 1.1s linear; clip-path: inset(-10% 0 -10% 0); } #read[data-wait] { clip-path: inset(-10% 100% -10% 0); transition: none; }
+.wish { position: absolute; right: -4px; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: #6f6b87; transition: color 0.2s ease, background-color 0.2s ease; } .wish:hover { color: var(--coal); background: rgb(35 38 77 / 0.07); }
+.wish svg, .tool svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- the pens: they lie in a tray beside the card, and the one in hand reaches over to it ---------- */
+.tray { display: grid; justify-items: center; width: 116px; padding: 12px 0 10px; border-radius: 24px; background: rgb(var(--shade) / 0.26); box-shadow: inset 0 3px 8px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(255 255 255 / 0.12); }
+.pens { display: grid; } .pen { position: relative; display: block; width: 108px; height: clamp(37px, 5.7svh, 50px); border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pen svg { position: absolute; left: 50%; top: 50%; width: 38px; height: 95px; translate: -50% -50%; rotate: -90deg; filter: drop-shadow(-4px 1px 2px rgb(var(--shade) / 0.5)); transition: transform 0.35s var(--ease); }
+.pen:hover svg { transform: translateY(-6px); } .pen:has(:checked) svg { transform: translateY(-30px); }
+.more { display: flex; flex-wrap: wrap; justify-content: center; width: 104px; margin-top: 8px; }
+.sizes { display: grid; grid-template-columns: repeat(3, 1fr); width: 104px; }
+.size { position: relative; display: grid; place-items: center; height: 42px; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; } .size i { width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; opacity: 0.55; transition: opacity 0.2s ease; }
+.size::after { content: ""; position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; translate: -50% -50%; border-radius: 50%; box-shadow: inset 0 0 0 2px currentColor; opacity: 0; scale: 0.7; transition: opacity 0.2s ease, scale 0.3s var(--ease); }
+.size:hover i { opacity: 0.85; } .size:has(:checked) i { opacity: 1; } .size:has(:checked)::after { opacity: 1; scale: 1; }
+.tool { display: grid; place-items: center; width: 46px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; transition: opacity 0.2s ease, background-color 0.2s ease; } .tool:hover { background: rgb(var(--shade) / 0.24); } .tool:disabled { opacity: 0.4; background: none; cursor: default; }
+
+/* ---------- sending ---------- */
+.acts { display: flex; gap: 12px; }
+.do { display: grid; place-items: center; height: 58px; padding: 0 26px; border: 0; border-radius: 16px; background: none; box-shadow: inset 0 0 0 2px currentColor; font: 600 21px/1 var(--hand); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; transition: translate 0.16s ease, box-shadow 0.16s ease, background-color 0.2s ease; } .do:not(.main):hover { background: rgb(var(--shade) / 0.2); }
+.do.main { min-width: 220px; background: var(--act); color: var(--act-text); box-shadow: 0 5px 0 var(--act-low), 0 12px 20px rgb(var(--shade) / 0.36); } .do.main:hover { translate: 0 -1px; box-shadow: 0 6px 0 var(--act-low), 0 15px 24px rgb(var(--shade) / 0.38); } .do.main:active { translate: 0 4px; box-shadow: 0 1px 0 var(--act-low), 0 4px 8px rgb(var(--shade) / 0.36); }
+.do > span { grid-area: 1 / 1; transition: opacity 0.2s ease; } .do .two, .do[data-done] .one { opacity: 0; } .do[data-done] .two { opacity: 1; } .do[data-idle] { visibility: hidden; }
+.said { min-height: 3em; margin-top: 17px; font-size: 15px; line-height: 1.45; text-wrap: pretty; } .said a { font-weight: 640; } .said[data-wrong] { font-weight: 640; } .said > * { animation: said 0.3s ease; } @keyframes said { from { opacity: 0; } }
+.bit { position: fixed; z-index: 3; width: 12px; height: 12px; pointer-events: none; }
+
+/* The card arrives. */
+html.got .card { animation: arrive 0.9s var(--ease) both; } @keyframes arrive { from { opacity: 0; translate: 0 40px; rotate: -5deg; } }
+html.got .desk { grid-template: ". card" 1fr "words card" auto "send card" auto ". card" 1fr / max(var(--left), 400px) auto; } html.got .send { margin-top: 28px; }
+
+/* ---------- a narrow window: everything in one column, the card as wide as it may be ---------- */
+@media (max-width: 1019px), (max-aspect-ratio: 11 / 10) {
+  :root { --pad: 12px; --side: min((100vw - 28px) / 1.08, 560px); }
+  header { height: 48px; padding: 0 6px; } footer { padding: 4px 6px 18px; text-align: center; text-wrap: balance; }
+  .desk { grid-template: "words" auto "shelf" auto "card" auto "tray" auto "send" auto / minmax(0, 1fr); align-content: start; justify-items: center; row-gap: 14px; padding-block: 0 18px; } html.got .desk { grid-template: "words" auto "card" auto "send" auto / minmax(0, 1fr); row-gap: 20px; }
+  .words, .send { text-align: center; } h1 { font-size: clamp(27px, 7.6vw, 44px); } .words p { margin: 6px auto 0; font-size: 15px; } html.make .words p { display: none; }
+  .shelf { justify-self: stretch; display: flex; gap: 14px; margin: 0 -12px; padding: 6px 18px 2px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 0 18px; }
+  .pick { flex: none; width: 76px; scroll-snap-align: start; } .pick:first-of-type { margin-left: auto; } .pick:last-of-type { margin-right: auto; } .mini { padding: 3px; border-radius: 7px; } .mini canvas { inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); } .name { margin-top: 5px; font-size: 12.5px; } .pick:has(:checked) .mini { box-shadow: 0 0 0 3px var(--pick), 0 4px 10px rgb(var(--shade) / 0.36); }
+  .card::before { rotate: 1.2deg; }
+  /* The pens stand in the tray, their nibs up. */
+  .tray { width: min(100%, 430px); margin: 14px 0 0; padding: 0; border-radius: 20px; }
+  .pens { justify-self: stretch; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: -14px; padding: 0 8px; height: 72px; clip-path: inset(-20px 0 0 0); } .pen { width: auto; height: 72px; } .pen svg { top: 16px; translate: -50% 0; rotate: 0deg; filter: drop-shadow(2px 2px 2px rgb(var(--shade) / 0.45)); } .pen:hover svg { transform: none; } .pen:has(:checked) svg { transform: translateY(-15px); }
+  .more { flex-wrap: nowrap; justify-content: space-evenly; justify-self: stretch; width: auto; margin: 0; padding: 4px 10px; background: rgb(var(--shade) / 0.2); border-radius: 0 0 20px 20px; } .sizes { width: 144px; } .size { height: 44px; }
+  .acts { justify-content: center; flex-wrap: wrap; } .do.main { min-width: min(300px, 80vw); } .said { min-height: 1.45em; max-width: 30em; margin-inline: auto; }
+  html.got .send { margin-top: 0; } html.got .acts { gap: 10px; } html.got .do { min-width: 0; padding: 0 17px; font-size: 19px; }
 }
-/* What a visitor draws is fastened to this sheet. It has the scene's own size in every window, so a hat drawn on the snowman stays on the snowman. */
-.sheet { --k: min(100cqh / 444, 100cqw / 1050); position: absolute; left: calc(50% - 525 * var(--k)); bottom: 0; width: calc(1050 * var(--k)); height: calc(444 * var(--k)); }
-/* The window follows the wide scene where that is the one shown; on a phone the scene is then wider than its window, and is swiped. */
-@media (hover: hover) and (pointer: fine) { .window { max-height: max(300px, 56vw); } }
-.linked .window { max-height: max(300px, 56vw); }
-@media (max-width: 860px) and (hover: hover) and (pointer: fine) { html .card { grid-template-rows: 52px auto max(190px, 50vw) auto; align-content: start; } }
-@media (max-width: 860px) { .linked .window { max-height: none; height: 400px; } .linked .view { width: 920px; } .card:is(.linked *) { grid-template-rows: 52px auto auto auto; align-content: start; } }
-html:not(.linked) .got, .linked .blank, html:not(.js) .side { display: none; }
-.sh { fill: #0a0634; } .shl { stroke: #0a0634; }
-.ink { fill: none; stroke-linecap: round; stroke-linejoin: round; } .ink path { stroke-dasharray: 1 1.2; animation: draw var(--l) cubic-bezier(0.45, 0.1, 0.3, 1) var(--d) both; }
-@keyframes draw { from { stroke-dashoffset: 1.1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; opacity: 1; } }
-.pop { transform-box: fill-box; transform-origin: 50% 60%; animation: pop 0.5s var(--ease) var(--d) both; } @keyframes pop { from { opacity: 0; scale: 0.86; } }
-.scene text { font: 600 16.5px var(--sans); letter-spacing: -0.02em; text-anchor: middle; } .scene text.n { font-size: 12px; fill: #14161f; letter-spacing: 0; }
-/* The balloon settles where it hangs, and then hangs still. */
-.bob { animation: settle 3.4s var(--ease) both; } @keyframes settle { from { translate: 26px 18px; } }
-/* Two falls, then no more: "Another wish" lets it snow again. */
-.snow circle { opacity: 0; animation: fall var(--t) linear var(--w) 2; } .snow[data-off] circle { animation: none; }
-@keyframes fall { from { translate: 0 var(--from); opacity: 0.95; } 50% { translate: 16px calc(var(--from) + 235px); } 92% { opacity: 0.95; } to { translate: -8px calc(var(--from) + 470px); opacity: 0; } }
-/* What a press on the picture leaves for a moment. */
-.burst { transition: opacity 0.8s ease; } .burst[data-gone] { opacity: 0; }
+/* A window that is wide and low, as a phone held sideways: the page is scrolled, and the card fits into the window. */
+@media (max-width: 1019px) and (max-height: 540px) and (orientation: landscape) { :root { --side: 300px; } }
 
-footer { padding: 14px 0 16px; color: var(--soft); font-size: 14px; }
-/* (There the tool's bar lies at the foot of the window, and not at its side.) */
-@media (max-width: 1099px) and (hover: hover) and (pointer: fine) { footer { padding-bottom: 80px; } }
-
-@media (max-width: 860px) {
-  .card { grid-template-rows: 52px auto minmax(430px, 1fr) auto; } .band { grid-template-columns: minmax(0, 1fr); padding-bottom: 18px; }
-  .do { flex: 1 1 0; min-width: max-content; padding: 0 12px; } .acts { flex-wrap: wrap; width: 100%; max-width: 440px; } .side { justify-items: stretch; }
-}
-@media (max-width: 860px) and (max-height: 540px) { .card { grid-template-rows: 48px auto minmax(300px, 1fr) auto; } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; }
-  .ink path, .pop, .bob { animation: none; } .snow circle { animation: none; opacity: 0.8; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; animation: none !important; }
 }

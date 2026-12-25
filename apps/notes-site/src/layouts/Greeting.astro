@@ -1,33 +1,59 @@
 ---
-// A greeting page: the words, the buttons and the window with its picture. What differs comes from src/data/greetings.ts
-// and from the picture (src/design/greetings/).
+// A greeting page has two faces. Whoever comes to it has a desk: a shelf of cards to pick from, the card, pens and one
+// button that sends it. Whoever opens a card that was sent (`#card=…`) sees that card, and its drawing being drawn.
+// What differs between the pages comes from src/data/greetings.ts and from the pictures (src/design/greetings/).
 import Page from "./Page.astro";
 import type { Greeting } from "../data/greetings";
-import { REPO_URL } from "../data/site.mjs";
 import { address } from "../design/built";
-import { HINT_SEEN, UNSCRIPTED } from "../design/port";
+import type { Picture } from "../design/greetings/paper";
+import { INKS, MAX_WORDS, SIZES } from "../design/greetings/link.js";
 import css from "../design/greetings/greeting.css?inline";
 
 interface Props {
   greeting: Greeting;
   /** the class that gives the page its colours */
   kind: "christmas" | "new-year";
-  picture: string;
+  pictures: Readonly<Record<string, Picture>>;
 }
-const { greeting, kind, picture } = Astro.props;
-const { h1, wishes } = greeting;
+const { greeting, kind, pictures } = Astro.props;
+const { h1, wishes, cards, other, path } = greeting;
+const [first] = cards;
 
-const head = `<script>document.documentElement.classList.add("js",...(/[#&]doodl/.test(location.hash)?["linked"]:[]))</script>${UNSCRIPTED}${HINT_SEEN}`;
-const body = `<div class="card ${kind}">
-<header><a class="brand" href="/">doodl-notes</a><nav aria-label="Main"><a href="/install/">Install</a><a href="${REPO_URL}">GitHub</a></nav></header>
-<main style="display:contents">
-<div class="band"><div><h1>${h1}</h1><div class="wishes" id="wishes">${wishes.map((wish, i) => `<p${i === 0 ? " data-on" : ""}>${wish}</p>`).join("")}</div></div>
-<div class="side"><p class="mouse">Draw your own wish on the picture and copy the link.<br>Your drawing travels inside it.</p><p class="touch got">Somebody has drawn on this card for you. Swipe the picture to see all of it.</p><p class="touch blank">Tap the picture. On a computer you can also draw your own wish on it and send it as a link.</p>
-<div class="acts"><button type="button" class="do main mouse" id="draw">Draw a wish</button><button type="button" class="do mouse" id="link"><span class="one">Copy link</span><span class="two" aria-hidden="true">Copied</span></button><button type="button" class="do main touch" id="send"><span class="one">Send this card</span><span class="two" aria-hidden="true">Copied</span></button><button type="button" class="do" id="wish">Another wish</button></div><p class="said" id="said" role="status"></p></div></div>
-<div class="window"><div class="picture" id="picture"><div class="view"><svg class="scene" id="scene" viewBox="0 0 1242 444" role="img" aria-label="${greeting.picture}">${picture}</svg><div class="sheet" id="sheet"></div></div></div></div>
+const faces = [["latin", "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+FEFF,U+FFFD"], ["latin-ext", "U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C4"], ["cyrillic", "U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116"]]
+  .map(([name, range]) => `@font-face{font-family:Shantell;font-weight:600;font-display:swap;src:url(${address(`greetings/shantell-sans-600-${name}.woff2`)}) format("woff2");unicode-range:${range}}`)
+  .join("");
+
+const picture = (id: string): Picture => {
+  const found = pictures[id];
+  if (!found) throw new Error(`greetings: the card "${id}" has no picture`);
+  return found;
+};
+/** Each picture stands in the page once; the shelf and the card show it by its name. */
+const symbols = cards.map(({ id }) => `<symbol id="card-${id}" viewBox="0 0 1000 1000">${picture(id).scene}</symbol><symbol id="hint-${id}" viewBox="0 0 1000 1000"><g class="hint">${picture(id).hint}</g></symbol>`).join("");
+const shelf = cards
+  .map(({ id, name, picture, pen }, i) => `<label class="pick"><input type="radio" name="card" value="${id}" data-pen="${INKS.findIndex((ink) => ink.name === pen)}" data-picture="${picture}"${i ? "" : " checked"}><span class="mini"><svg viewBox="0 0 1000 1000" aria-hidden="true"><use href="#card-${id}"/></svg><canvas width="260" height="260" aria-hidden="true"></canvas></span><span class="name">${name}</span></label>`)
+  .join("");
+const pens = INKS.map(({ name, color }, i) => `<label class="pen" style="--ink:${color}" title="${name}"><input type="radio" name="pen" value="${i}" aria-label="${name}"${name === first.pen ? " checked" : ""}><svg viewBox="0 0 40 100" aria-hidden="true"><path d="M20 1C22.500 1 24 4 25 9L28 23H12L15 9C16 4 17.500 1 20 1Z" fill="var(--ink)"/><path d="M11 22H29L33 35H7Z" fill="#d9cfbd"/><path d="M6 34H34V93A6 6 0 0 1 28 99H12A6 6 0 0 1 6 93Z" fill="#fffaf0"/><path d="M6 46H34V93A6 6 0 0 1 28 99H12A6 6 0 0 1 6 93Z" fill="var(--ink)"/><path d="M27 34H34V93A6 6 0 0 1 28 99H27Z" fill="#23264d" fill-opacity=".14"/><path d="M11 52V88" stroke="#fff" stroke-opacity=".4" stroke-width="3" stroke-linecap="round"/></svg></label>`).join("");
+const rubber = `<label class="pen" title="Rubber"><input type="radio" name="pen" value="rubber" aria-label="Rubber"><svg viewBox="0 0 40 100" aria-hidden="true"><path d="M5 19A9 9 0 0 1 14 10H26A9 9 0 0 1 35 19V48H5Z" fill="#ff9fb0"/><path d="M5 42H35V93A6 6 0 0 1 29 99H11A6 6 0 0 1 5 93Z" fill="#3f51b5"/><path d="M5 42H35V50H5ZM5 82H35V88H5Z" fill="#fffaf0"/><path d="M28 10.200V99H29A6 6 0 0 0 35 93V19C35 14.700 32 11 28 10.200Z" fill="#23264d" fill-opacity=".14"/></svg></label>`;
+const sizes = SIZES.map(({ name }, i) => `<label class="size" title="${name}"><input type="radio" name="size" value="${i}" aria-label="${name}"${i === 1 ? " checked" : ""}><i style="--dot:${[6, 11, 19][i]}px"></i></label>`).join("");
+
+const head = `<link rel="preload" as="font" type="font/woff2" crossorigin href="${address("greetings/shantell-sans-600-latin.woff2")}"><script>document.documentElement.classList.add("js",.../^#card=/.test(location.hash)?["got"]:/[#&]doodl=/.test(location.hash)?["got","old"]:["make"])</script>`;
+const body = `<div class="page ${kind}">
+<svg class="sources" width="0" height="0" aria-hidden="true">${symbols}</svg>
+<svg class="floor" viewBox="0 0 1440 300" preserveAspectRatio="none" aria-hidden="true"><path class="far" d="M0 120C220 40 420 150 720 96S1220 20 1440 104V300H0Z"/><path class="near" d="M0 214C260 150 520 250 820 196S1260 160 1440 206V300H0Z"/></svg>
+<header><a class="brand" href="/">doodl-notes</a><a href="${other.path}">${other.label}</a></header>
+<main class="desk">
+<div class="words"><h1><span class="if-make">${h1}</span><span class="if-got">Somebody drew this for you</span></h1><p class="if-make">Every card is missing something. Pick one, finish it, and send it as a link.</p><p class="if-got">It was drawn by hand, line by line, just as you see it.</p><noscript><p>Drawing needs JavaScript, which is off in your browser.</p></noscript></div>
+<fieldset class="shelf if-make needs-js"><legend class="unseen">Pick a card</legend>${shelf}</fieldset>
+<div class="card" id="card">
+<div class="picture" id="picture"><svg id="scene" viewBox="0 0 1000 1000" role="img" aria-label="${first.picture}"><use href="#card-${first.id}"/></svg><svg id="hint" class="if-make" viewBox="0 0 1000 1000" aria-hidden="true"><use href="#hint-${first.id}"/></svg><canvas id="canvas" aria-label="Your drawing"></canvas><div id="sheet"></div></div>
+<div class="line"><textarea id="words" class="if-make" rows="2" maxlength="${MAX_WORDS}" aria-label="Your wish" spellcheck="false">${wishes[0]}</textarea><p id="read" class="if-got"></p><button type="button" class="wish if-make needs-js" id="wish" aria-label="Another wish" title="Another wish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.500c4.500 0 5.500 8 10 8H20M4 16h3.500c1.700 0 2.900-1.200 3.900-2.700M13.700 10.200C14.600 8.900 15.800 8 17.500 8H20M17.500 5.500 20 8l-2.500 2.500M17.500 13.500 20 16l-2.500 2.500"/></svg></button></div>
+</div>
+<div class="tray if-make needs-js"><fieldset class="pens"><legend class="unseen">Pens</legend>${pens}${rubber}</fieldset><div class="more"><fieldset class="sizes"><legend class="unseen">How wide the pen draws</legend>${sizes}</fieldset><button type="button" class="tool" id="undo" aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 5 4.500 9l4 4M5 9h9a5.500 5.500 0 0 1 0 11h-4"/></svg></button><button type="button" class="tool" id="clear" aria-label="Start over" title="Start over"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.500h4V7M7 7l.9 12.500h8.200L17 7M10.500 10.500v5.500M13.500 10.500v5.500"/></svg></button></div></div>
+<div class="send needs-js"><div class="acts"><button type="button" class="do main if-make" id="send"><span class="one"><span class="mouse">Copy the link</span><span class="touch">Send the card</span></span><span class="two" aria-hidden="true">Copied</span></button><a class="do main if-got" href="${path}">Draw one back</a><button type="button" class="do if-got" id="again">Watch it again</button></div><p class="said" id="said" role="status"><span class="if-make">Your drawing is inside the link. Nothing is uploaded.</span></p></div>
 </main>
-<footer><p>Made by <a href="https://n-uf.com">n-uf</a> with <a href="/">doodl-notes</a>, a website annotation tool you embed with one script tag.</p></footer>
-</div><script src="${address("greetings/greeting.js")}" defer></script>`;
+<footer><p>Made by <a href="https://n-uf.com">n-uf</a>. The pens are <a href="https://doodl.n-uf.com">doodl</a>, the drawing engine inside <a href="/">doodl-notes</a>, a website annotation tool you embed with one script tag.</p></footer>
+</div><script type="application/json" id="wishes">${JSON.stringify(wishes)}</script><script src="${address("greetings/greeting.js")}" defer></script>`;
 ---
 
-<Page title={greeting.title} description={greeting.description} path={greeting.path} image={greeting.image} unlisted head={head} css={css} body={body} />
+<Page title={greeting.title} description={greeting.description} path={path} image={greeting.image} theme={kind === "christmas" ? "#b8232f" : "#f6b62c"} unlisted head={head} css={faces + css} body={body} />

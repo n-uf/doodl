@@ -1,7 +1,8 @@
 // What the site serves besides Astro's pages, written into public/ (none of it is committed; .gitignore lists it):
 // - public/_design/: the two designs' scripts (src/design/), minified one by one (they are classic scripts that share
 //   their globals), local.js (the Live add-on of this workspace over a wire inside the page, for the home's
-//   demonstration) and the drawn browsers' page. Each name carries a hash of what is in the file, so a new page can
+//   demonstration), the drawn browsers' page, and the greeting pages' script with doodl in it and their font. Each name
+//   carries a hash of what is in the file, so a new page can
 //   never run an old script out of a browser's cache; vercel.json lets these be kept for good. manifest.json says
 //   which name each got, for the pages.
 // - public/: the tool's own built files, as the page loads them and as Download gives them, under their own names
@@ -64,6 +65,12 @@ async function local() {
   return code;
 }
 
+/** The greeting pages' script, a classic one as the others are. */
+async function greeting() {
+  const made = await build({ entryPoints: [join(design, "greetings/greeting.js")], write: false, bundle: true, minify: true, charset: "utf8", format: "iife", target: "es2022", logLevel: "warning" });
+  return made.outputFiles[0].text;
+}
+
 const scripts = async (folder) => (await readdir(folder)).filter((name) => name.endsWith(".js") && !name.startsWith("local."));
 
 export async function buildDesign() {
@@ -97,7 +104,11 @@ export async function buildDesign() {
     if (name === "sim.js") code = point(code, name, "./pane.html", `/_design/${panePage}`, 2);
     await add(`home/${name}`, code);
   }
-  for (const folder of ["install", "greetings"]) for (const name of await scripts(join(design, folder))) await add(`${folder}/${name}`, await minify(join(design, folder, name)));
+  for (const name of await scripts(join(design, "install"))) await add(`install/${name}`, await minify(join(design, "install", name)));
+  // The greeting pages: one script with this workspace's own doodl in it, and their handwriting (OFL.txt lies beside it).
+  await add("greetings/greeting.js", await greeting());
+  const fonts = join(design, "greetings/fonts");
+  for (const name of await readdir(fonts)) if (name.endsWith(".woff2")) await add(`greetings/${name}`, await readFile(join(fonts, name)));
   await writeFile(join(out, "_design/manifest.json"), `${JSON.stringify(manifest, null, 1)}\n`);
 
   for (const file of tool) await copyFile(file, join(out, file.slice(file.lastIndexOf("/") + 1)));
