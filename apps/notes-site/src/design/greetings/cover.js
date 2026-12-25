@@ -75,10 +75,15 @@ export function cover(onOpen, { isShort = false } = {}) {
   function stop() { clearTimeout(waiting); cancelAnimationFrame(frame); }
 
   const at = (e) => { const box = canvas.getBoundingClientRect(); return [(e.clientX - box.x) / box.width, (e.clientY - box.y) / box.height]; };
-  canvas.addEventListener("pointerdown", (e) => { if (e.button !== 0 || !e.isPrimary) return; stop(); frame = 0; layer.dataset.begun = ""; try { canvas.setPointerCapture(e.pointerId); } catch { /* it has gone already */ } last = undefined; wipe(...at(e)); });
-  canvas.addEventListener("pointermove", (e) => { if (!last || !(e.buttons & 1)) return; for (const one of e.getCoalescedEvents?.() ?? [e]) wipe(...at(one)); });
-  for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => { last = undefined; if (!isOver) wait(PATIENCE / 2); });
+  let had = 0;
+  canvas.addEventListener("pointerdown", (e) => { if (e.button !== 0 || !e.isPrimary) return; stop(); frame = 0; had = count; layer.dataset.begun = ""; try { canvas.setPointerCapture(e.pointerId); } catch { /* it has gone already */ } last = undefined; wipe(...at(e)); });
+  // (A browser may say that there were no moves in between, and mean this one.)
+  canvas.addEventListener("pointermove", (e) => { if (!last || !(e.buttons & 1)) return; const all = e.getCoalescedEvents?.() ?? []; for (const one of all.length ? all : [e]) wipe(...at(one)); });
+  // Whoever presses where it is clear already wants it open.
+  for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => { if (!last) return; last = undefined; if (isOver) return; if (end === "pointerup" && count === had) itself(); else wait(PATIENCE / 2); });
   canvas.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); itself(); } });
+  // (A screen reader presses it without a pointer and without a key.)
+  canvas.addEventListener("click", (e) => { if (e.detail === 0) itself(); });
   wait(isShort ? 700 : PATIENCE);
   return () => { isOver = true; stop(); layer.remove(); };
 }
