@@ -230,12 +230,15 @@ export const MAX_LABEL_SCALE = 8;
 /** The largest offset read from a file: the overlay keeps a pin within 48 px of its mark, so anything far bigger is not from it. */
 const MAX_PIN_OFFSET = 10_000;
 
+/** Is this a number from `min` to `max`? */
+const isWithin = (n: unknown, min: number, max: number): n is number => typeof n === "number" && n >= min && n <= max;
+const isOffset = (n: unknown): n is number => isWithin(n, -MAX_PIN_OFFSET, MAX_PIN_OFFSET);
+
 /** A pin offset from a file: two finite numbers within `MAX_PIN_OFFSET`, else nothing (never an error). */
 function readPin(value: unknown): NotePin | undefined {
   if (!isRecord(value)) return undefined;
   const { dx, dy } = value;
-  const sane = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= MAX_PIN_OFFSET;
-  return sane(dx) && sane(dy) ? { dx, dy } : undefined;
+  return isOffset(dx) && isOffset(dy) ? { dx, dy } : undefined;
 }
 
 /**
@@ -246,10 +249,9 @@ function readPin(value: unknown): NotePin | undefined {
 function readLabel(value: unknown): NoteLabel | undefined {
   if (!isRecord(value)) return undefined;
   const { dx, dy, scale } = value;
-  const offset = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= MAX_PIN_OFFSET;
-  const size = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= MIN_LABEL_SCALE && n <= MAX_LABEL_SCALE;
-  if (!offset(dx) && !offset(dy) && !size(scale)) return undefined;
-  return { dx: offset(dx) ? dx : 0, dy: offset(dy) ? dy : 0, scale: size(scale) ? scale : 1 };
+  const isSize = isWithin(scale, MIN_LABEL_SCALE, MAX_LABEL_SCALE);
+  if (!isOffset(dx) && !isOffset(dy) && !isSize) return undefined;
+  return { dx: isOffset(dx) ? dx : 0, dy: isOffset(dy) ? dy : 0, scale: isSize ? scale : 1 };
 }
 
 export interface NotesPage {
@@ -339,15 +341,6 @@ function clip(text: string, max = 60): string {
   return quoted.length <= max ? quoted : `${quoted.slice(0, max)}…"`;
 }
 
-/**
- * Bring an older notes document up to `NOTES_VERSION`. Version 1 is the only
- * version, so this passes the document through; it exists so the parser has
- * one place to route older versions when a version 2 arrives.
- */
-export function migrate(raw: Record<string, unknown>): Record<string, unknown> {
-  return raw;
-}
-
 /** Make an empty notes document for a page. */
 export function createNotesDocument(
   page: { url: string; title?: string; exportedAt?: string },
@@ -433,8 +426,8 @@ export function parseNotes(input: unknown): NotesDocument {
   // (serialize, brief).
   checkNesting(value);
 
-  const current = migrate(value);
-  return bringShapesCurrent(validateDocument(current, shapeVersion));
+  // (Version 1 is the only one, of the format and of the shapes: an older file would be brought up to date here.)
+  return validateDocument(value);
 }
 
 /**
@@ -457,16 +450,6 @@ function checkNesting(root: unknown): void {
   }
 }
 
-/**
- * The seam for a second shape version of this format. `validateDocument` keeps
- * the file's own `shapeVersion`; this is the one place that sets it to the
- * current value, because it is where the shapes become current. Today the only
- * shape version is 1, so there is nothing to migrate and it only stamps.
- */
-function bringShapesCurrent(doc: NotesDocument): NotesDocument {
-  return { ...doc, shapeVersion: SHAPE_VERSION };
-}
-
 // ── Validation ──────────────────────────────────────────────────────────
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -485,10 +468,6 @@ function requireRecord(value: unknown, path: string): Record<string, unknown> {
 function requireString(value: unknown, path: string): string {
   if (typeof value !== "string") fail(path, "must be a string");
   return value;
-}
-
-function optionalString(value: unknown, path: string): string | undefined {
-  return value === undefined ? undefined : requireString(value, path);
 }
 
 function requireNumber(value: unknown, path: string): number {
@@ -546,6 +525,17 @@ function numbers<K extends string>(raw: Record<string, unknown>, path: string, k
   return Object.fromEntries(keys.map((key) => [key, requireNumber(raw[key], `${path}.${key}`)])) as Record<K, number>;
 }
 
+/** The texts `keys` of a record, in that order, each a string, and then those of `optional` that are there. */
+function strings<K extends string, O extends string = never>(
+  raw: Record<string, unknown>,
+  path: string,
+  keys: readonly K[],
+  optional: readonly O[] = [],
+): Record<K, string> & Partial<Record<O, string>> {
+  const there = [...keys, ...optional.filter((key) => raw[key] !== undefined)];
+  return Object.fromEntries(there.map((key) => [key, requireString(raw[key], `${path}.${key}`)])) as Record<K, string> & Partial<Record<O, string>>;
+}
+
 function validateBox(value: unknown, path: string): NoteBox {
   const raw = requireRecord(value, path);
   const box = numbers(raw, path, FORMAT_KEYS.box);
@@ -565,17 +555,8 @@ function validateSelector(value: unknown, path: string): NoteSelector {
   const type = raw.type;
   // The known types are still strict about their own fields: a `CssSelector`
   // without a string `value` is rejected.
-  if (type === "CssSelector") {
-    return { type, value: requireString(raw.value, `${path}.value`), ...extras(raw, FORMAT_KEYS.cssSelector) };
-  }
-  if (type === "TextQuoteSelector") {
-    const selector: TextQuoteSelector = { type, exact: requireString(raw.exact, `${path}.exact`) };
-    for (const key of ["prefix", "suffix"] as const) {
-      const text = optionalString(raw[key], `${path}.${key}`);
-      if (text !== undefined) selector[key] = text;
-    }
-    return { ...selector, ...extras(raw, FORMAT_KEYS.textQuoteSelector) };
-  }
+  if (type === "CssSelector") return { type, ...strings(raw, path, ["value"]), ...extras(raw, FORMAT_KEYS.cssSelector) };
+  if (type === "TextQuoteSelector") return { type, ...strings(raw, path, ["exact"], ["prefix", "suffix"]), ...extras(raw, FORMAT_KEYS.textQuoteSelector) };
   // Tolerant on purpose: a selector type this library does not know is kept as
   // read and ignored in resolution (`knownSelectors`). A later doodl or another
   // tool may write a W3C selector type, and an additive change must not make
@@ -585,11 +566,7 @@ function validateSelector(value: unknown, path: string): NoteSelector {
 
 function validateElementFacts(value: unknown, path: string): NoteElementFacts {
   const raw = requireRecord(value, path);
-  const facts: NoteElementFacts = { tag: requireString(raw.tag, `${path}.tag`) };
-  for (const key of ["role", "name", "path", "nearbyText"] as const) {
-    const text = optionalString(raw[key], `${path}.${key}`);
-    if (text !== undefined) facts[key] = text;
-  }
+  const facts: NoteElementFacts = strings(raw, path, ["tag"], ["role", "name", "path", "nearbyText"]);
   if (raw.attributes !== undefined) {
     const attrs = requireRecord(raw.attributes, `${path}.attributes`);
     facts.attributes = {};
@@ -632,8 +609,7 @@ function readEndTarget(value: unknown): NoteTarget | undefined {
 
 function validateShape(value: unknown, path: string): NoteShape {
   const raw = requireRecord(value, path);
-  requireString(raw.id, `${path}.id`);
-  requireString(raw.type, `${path}.type`);
+  strings(raw, path, ["id", "type"]);
   requireRecord(raw.style, `${path}.style`);
   // The shape's own fields are read where it is drawn (`marks.ts`): pass them through.
   return raw as unknown as NoteShape;
@@ -654,12 +630,11 @@ function validateNote(value: unknown, path: string): Note {
   // (Only a drawing has two corners to hold.)
   const endTarget = note.kind === "drawing" ? readEndTarget(raw.endTarget) : undefined;
   if (endTarget) note.endTarget = endTarget;
-  const words = optionalString(raw.words, `${path}.words`);
-  if (words !== undefined) note.words = words;
   // `status` is only a snapshot from export time, so a value this library does
   // not know (a later doodl may add one) reads as "unchecked" instead of
   // making the file unreadable.
-  const status = optionalString(raw.status, `${path}.status`);
+  const { status, ...words } = strings(raw, path, [], ["words", "status"]);
+  Object.assign(note, words);
   if (status !== undefined && (NOTE_STATUSES as readonly string[]).includes(status)) {
     note.status = status as NoteStatus;
   }
@@ -688,9 +663,10 @@ function isUnsupportedNote(raw: Record<string, unknown>): boolean {
   return unknownString(raw.kind, NOTE_KINDS) || unknownString(raw.mode, NOTE_MODES);
 }
 
-function validateDocument(raw: Record<string, unknown>, shapeVersion: number): NotesDocument {
+function validateDocument(raw: Record<string, unknown>): NotesDocument {
   const page = requireRecord(raw.page, "page");
-  const title = optionalString(page.title, "page.title");
+  // (First, as what is wrong with a file is told of its page before its notes.)
+  const title = strings(page, "page", [], ["title"]);
 
   const notes: Note[] = [];
   const unsupported: UnsupportedNote[] = [];
@@ -700,9 +676,7 @@ function validateDocument(raw: Record<string, unknown>, shapeVersion: number): N
     if (isUnsupportedNote(note)) {
       // Kept as read, not drawn: a later doodl may add a kind or a mode.
       // It still needs an id and a string kind and mode, to be listed and counted.
-      requireString(note.id, `${path}.id`);
-      requireString(note.kind, `${path}.kind`);
-      requireString(note.mode, `${path}.mode`);
+      strings(note, path, ["id", "kind", "mode"]);
       unsupported.push(extras(note, []));
     } else {
       notes.push(validateNote(note, path));
@@ -712,11 +686,10 @@ function validateDocument(raw: Record<string, unknown>, shapeVersion: number): N
   const doc: NotesDocument = {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
-    // The file's own value; `bringShapesCurrent` (called by `parseNotes`) brings it to the current one.
-    shapeVersion,
+    shapeVersion: SHAPE_VERSION,
     page: {
       url: cleanPageUrl(requireString(page.url, "page.url")),
-      ...(title !== undefined ? { title } : {}),
+      ...title,
       exportedAt: requireString(page.exportedAt, "page.exportedAt"),
       ...extras(page, FORMAT_KEYS.page),
     },
