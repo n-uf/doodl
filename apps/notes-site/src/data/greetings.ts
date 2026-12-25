@@ -77,7 +77,7 @@ export const CHRISTMAS: Greeting = {
     stickers: ["eyes", "santa", "shades", "cowboy", "sun", "drink", "crab", "moustache", "star", "heart"],
   },
   other: { path: "/new-year/", label: "New Year cards" },
-  image: { url: `${SITE_URL}/og-christmas.png?v=2`, width: 1200, height: 630, alt: "Three paper Christmas cards that somebody has drawn on: a tree with a star, a snowman with a face and a hat, a reindeer with antlers" },
+  image: { url: `${SITE_URL}/og-christmas.png?v=3`, width: 1200, height: 630, alt: "Three paper Christmas cards that somebody has drawn on: a tree with a star, a snowman with a face and a hat, a reindeer with antlers" },
 };
 
 export const NEW_YEAR: Greeting = {
@@ -121,7 +121,7 @@ export const NEW_YEAR: Greeting = {
     stickers: ["eyes", "party", "shades", "cowboy", "sun", "drink", "cheers", "spark", "crab", "heart"],
   },
   other: { path: "/christmas/", label: "Christmas cards" },
-  image: { url: `${SITE_URL}/og-new-year.png?v=2`, width: 1200, height: 630, alt: "Three paper New Year cards that somebody has drawn on: a town with fireworks, the year with a 7 drawn at its end, a cat with a party hat" },
+  image: { url: `${SITE_URL}/og-new-year.png?v=3`, width: 1200, height: 630, alt: "Three paper New Year cards that somebody has drawn on: a town with fireworks, the year with a 7 drawn at its end, a cat with a party hat" },
 };
 
 export const GREETINGS: readonly Greeting[] = [CHRISTMAS, NEW_YEAR];
