@@ -12,6 +12,8 @@
     { "source": "/(doodl-notes.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ],
   "redirects": [
+    { "source": "/og-christmas.png", "has": [{ "type": "header", "key": "user-agent", "value": ".*(?:Slack|Discordbot|TelegramBot).*" }], "destination": "/og-christmas.gif", "permanent": false },
+    { "source": "/og-new-year.png", "has": [{ "type": "header", "key": "user-agent", "value": ".*(?:Slack|Discordbot|TelegramBot).*" }], "destination": "/og-new-year.gif", "permanent": false },
     { "source": "/live", "destination": "/#live-sharing", "permanent": true },
     { "source": "/live/", "destination": "/#live-sharing", "permanent": true },
     { "source": "/demo", "destination": "/", "permanent": true },

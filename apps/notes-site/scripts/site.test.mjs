@@ -266,12 +266,26 @@ test("every address on a page leads somewhere", () => {
 test("the old addresses redirect for good, with and without the slash", async () => {
   const { redirects, trailingSlash } = JSON.parse(await readFile(join(app, "vercel.json"), "utf8"));
   assert.equal(trailingSlash, true);
-  assert.deepEqual(redirects, [
+  assert.deepEqual(redirects.filter(({ has }) => !has), [
     { source: "/live", destination: "/#live-sharing", permanent: true },
     { source: "/live/", destination: "/#live-sharing", permanent: true },
     { source: "/demo", destination: "/", permanent: true },
     { source: "/demo/", destination: "/", permanent: true },
   ]);
+});
+
+test("a chat app that plays pictures gets the share card that moves, and every other one the still", async () => {
+  const { redirects } = JSON.parse(await readFile(join(app, "vercel.json"), "utf8"));
+  for (const { image } of GREETINGS) {
+    const { pathname } = new URL(image.url), way = redirects.find(({ source }) => source === pathname); assert.equal(way.destination, pathname.replace(".png", ".gif")); assert.equal(way.permanent, false);
+    const [{ type, key, value }] = way.has, plays = (agent) => new RegExp(`^${value}$`).test(agent); assert.deepEqual([type, key], ["header", "user-agent"]);
+    for (const agent of ["Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)", "Slack-ImgProxy (+https://api.slack.com/robots)", "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)", "TelegramBot (like TwitterBot)"]) assert.equal(plays(agent), true, agent);
+    // (iMessage says that it is Facebook and Twitter.)
+    for (const agent of ["WhatsApp/2.23.20.0", "facebookexternalhit/1.1 Facebot Twitterbot/1.0", "Twitterbot/1.0", "LinkedInBot/1.0", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"]) assert.equal(plays(agent), false, agent);
+    // As wide as the still is to its height; the first picture is the finished card, for whoever shows only that one.
+    const gif = readGif(await readFile(join(dist, way.destination))), [first, second] = gif.pictures; assert.equal(gif.width / gif.height, image.width / image.height); assert.ok(gif.loops && gif.pictures.length > 30);
+    assert.ok(first.clock >= 1500 && Buffer.from(first.pixels).equals(Buffer.from(gif.pictures.at(-1).pixels)) && !Buffer.from(first.pixels).equals(Buffer.from(second.pixels)), pathname);
+  }
 });
 
 /** Every file of the site that is text, but the tool's own (their packages answer for them). */
