@@ -49,58 +49,60 @@
 
 import { CURSORS, cursorToCss } from "@n-uf/doodl";
 import type { CursorDescriptor } from "@n-uf/doodl";
-import { createTarget, cssSelectorFor, elementOf, findAnchorElement, nearestElement, spanEnds } from "./anchor";
-import { changedBesideComment, openCommentField } from "./comment";
-import type { CommentBox } from "./comment";
-import { ADD_TOOLS, createDock } from "./dock";
-import type { AddTool } from "./dock";
-import { enclosedElement } from "./enclose";
-import { startDrawSession } from "./draw-session";
-import type { DrawSession, LiveGesture, SessionTool } from "./draw-session";
-import { dragOn, escapeDrag, nudgeKey, viewportSize } from "./drag";
 import { openAddonPanel } from "./addon-ui";
 import type { OpenPanel } from "./addon-ui";
 import { createAddons } from "./addons";
-import type { DraftComment, NotesAddon, NotesChange, ViewportState } from "./addons";
-import { disclosuresOf, setDisclosure } from "./disclosure";
-import { createPeers } from "./peers";
+import type { DraftComment, NotesChange } from "./addons";
+import { createTarget, elementOf, nearestElement } from "./anchor";
+import { changedBesideComment, openCommentField } from "./comment";
+import type { CommentBox } from "./comment";
+import { setDisclosure } from "./disclosure";
+import { createDock } from "./dock";
+import type { AddTool } from "./dock";
+import { attrs, el } from "./dom";
+import { dragOn, viewportSize } from "./drag";
+import { startDrawSession } from "./draw-session";
+import type { DrawSession, LiveGesture, SessionTool } from "./draw-session";
+import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
 import { createHistory, inOrder } from "./history";
-import { watchHold } from "./hold";
 import type { Step } from "./history";
-import { colorIndexOf, deepActive, focusIsOurs, isBareKey, isEditable } from "./keys";
+import { watchHold } from "./hold";
+import type { IconName } from "./icons";
+import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes, openImportPanel } from "./import";
+import { deepActive, isEditable } from "./keys";
 import { createNotesLayer } from "./layer";
+import type { NoteState, NotesLayer } from "./layer";
+import type { Mark } from "./marks";
 import { openMenu } from "./menu";
 import type { Menu, MenuItem } from "./menu";
-import type { IconName } from "./icons";
-import type { NoteState, NotesLayer } from "./layer";
-import { moveMark, toNoteShape } from "./marks";
-import type { Mark } from "./marks";
-import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
-import { attrs, el } from "./dom";
-import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes, openImportPanel } from "./import";
-import { parseNotes, serializeNotes } from "./notes";
-import type { Note, NoteBox, NoteShape, NotesDocument, TextQuoteSelector } from "./notes";
 import { openNoteList } from "./note-list";
 import type { NoteList } from "./note-list";
-import { createToast } from "./toast";
-import type { ToastOptions } from "./toast";
 import { openNoteView } from "./note-view";
 import type { NoteView } from "./note-view";
+import { parseNotes, serializeNotes } from "./notes";
+import type { Note, NoteBox, TextQuoteSelector } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
+import { createKeys, parseCombo } from "./overlay-keys";
+import { createLive } from "./overlay-live";
+import { insideWindow, isDrawing, marksFor, newNote, noteIdOf, noteOf, reanchored, withColor } from "./overlay-notes";
+import { clearCurrent, currentOverlay, setCurrent } from "./overlay-state";
+import type { ImportResult, MountOptions, NotesOverlay, OverlayState } from "./overlay-state";
 import { createNotesStore } from "./overlay-sync";
-import { COLORS, DEFAULT_COLOR, YELLOW, colorOf, defaultColor } from "./palette";
+import { DEFAULT_COLOR, YELLOW, colorOf } from "./palette";
 import { watchPath } from "./path-watch";
-import { pinOf } from "./scroll";
+import { createPeers } from "./peers";
+import { isOnScrollbar } from "./scroll";
 import { homeSpot, loadSettings, saveSettings } from "./settings";
-import type { Corner } from "./settings";
+import { shapesBox } from "./shape-geometry";
 import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, readAddonFragment, takeFragment } from "./share";
 import { pagePath, withoutStatus } from "./storage";
 import { mergeNotes as mergeTabs } from "./sync";
-import { viewportToAnchor } from "./project";
-import { atLeast, clampShape, shapesBox } from "./shape-geometry";
+import { createToast } from "./toast";
+import type { ToastOptions } from "./toast";
 import { action, ariaKeys, comboLabel, isApple, smallScreen, touchOnly, touchQuery } from "./ui";
 import type { PeerDraft, Span } from "./ui";
-import { wordsUnder } from "./words";
+
+export type { ImportResult, MountOptions, NotesOverlay, OverlayState } from "./overlay-state";
 
 export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
 
@@ -113,175 +115,8 @@ const UNDO_TOAST_MS = 6000;
 const UNDO_ALL_TOAST_MS = 8000;
 const SHARE_LIMIT_TOAST_MS = 10000;
 
-/** How many of the page's sections, tabs and panels an add-on is told of. */
-const MAX_DISCLOSURES = 100;
-
 /** What is said beside a note that is not as it was (see `NoteState`). */
 const STATE_TEXT: Readonly<Record<string, string>> = { lost: "not found", moved: "page changed here", hidden: "Hidden in current page state" };
-
-export interface MountOptions {
-  /**
-   * The key that starts and leaves draw mode, such as `"Alt+Shift+D"` (the
-   * default) or `"Ctrl+."`. `false` leaves only the launcher button, and then
-   * the overlay listens for no key while idle.
-   */
-  toggleKey?: string | false;
-  /**
-   * `false` turns every keyboard shortcut off for everyone on the site: the toggle, the tool and colour keys and the
-   * window-level Escape. The overlay then attaches no `keydown` listener to the window or the document (adding starts
-   * with the Add note button, and the tooltips name no key). The keys inside the overlay's own fields and menus
-   * (Esc and Ctrl/⌘+Enter in a comment, the arrows in a menu) stay: they are read on its own elements. Default true;
-   * the person has a switch of their own in the menu, remembered per site.
-   */
-  keys?: boolean;
-  /** Show the dock (default true). `false` leaves only the bar that appears while notes are added. */
-  launcher?: boolean;
-  /**
-   * Where the dock is until the person moves it: a corner, where the bar lies (`"bottom-right"`, the default,
-   * `"bottom-left"`, `"top-right"` or `"top-left"`), or `"left"` or `"right"`, where it stands at that side edge, in the
-   * middle of the window's height (in a window with no room for that it lies in that side's bottom corner). Where the
-   * person drops it is remembered per site and wins over this.
-   */
-  position?: Corner | "left" | "right";
-  /** `"light"` or `"dark"` sets the overlay's colours; `"auto"` (the default) follows the page's colour scheme preference. The person's own "Dark mode" switch in the menu wins over it. */
-  theme?: "light" | "dark" | "auto";
-  /**
-   * The page's document (default: the global `document`). It must belong to
-   * the current window: the draw session's core instance listens on the
-   * global `window`, so a document of another window (an iframe's) is
-   * rejected with an error.
-   */
-  document?: Document;
-  /**
-   * Called after the notes changed: a note was added, deleted, moved, recoloured or imported, and at each pause in the
-   * typing of a comment (a moment after the last key), with the document as it is then.
-   */
-  onChange?(doc: NotesDocument): void;
-  /** Add-ons to start with (the same as `overlay.use` for each). */
-  addons?: readonly NotesAddon[];
-}
-
-/**
- * `highlighting`: waiting for the person to select text on the page. `importing`: the import panel is open (a file
- * picker and a field for pasted notes JSON). `viewing`: the list of notes, or one open note, is shown.
- */
-export type OverlayState = "idle" | "drawing" | "highlighting" | "commenting" | "importing" | "viewing";
-
-/** What `importNotes` did: `ok` is false when the text was not a notes file (nothing changed), and `message` says why or what. */
-export interface ImportResult {
-  ok: boolean;
-  added: number;
-  message: string;
-}
-
-export interface NotesOverlay {
-  /** The shadow host. Its shadow root is open, for tests. */
-  readonly host: HTMLElement;
-  readonly state: OverlayState;
-  /** True while an adding session is on (drawing, highlighting, or commenting inside it). */
-  readonly adding: boolean;
-  /** Start adding notes with the tool and colour used last (the pen, red, the first time), or end the session (the notes added stay). */
-  toggle(): void;
-  /** Start an adding session with the last drawing tool (the pen the first time). */
-  startDrawing(): void;
-  /**
-   * Start an adding session with the Highlight tool: the person selects text on the page as usual, and when the mouse
-   * is released the selection becomes a highlight note (a quote, found again by its words). Escape or Done ends it.
-   */
-  startHighlighting(): void;
-  /** End the session, the comment field or the open view (the notes stay, with what was typed). */
-  stopDrawing(): void;
-  /** The notes of the current path, as a notes document (no `status`: that is added when exporting). */
-  getDocument(): NotesDocument;
-  /** The agent brief for the current notes, with each note's status computed now. */
-  getBrief(): string;
-  /** "Copy for agent": copy the brief to the clipboard. Resolves to whether it was copied. */
-  copyForAgent(): Promise<boolean>;
-  /** Download the brief as a Markdown file. */
-  downloadBrief(): void;
-  /** Download the notes as a `*.doodl-notes.json` file. */
-  downloadNotes(): void;
-  /**
-   * The share link: this page's address plus `#doodl=` and the notes, compressed (nothing is uploaded). Undefined when
-   * there are no notes, or when the link would be over 8,000 characters (use the file instead).
-   */
-  getLink(): Promise<string | undefined>;
-  /** "Copy link": copy the share link to the clipboard. Resolves to whether it was copied. */
-  copyLink(): Promise<boolean>;
-  /**
-   * Merge notes JSON (the text of a `*.doodl-notes.json` file) into the notes of the current path, by note id: new
-   * ids are added, the same note is left alone, and a different note with an id already here is not imported (yours
-   * is kept). The result's `message` is also shown in the overlay. A text that is not a notes file changes nothing.
-   */
-  importNotes(text: string): ImportResult;
-  /** Add an add-on (see `NotesAddon`). Returns what takes it off again. */
-  use(addon: NotesAddon): () => void;
-  /** Write the notes to storage now (autosave does this 500 ms after a change). */
-  save(): void;
-  unmount(): void;
-}
-
-// ── The toggle key ──────────────────────────────────────────────────────
-
-interface KeyCombo {
-  alt: boolean;
-  shift: boolean;
-  ctrl: boolean;
-  meta: boolean;
-  key: string;
-}
-
-function parseCombo(spec: string): KeyCombo {
-  const combo: KeyCombo = { alt: false, shift: false, ctrl: false, meta: false, key: "" };
-  for (const part of spec.split("+")) {
-    const name = part.trim().toLowerCase();
-    if (name === "alt" || name === "option") combo.alt = true;
-    else if (name === "shift") combo.shift = true;
-    else if (name === "ctrl" || name === "control") combo.ctrl = true;
-    else if (name === "meta" || name === "cmd" || name === "command") combo.meta = true;
-    else if (name) combo.key = name;
-  }
-  return combo;
-}
-
-/** Letters and digits match by physical key (Alt changes `key` on a Mac); anything else by `key`. */
-function matches(event: KeyboardEvent, combo: KeyCombo): boolean {
-  if (event.altKey !== combo.alt || event.shiftKey !== combo.shift) return false;
-  if (event.ctrlKey !== combo.ctrl || event.metaKey !== combo.meta) return false;
-  if (/^[a-z]$/.test(combo.key)) return event.code === `Key${combo.key.toUpperCase()}`;
-  if (/^[0-9]$/.test(combo.key)) return event.code === `Digit${combo.key}`;
-  return event.key.toLowerCase() === combo.key;
-}
-
-function newId(): string {
-  const uuid = window.crypto?.randomUUID?.();
-  return uuid ?? `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-}
-
-// ── mount ───────────────────────────────────────────────────────────────
-
-/**
- * The mounted overlay is kept on the window, under a registered symbol, not in a module variable: a page that
- * loads `doodl-notes.js` twice, or `doodl-notes.js` and the library from a bundler, has several copies of this module, and
- * they must all see the one overlay (two would autosave over each other).
- */
-const CURRENT = Symbol.for("doodl-notes.current");
-type WindowWithCurrent = Window & { [CURRENT]?: NotesOverlay };
-
-function currentOverlay(): NotesOverlay | undefined {
-  if (typeof window === "undefined") return undefined;
-  const found = (window as WindowWithCurrent)[CURRENT];
-  if (found && !found.host.isConnected) {
-    // The host was removed by something other than `unmount()` (a page that cleared <html>): let go of what it holds.
-    found.unmount();
-    return undefined;
-  }
-  return found;
-}
-
-function setCurrent(overlay: NotesOverlay | undefined): void {
-  (window as WindowWithCurrent)[CURRENT] = overlay;
-}
 
 /** Put the overlay on the page. Mounting twice returns the overlay already there. */
 export function mount(options: MountOptions = {}): NotesOverlay {
@@ -696,7 +531,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (!unmounted) showDrafts();
     },
     cursor: cursorOf,
-    viewport: viewportState,
+    viewport: () => ({ ...doing.viewport(), hidden: notes.filter((note) => layer.hidden(note.id)).map((note) => note.id) }),
     disclose(selector, open) {
       const element = elementOf(selector, host);
       return element !== null && setDisclosure(element, open);
@@ -722,58 +557,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     layer.setDrafts(drafts);
   }
 
-  // ── What the person is doing at this moment, for the add-ons ──
-  /** The element the gesture under way is said relative to: the one it began on. */
-  let gestureOn: { element: Element; selector: string; noteIds: string[] } | undefined;
-  /** The nearest block at a point of the window that a selector finds again, and that selector. */
-  function blockAt(x: number, y: number): { element: Element; selector: string } | undefined {
-    let at: Element | null | undefined = document.elementsFromPoint(x, y).find((element) => element !== host);
-    for (; at; at = at.parentElement) {
-      if (/^(inline|contents)/.test(window.getComputedStyle(at).display)) continue;
-      const selector = cssSelectorFor(at, { ignore: host });
-      if (selector) return { element: at, selector };
-    }
-    return undefined;
-  }
-  function tellGesture({ phase, kind, tool: hand, shapes, point }: LiveGesture): void {
+  // ── What the person is doing at this moment, for the add-ons (see `overlay-live.ts`) ──
+  const doing = createLive(host);
+  function tellGesture(gesture: LiveGesture): void {
     if (!addons.watched) return;
-    if (phase === "start" || !gestureOn?.element.isConnected) {
-      const block = blockAt(point.x, point.y);
-      gestureOn = block && { ...block, noteIds: kind === "transform" ? [...new Set(shapes.map(({ id }) => noteIdOf(id)))] : [] };
-    }
-    if (!gestureOn) return;
-    const { element, selector, noteIds } = gestureOn;
-    const { left, top, width, height } = element.getBoundingClientRect();
-    const held = notes.find((note) => note.id === noteIds[0]);
-    addons.gesture({
-      phase,
-      kind,
-      tool: hand,
-      color: held ? colorOf(held) : colors.draw,
-      noteIds,
-      anchor: { selector, width, height },
-      shapes: shapes.map((mark) => toNoteShape(moveMark(mark, -left, -top))),
-      cursor: { x: point.x - left, y: point.y - top },
+    const told = doing.gesture(gesture, (id) => {
+      const held = notes.find((note) => note.id === id);
+      return held ? colorOf(held) : colors.draw;
     });
-    if (phase === "commit" || phase === "cancel") gestureOn = undefined;
-  }
-  function viewportState(): ViewportState {
-    const { width, height } = viewportSize();
-    const centre = blockAt(width / 2, height / 2);
-    const box = centre?.element.getBoundingClientRect();
-    return {
-      width,
-      height,
-      dpr: window.devicePixelRatio || 1,
-      scrollX: window.scrollX,
-      scrollY: window.scrollY,
-      ...(centre && box?.height ? { centre: { selector: centre.selector, y: (height / 2 - box.top) / box.height } } : {}),
-      disclosures: disclosuresOf(MAX_DISCLOSURES).flatMap(({ element, open }) => {
-        const selector = cssSelectorFor(element, { ignore: host });
-        return selector ? [{ selector, open }] : [];
-      }),
-      hidden: notes.filter((note) => layer.hidden(note.id)).map((note) => note.id),
-    };
+    if (told) addons.gesture(told);
   }
   /** The panel an add-on has open. */
   let addonPanel: { panel: OpenPanel; close(): void } | undefined;
@@ -1069,7 +861,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    */
   function takeInHand(id: string): void {
     const note = notes.find((item) => item.id === id);
-    if (!note || note.kind !== "drawing" || note.shapes.length === 0 || state !== "viewing") return;
+    if (!note || !isDrawing(note) || state !== "viewing") return;
     openSession("select");
     loadMarks([id]);
     session!.setOffMark("page");
@@ -1359,20 +1151,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     history.redo();
     restore(mergeTabs(step.before, notes, step.after));
     announce(`Redid: ${step.label}`);
-  }
-
-  /**
-   * The note in `color`, in the one place a colour is applied: the field is left out for the default of the kind of
-   * note (red for a drawing, yellow for a highlight; an explicit red on a highlight is kept), and the marks carry the
-   * stroke, which is how the layer draws them.
-   */
-  function withColor(note: Note, color: string): Note {
-    const { color: _old, ...rest } = note;
-    return {
-      ...rest,
-      ...(color === defaultColor(note.kind) ? {} : { color }),
-      shapes: note.shapes.map((shape) => ({ ...shape, style: { ...shape.style, stroke: color } })),
-    };
   }
 
   /** Delete a note at once, as a step of the history; the status line offers "Undo" (that step) for a few seconds. */
@@ -1870,27 +1648,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     dropClick = off;
   }
 
-  /** A note on `anchor`, in the placement mode its ancestors give it. A `fixed` note records its anchor's box in viewport px. */
-  function newNote(anchor: Element, target: Note["target"], shapes: NoteShape[], words?: string, color?: string, endTarget?: Note["target"]): Note {
-    // (A highlight's anchor may be the panel itself, and then it is in it.)
-    const { mode } = pinOf(anchor, shapes.length === 0);
-    if (mode === "fixed") for (const { box } of [target, ...(endTarget ? [endTarget] : [])]) [box.x, box.y] = [box.x - window.scrollX, box.y - window.scrollY];
-    return {
-      id: newId(),
-      kind: shapes.length ? "drawing" : "highlight",
-      comment: "",
-      createdAt: new Date().toISOString(),
-      viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1, scrollY: window.scrollY },
-      mode,
-      target,
-      ...(endTarget ? { endTarget } : {}),
-      shapes,
-      ...(words ? { words } : {}),
-      // The default of the kind (red for a drawing, yellow for a highlight) is not written.
-      ...(color && color !== defaultColor(shapes.length ? "drawing" : "highlight") ? { color } : {}),
-    };
-  }
-
   /**
    * The note is made, as soon as its mark ends: it is added, saved and recorded as one step of the history, and its
    * comment is asked for beside `box` (viewport px), in a box that saves what is typed as it is typed. A drawing keeps its
@@ -1907,7 +1664,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     showNotes();
     setState("commenting");
     if (marks && session) {
-      const shapes = marks.map((shape, at) => ({ ...shape, id: `${note.id}#${at}` }));
+      const shapes = marksFor(note.id, marks);
       shownIds = new Set([note.id]);
       layer.hideMarks(shownIds);
       session.show(
@@ -1971,40 +1728,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     return true;
   }
 
-  /**
-   * Where marks (viewport px) belong on the page: their anchor element and target, the marks in anchor px, and the words under
-   * them. Marks over several blocks are held by the first and the last of them (`spanEnds`), so that they keep to both.
-   */
-  function anchorFor(marks: readonly Mark[], canvas: HTMLCanvasElement) {
-    const box = shapesBox(marks)!;
-    // The box in document px, and its anchor.
-    const sx = window.scrollX;
-    const sy = window.scrollY;
-    const docBox: NoteBox = atLeast({ x: box.x + sx, y: box.y + sy, width: box.width, height: box.height }, 8);
-    const anchorOptions = { ignore: host, shapes: marks };
-    const whole = findAnchorElement(docBox, anchorOptions);
-    const words = wordsUnder(whole, marks, canvas);
-    // (Two corners, and one block that holds neither: an element that the mark is drawn around is its anchor by itself.)
-    const holds = enclosedElement(marks, document, (element) => host.contains(element)) !== whole;
-    const [anchor, end] = (holds && spanEnds(docBox, whole, anchorOptions)) || [whole];
-    // (The words of the first of several blocks are its own: those of all of them are in the note.)
-    const target = createTarget(docBox, { ...anchorOptions, element: anchor, ...(words && !end ? { words } : {}) });
-    const endTarget = end && createTarget(docBox, { ...anchorOptions, element: end });
-    // Viewport px to anchor px: the same shift for every point.
-    const shift = viewportToAnchor({ x: sx, y: sy }, { x: target.box.x, y: target.box.y, width: target.box.width }, 1);
-    return { anchor, target, endTarget, words, shapes: marks.map((mark) => toNoteShape(moveMark(mark, shift.x, shift.y))), box };
-  }
-
-  /** The marks kept inside the window (a note never extends past the area it was drawn in); none left: undefined. */
-  function insideWindow(marks: readonly Mark[], size: { width: number; height: number }): Mark[] | undefined {
-    const kept: Mark[] = [];
-    for (const mark of marks) {
-      const shape = clampShape(mark, size.width, size.height);
-      if (shape) kept.push(shape);
-    }
-    return kept.length > 0 ? kept : undefined;
-  }
-
   function commit(): void {
     if (unmounted || state !== "drawing" || !session) return;
     const clamped = insideWindow(session.shapes(), session.size());
@@ -2012,26 +1735,19 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       session.message("Draw inside the window");
       return;
     }
-    const found = anchorFor(clamped, session.canvas);
-    review(newNote(found.anchor, found.target, found.shapes, found.words, colors.draw, found.endTarget), found.box, clamped);
+    review(noteOf(clamped, session.canvas, host, colors.draw), shapesBox(clamped)!, clamped);
   }
 
   // ── Select: the marks of the notes, moved and resized by the core's select tool ──
-  /** The id of a note from the id of one of the marks shown (`<note id>#<n>`). */
-  const noteIdOf = (shapeId: string): string => shapeId.slice(0, shapeId.lastIndexOf("#"));
-
   /** The notes whose marks the draw session shows: the one being written, with Select the drawings of this page, or at rest the open note (its mark is in hand). */
   const markedNotes = (): Note[] => {
     if (state === "commenting" && written()) return [written()!];
-    if (adding && tool === "select") return notes.filter((note) => note.kind === "drawing" && note.shapes.length > 0);
-    const open = state === "viewing" ? notes.find((note) => note.id === activeView?.id) : undefined;
-    return open && open.kind === "drawing" && open.shapes.length > 0 ? [open] : [];
+    return notes.filter((note) => isDrawing(note) && ((adding && tool === "select") || (state === "viewing" && note.id === activeView?.id)));
   };
 
   /** These notes' marks where they are on the screen now, as the session wants them (their ids are the note's and the mark's number); the layer draws no mark that is shown here. */
   function marksOf(list: readonly Note[]): Mark[] {
-    const shapes: Mark[] = [];
-    for (const note of list) layer.marks(note.id)?.forEach((shape, at) => shapes.push({ ...shape, id: `${note.id}#${at}` }));
+    const shapes = list.flatMap(({ id }) => marksFor(id, layer.marks(id) ?? []));
     shownIds = new Set(shapes.map((shape) => noteIdOf(shape.id)));
     layer.hideMarks(shownIds, handIds());
     return shapes;
@@ -2067,8 +1783,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const { id, box } = activeView;
     const now = notes.find((note) => note.id === id);
     // (A note with no mark, a highlight, has nothing to select: its box stays while it is open.)
-    const marked = now?.kind === "drawing" && now.shapes.length > 0;
-    if (now && (!marked || session.selection().some((each) => noteIdOf(each) === id))) box.update(now);
+    if (now && (!isDrawing(now) || session.selection().some((each) => noteIdOf(each) === id))) box.update(now);
     else closeView();
   }
 
@@ -2139,14 +1854,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         cancelledMarks();
         continue;
       }
-      const fresh = clamped && reanchor(note, clamped);
-      if (!fresh) {
+      if (!clamped) {
         // Nothing of the mark is inside the window: it goes back where it was.
         session.show(before, session.selection(), false);
         session.message("Keep the mark inside the window");
         cancelledMarks();
         continue;
       }
+      const fresh = reanchored(note, clamped, session.canvas, host);
       if (writing === id) {
         // The note's box is still open: moving its mark is part of the step that added it.
         amend(notes.indexOf(note), fresh);
@@ -2167,194 +1882,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     activeView?.box.place();
   }
 
-  /** A note with its marks (viewport px) anchored on the page again: what they enclose or touch now. */
-  function reanchor(note: Note, marks: Mark[]): Note | undefined {
-    if (!session) return undefined;
-    const found = anchorFor(marks, session.canvas);
-    const made = newNote(found.anchor, found.target, found.shapes, found.words, undefined, found.endTarget);
-    const { words: _words, endTarget: _end, ...rest } = note;
-    const { mode, viewport, target, endTarget, shapes, words } = made;
-    return { ...rest, mode, viewport, target, ...(endTarget ? { endTarget } : {}), shapes, ...(words ? { words } : {}) };
-  }
-
-  // ── Keys ──
-  // The rule is in `keys.ts`: the overlay acts on a key, and only then calls `preventDefault`, when focus is its own
-  // or nobody's, the target is not a field, and the key means something now. Anything else is left to the page.
-
-  /** Events the overlay has acted on (the window listener saw it first: the one on the shadow root must not act twice). */
-  const handled = new WeakSet<Event>();
-  /**
-   * The keys of the overlay's own parts: Esc steps back one level, and Ctrl/⌘+Enter saves the comment, the edit or
-   * the import. Used by the window listener (while shortcuts are on) and by the listener on the shadow root, which
-   * is the only one there is with them off. True when the key was acted on.
-   */
-  function ownKey(event: KeyboardEvent, inside: boolean): boolean {
-    if (handled.has(event)) return true;
-    // Esc cancels a drag in progress (and is not a step back); an arrow key on a focused grip moves its piece.
-    if (escapeDrag(event) || (inside && nudgeKey(event))) {
-      handled.add(event);
-      return true;
-    }
-    // A note's text being edited on the page: Esc drops the edit (it is not a step back), Ctrl/⌘+Enter saves it.
-    if (inside && layer.labels.editing && !event.isComposing) {
-      const esc = event.key === "Escape" && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey);
-      const send = event.key === "Enter" && (event.ctrlKey || event.metaKey);
-      if (esc || send) {
-        handled.add(event);
-        event.preventDefault();
-        event.stopPropagation();
-        if (esc) layer.labels.cancel();
-        else layer.labels.commit();
-        return true;
-      }
-    }
-    // (Not during an IME composition, where Esc cancels the composition, and not with a modifier held.)
-    if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined || focusInList() || focusInAddonPanel())) {
-      handled.add(event);
-      event.preventDefault();
-      event.stopPropagation();
-      stepBack();
-      return true;
-    }
-    if (inside && event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && (state === "commenting" || state === "importing" || state === "viewing" || activeView?.box.editing === true)) {
-      handled.add(event);
-      event.preventDefault();
-      event.stopPropagation();
-      // (The comment box closes and the note stays; an open note's edit, from the list or with Select, is left, with its text.)
-      if (state === "commenting") closeWriting();
-      else activeView?.box.submit();
-      return true;
-    }
-    return false;
-  }
-
+  // ── Keys, and presses on the page (which key means what: `overlay-keys.ts`) ──
   /** A field of the overlay is open (the comment box, the import panel, an open note): what is typed there is not the page's, and not the shortcuts'. */
-  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing" || editingNote();
-
-  /** Ctrl or ⌘ with Z is undo, with Shift too it is redo; Ctrl+Y is redo where that is not a Mac. */
-  const historyKeyOf = (event: KeyboardEvent): "undo" | "redo" | undefined => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return undefined;
-    const key = event.key.toLowerCase();
-    if (key === "z") return event.shiftKey ? "redo" : "undo";
-    return key === "y" && !event.shiftKey && !isApple() ? "redo" : undefined;
-  };
-  /**
-   * Undo and redo from the keyboard, under the same rule as every other key (see `keys.ts`): focus is the overlay's or
-   * nobody's, the target is not a field (not the page's, and not the overlay's own comment fields, where Ctrl+Z stays the
-   * text's own), no auto-repeat, and there is a step to undo or redo now. Anything else is left to the page, untouched.
-   * One more, the conservative reading of "doodl's keys never interfere with the site": while no adding session is on, the
-   * keys act only when the focus is inside the overlay (a site with a Ctrl+Z of its own on the document keeps it whenever
-   * doodl is not in use); during a session they also act from the body.
-   */
-  function historyKey(event: KeyboardEvent, origin: EventTarget | undefined): boolean {
-    const kind = historyKeyOf(event);
-    if (!kind || event.repeat || reading() || !stepAllowed() || !focusIsOurs(host, root) || isEditable(origin)) return false;
-    if (!adding && deepActive()?.getRootNode() !== root) return false;
-    if (!(kind === "undo" ? history.peekUndo() : history.peekRedo())) return false;
-    handled.add(event);
-    event.preventDefault();
-    event.stopPropagation();
-    if (kind === "undo") undoStep();
-    else redoStep();
-    return true;
-  }
-  /** The one window key listener (capture: before the core's, and before the field's). On only while the shortcuts are on. */
-  const onKey = (event: KeyboardEvent): void => {
-    // (Hold ⌘ for Select watches every key, also those typed in the overlay's fields, which are hidden from what follows.)
-    hold.keydown(event);
-    if (handled.has(event)) return;
-    const origin = event.composedPath()[0];
-    const inside = origin instanceof Node && origin.getRootNode() === root;
-    const fieldOpen = fieldState();
-    // (A key from inside the open list of notes is the overlay's own too, but only from there: the dock's tool and
-    // colour keys and the toggle work from the dock while the list is open, and the toggle from a row of it.)
-    const inList = inside && (listPanel?.contains(origin as Node) === true || addonPanel?.panel.contains(origin as Node) === true);
-    if (inside) {
-      // Keys typed in the overlay's own comment field (or import panel, or open note) are not the page's: not even a
-      // capture-phase shortcut sees them. Immediate: also hides it from listeners the page added to the window after the
-      // overlay was mounted.
-      if (fieldOpen || inList) event.stopImmediatePropagation();
-      // (With a note's box open the tool keys are the exception: from the dock or the box's buttons, not from its field.)
-      const toolKeys = state === "commenting" && !inList && !isEditable(origin);
-      if (ownKey(event, true) || historyKey(event, origin) || (fieldOpen && !toolKeys)) return;
-    } else if (event.key === "Escape" && focusIsOurs(host, root) && !isEditable(origin)) {
-      if (ownKey(event, false)) return;
-    }
-    if (!inside && historyKey(event, origin)) return;
-    // While adding: V, H, B, O and P pick the tool, 1 to 6 the colour (bare keys, with the focus not in a field). With a
-    // note's box open only the tools (the colour of that note is its own), and never from the box's field: typing is text.
-    if (adding && (state === "drawing" || state === "highlighting" || state === "commenting") && isBareKey(event) && focusIsOurs(host, root) && !isEditable(origin)) {
-      const found = ADD_TOOLS.find((entry) => entry.key === event.key.toLowerCase());
-      const at = found || state === "commenting" ? -1 : colorIndexOf(event);
-      if (found || at >= 0) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (found) pickTool(found.tool);
-        else pickColor(COLORS[at]!.value);
-        return;
-      }
-    }
-    // Select: Delete or Backspace deletes the note whose mark is selected (one step of the history, as the button in its
-    // box does). The same rule as the keys above: a bare key, not repeated, the focus the overlay's or nobody's, never in a field.
-    if (
-      adding &&
-      state === "drawing" &&
-      tool === "select" &&
-      (event.key === "Delete" || event.key === "Backspace") &&
-      isBareKey(event) &&
-      focusIsOurs(host, root) &&
-      !isEditable(origin)
-    ) {
-      const ids = [...new Set((session?.selection() ?? []).map(noteIdOf))];
-      if (ids.length === 1) {
-        event.preventDefault();
-        event.stopPropagation();
-        remove(ids[0]!);
-        return;
-      }
-    }
-    // The toggle (read from the physical key: Option+Shift+D types a letter on a Mac). Never into a field of the page;
-    // from a link or a button of the page it works. (Not while shared notes are only read, by touch: nor do undo and redo.)
-    if (combo && !reading() && !event.repeat && matches(event, combo) && !isEditable(origin, false)) {
-      event.preventDefault();
-      event.stopPropagation();
-      toggle();
-    }
-  };
+  const fieldOpen = (): boolean => state === "commenting" || state === "importing" || state === "viewing" || editingNote();
   /** Start adding (from rest or from a view), or end the session, the field or the panel. */
   function toggle(): void {
     if (unmounted) return;
     // The toggle ends a session the way Done does: the open note, and what was typed in it, are kept.
-    if (adding) stop();
-    else if (state !== "idle" && state !== "viewing") stop();
+    if (adding || (state !== "idle" && state !== "viewing")) stop();
     else startAdding();
-  }
-  // With the shortcuts off this is all the keyboard the overlay reads: keys typed on its own elements.
-  root.addEventListener("keydown", (event) => void ownKey(event as KeyboardEvent, true));
-  /** Is a press on the scrollbar of the element it is on (the page's, for the page itself)? Beyond its client box, on the side the bars are. */
-  function onScrollbar(event: MouseEvent): boolean {
-    const target = event.target;
-    if (!(target instanceof Element)) return false;
-    if (target === document.documentElement || target === document.body) {
-      const root = document.documentElement;
-      return event.clientX >= root.clientWidth || event.clientY >= root.clientHeight;
-    }
-    // The press in the element's own px (a scaled or rotated element too), from its padding edge. A bar is there when the
-    // element's size, less its borders, is more than its client box (an inline element has no client box: no bar; a press
-    // on a border is not on a bar).
-    const box = target as HTMLElement;
-    // (An inline element, a link or a span, has no client box but a real offset size: it has no bar.)
-    if (!box.clientWidth || !box.clientHeight) return false;
-    const vertical = box.offsetWidth - 2 * box.clientLeft - box.clientWidth > 0;
-    const horizontal = box.offsetHeight - 2 * box.clientTop - box.clientHeight > 0;
-    return (vertical && event.offsetX >= box.clientWidth) || (horizontal && event.offsetY >= box.clientHeight);
   }
   /** A press on the page while a note, the comment box, the list or the menu is open closes it. The overlay's own parts are the host, to the window. */
   const onOutside = (event: MouseEvent): void => {
     if (event.target === host) return;
     // A press on a scrollbar (the page's, or a panel's of the page) is not a press on the page: it scrolls, and a box that
     // is open stays open.
-    if (onScrollbar(event)) return;
+    if (isOnScrollbar(event)) return;
     if (menu) closeMenu();
     // An open note closes (an edit of its comment ends first, with the text kept). The comment box of a new note closes
     // too, and the note stays; a press with another button than the main one (a context menu) does not.
@@ -2364,13 +1907,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (tool === "highlight") closeBox(() => (closeSession(), setState("highlighting")));
       else closeWriting();
     }
-  };
-  /** While the comment field is open: keyup and keypress from the field stop here too. */
-  const onKeyOther = (event: KeyboardEvent): void => {
-    // (A key up of ⌘ from the field or the list is the hold's too, which this listener would hide from it.)
-    hold.keyup(event);
-    const origin = event.composedPath()[0];
-    if (origin instanceof Node && origin.getRootNode() === root && (fieldState() || listPanel?.contains(origin) === true || addonPanel?.panel.contains(origin) === true)) event.stopImmediatePropagation();
   };
   /** A note's number (its badge, or something in it). */
   const isPin = (node: EventTarget | undefined): boolean => node instanceof Element && node.getRootNode() === root && node.closest(".badge") !== null;
@@ -2403,6 +1939,46 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     busy: () => session?.gesturing() === true,
     canvas: () => session?.canvas,
   });
+  const { onKey, onKeyOther } = createKeys({
+    host,
+    root,
+    combo,
+    hold,
+    labels: layer.labels,
+    state: () => state,
+    adding: () => adding,
+    reading,
+    fieldOpen,
+    inPanel: (node) => listPanel?.contains(node) === true || addonPanel?.panel.contains(node) === true,
+    stepBack() {
+      const means = state !== "idle" || menu !== undefined || focusInList() || focusInAddonPanel();
+      if (means) stepBack();
+      return means;
+    },
+    submit() {
+      // (The comment box closes and the note stays; an open note's edit, from the list or with Select, is left, with its text.)
+      if (state === "commenting") closeWriting();
+      else if (state === "importing" || state === "viewing" || activeView?.box.editing) activeView?.box.submit();
+      else return false;
+      return true;
+    },
+    step(kind) {
+      if (!stepAllowed() || !(kind === "undo" ? history.peekUndo() : history.peekRedo())) return false;
+      if (kind === "undo") undoStep();
+      else redoStep();
+      return true;
+    },
+    // (One step of the history, as the button in its box does.)
+    deleteSelected() {
+      const [id, ...more] = state === "drawing" && tool === "select" ? new Set((session?.selection() ?? []).map(noteIdOf)) : [];
+      if (id === undefined || more.length > 0) return false;
+      remove(id);
+      return true;
+    },
+    pickTool,
+    pickColor,
+    toggle,
+  });
   /**
    * The marker's cursor over the page while text is marked on it (Highlight): on the page's root and body, so what inherits
    * its cursor has it. Links, buttons and fields have a cursor of their own (the browser's style sheet, or the page's) and
@@ -2427,7 +2003,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       unmark = css ? addSheet(css, document) : undefined;
     }
     // (Also while the list is open: its keys are hidden from the page, those of the dock are not.)
-    const field = fieldState() || listPanel !== undefined || addonPanel !== undefined || activeView !== undefined;
+    const field = fieldOpen() || listPanel !== undefined || addonPanel !== undefined || activeView !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
     hold.enable(keys && adding);
@@ -2524,7 +2100,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       unmounted = true;
       store.destroy();
       lifetime.abort();
-      if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
+      clearCurrent(overlay);
       stopWatching();
       toast.destroy();
       state = "idle";
