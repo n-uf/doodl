@@ -182,11 +182,15 @@ export function mountView<TShape extends BaseShape>(
   let press: Press | null = null;
   let isPreviewed = false;
   let edit: ShapeId | Point | null = null;
+  /** A finger release just opened the text editor: cancel its `touchend` so compatibility mouse events do not blur it. */
+  let keepEditorFocus = false;
 
-  const openEditor = (): void => {
+  const openEditor = (isTouch = false): void => {
     const target = edit;
     edit = null;
-    if (target !== null) options.onEditText?.(typeof target === "string" ? { shapeId: target } : { point: target });
+    if (target === null || !options.onEditText) return;
+    options.onEditText(typeof target === "string" ? { shapeId: target } : { point: target });
+    if (isTouch && !isDestroyed) keepEditorFocus = true;
   };
 
   /** One for the life of the view; what it says is as it is now. */
@@ -320,6 +324,7 @@ export function mountView<TShape extends BaseShape>(
     const { id } = press!;
     // (first: a capture that ends asks here again whether there is a press)
     press = edit = null;
+    keepEditorFocus = false;
     try {
       canvas.releasePointerCapture(id);
     } catch {
@@ -365,7 +370,7 @@ export function mountView<TShape extends BaseShape>(
     hover = event.pointerType === "touch" ? null : event;
     updateCursor();
     requestRender();
-    openEditor();
+    openEditor(event.pointerType === "touch");
   };
 
   // ---------------------------------------------------------------------------
@@ -426,6 +431,7 @@ export function mountView<TShape extends BaseShape>(
   };
 
   const onDown = (event: PointerEvent): void => {
+    keepEditorFocus = false;
     const { pointerId: id, pointerType: type } = event;
     const isTouch = type === "touch";
     if (press && press.id !== id) {
@@ -494,12 +500,20 @@ export function mountView<TShape extends BaseShape>(
   };
 
   const onCancel = (event: PointerEvent): void => {
+    if (event.type === "pointercancel") keepEditorFocus = false;
     if (press?.id === event.pointerId) dropPress();
   };
 
   /** While a finger draws, the page does not scroll under it. */
   const onTouchMove = (event: TouchEvent): void => {
     if (press && !press.tap && event.cancelable) event.preventDefault();
+  };
+
+  /** After a finger opens the text editor, compatibility mouse events must not take its focus away. */
+  const onTouchEnd = (event: TouchEvent): void => {
+    if (!keepEditorFocus) return;
+    keepEditorFocus = false;
+    if (event.cancelable) event.preventDefault();
   };
 
   // ---------------------------------------------------------------------------
@@ -594,6 +608,7 @@ export function mountView<TShape extends BaseShape>(
   canvas.addEventListener("pointercancel", onCancel, { signal });
   canvas.addEventListener("lostpointercapture", onCancel, { signal });
   canvas.addEventListener("touchmove", onTouchMove, { signal, passive: false });
+  canvas.addEventListener("touchend", onTouchEnd, { signal, passive: false });
   // (the zoom of the browser changes the device pixel ratio)
   win.addEventListener("resize", requestRender, { signal });
   page.fonts?.addEventListener?.(
@@ -661,6 +676,7 @@ export function mountView<TShape extends BaseShape>(
       if (open) doc.cancelGesture();
       isDestroyed = true;
       press = null;
+      keepEditorFocus = false;
       win.cancelAnimationFrame(frame);
       listeners.abort();
       for (const off of unsubscribe) off?.();
