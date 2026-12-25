@@ -105,6 +105,9 @@ test("a card's link: what was drawn comes back, close to where it was", () => {
   // Words of any language, a line that leaves the card, and a pen that was pressed.
   const odd = { card: "tree", words: "Щастя & <b>здоров’я</b> 🎄", strokes: [{ ink: 6, size: 2, points: [{ x: -40, y: 1200 }, { x: 980, y: -300 }], pressures: [0.25, 1] }] };
   assert.deepEqual(readLink(writeLink(odd, "").url), { ...odd, whole: true });
+  // A pen that was pressed the same everywhere is as a mouse is, and one that reports more than there is counts as all.
+  const pressed = (pressures) => readLink(writeLink({ ...odd, strokes: [{ ...odd.strokes[0], pressures }] }, "").url).strokes[0].pressures;
+  assert.deepEqual([pressed([0.5, 0.5]), pressed([-1, 7])], [undefined, [0, 1]]);
 });
 
 test("a card's link that was sent on the first day is read for good", () => {
@@ -116,13 +119,22 @@ test("a card's link that was sent on the first day is read for good", () => {
 });
 
 test("a card's link that is no card, was cut off, or holds too much", () => {
-  for (const hash of ["", "#", "#doodl=abc", "#card=", "#card=tree", "#card=Tree.AQ", "#card=tree.a b"]) assert.equal(readLink(hash), undefined, hash);
-  const [sample] = SAMPLES["/christmas/"], { url } = writeLink(sample, "");
-  for (let end = "#card=tree.".length; end < url.length - 1; end++) {
-    const cut = readLink(url.slice(0, end));
-    assert.equal(cut.whole, false, `cut at ${end}`);
-    assert.ok(cut.strokes.length <= sample.strokes.length && cut.strokes.every(({ points }) => points.length > 0));
+  for (const hash of ["", "#", "#doodl=abc", "#card=", "#card=tree", "#card=Tree.AQ"]) assert.equal(readLink(hash), undefined, hash);
+  const [sample] = SAMPLES["/christmas/"], { url } = writeLink(sample, ""), all = readLink(url).strokes;
+  // The wish is at the front: 2 bytes, its letters, the number of strokes. From there on a cut link has all of it.
+  const afterWish = "#card=tree.".length + Math.ceil(((3 + sample.words.length) * 4) / 3);
+  let before = 0;
+  for (let end = "#card=tree.".length; end < url.length; end++) {
+    const { words, strokes, whole } = readLink(url.slice(0, end)), points = strokes.reduce((sum, stroke) => sum + stroke.points.length, 0);
+    assert.equal(whole, false, `cut at ${end}`);
+    if (end > afterWish) assert.equal(words, sample.words, `cut at ${end}`);
+    assert.ok(points >= before, `cut at ${end}: more of the link is never less of the drawing`);
+    assert.deepEqual(strokes.slice(0, -1), all.slice(0, Math.max(0, strokes.length - 1)), `cut at ${end}`);
+    before = points;
   }
+  assert.ok(before > 100);
+  // What a chat put behind it is no part of it.
+  for (const behind of [".", ")", "?x=1", "&fbclid=abc", " hello"]) assert.deepEqual(readLink(url + behind), readLink(url), behind);
   for (const junk of ["_____", "AQAB_w", "AgAA", "AQABB_-_____"]) assert.equal(readLink(`#card=tree.${junk}`).whole, false, junk);
   // Ink that wanders: first kept a little more loosely, then said to be long, then refused.
   const wander = (strokes) => ({ card: "tree", words: "", strokes: Array.from({ length: strokes }, (_, i) => ({ ink: 1, size: 0, points: Array.from({ length: 40 }, (_, k) => ({ x: 500 + (i % 9) * 40 + 9 * k + 2 * Math.sin(k * 2), y: 200 + i * 3 + 30 * Math.sin(k / 2) })) })) });
