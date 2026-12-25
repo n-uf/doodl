@@ -58,8 +58,8 @@ importers:
   apps/phone-pocket:
     dependencies:
       '@n-uf/phone-sim':
-        specifier: 26.12.2
-        version: 26.12.2(astro@7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(react@19.2.8)
+        specifier: 26.12.4
+        version: 26.12.4(astro@7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(react@19.2.8)
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -1293,8 +1293,8 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@n-uf/phone-sim@26.12.2':
-    resolution: {integrity: sha512-ZTQIG11GH3kimk4W8hNsaQCUb6z/Rsgqq1/1khNDAUe0SkBf2cxZUdNo0TJH/bCarEi/WSbIos6KPL8cS46pIQ==}
+  '@n-uf/phone-sim@26.12.4':
+    resolution: {integrity: sha512-lipW0ggAhaJD3hsN4AHb/6/z1/E9xoqj2yiZvNN5JVqqHazpeo3hEM2HVqfTo7i96x1U+z3/uPb6Sibn85vHyA==}
     peerDependencies:
       '@n-uf/motion': '>=26.12.20'
       astro: ^5.0.0 || ^6.0.0 || ^7.0.0
@@ -4516,7 +4516,7 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@n-uf/phone-sim@26.12.2(astro@7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(react@19.2.8)':
+  '@n-uf/phone-sim@26.12.4(astro@7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(react@19.2.8)':
     optionalDependencies:
       astro: 7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
       react: 19.2.8

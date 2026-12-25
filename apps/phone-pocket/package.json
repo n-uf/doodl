@@ -20,7 +20,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@n-uf/phone-sim": "26.12.2"
+    "@n-uf/phone-sim": "26.12.4"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
