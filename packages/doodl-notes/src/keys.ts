@@ -18,35 +18,10 @@
  * on layouts where the top row needs Shift for digits.
  */
 
-import { isEditableRegion, isFormControl } from "./text-flow";
+import { deepActive } from "./editable-guard";
 
-const NON_TEXT_INPUTS = new Set(["button", "checkbox", "radio", "submit", "reset", "image", "file", "range", "color"]);
-const TEXT_ROLES = new Set(["textbox", "searchbox", "combobox"]);
-
-/**
- * An element a person types into. `strict` also counts the inputs that are not typed into (a checkbox, a button
- * input): for the keys that act on a bare letter. The toggle leaves only real text fields alone.
- */
-export function isEditable(target: unknown, strict = true): boolean {
-  // A text node is judged by the element it sits in.
-  const element = target instanceof Element ? target : (target as Node | null | undefined)?.parentElement;
-  if (!element) return false;
-  if (element.localName === "input") {
-    return strict || !NON_TEXT_INPUTS.has(((element as HTMLInputElement).type || "text").toLowerCase());
-  }
-  if (isFormControl(element) || isEditableRegion(element)) return true;
-  if (TEXT_ROLES.has((element.getAttribute("role") ?? "").toLowerCase())) return true;
-  // A custom element that holds the focus while its insides are hidden (a closed shadow root) may well be a field. The
-  // focus is followed into open shadow roots, so a closed one inside an open root counts too.
-  return element.localName.includes("-") && element.shadowRoot === null && deepActive() === element;
-}
-
-/** The element that has the focus, followed into open shadow roots. */
-export function deepActive(): Element | null {
-  let active = document.activeElement;
-  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-  return active;
-}
+// (Rule 2 is in a file of its own, which the idle loader has too.)
+export { deepActive, isEditable } from "./editable-guard";
 
 /** Rule 1: nobody has the focus, or the overlay does. */
 export function focusIsOurs(host: Element, root: ShadowRoot): boolean {

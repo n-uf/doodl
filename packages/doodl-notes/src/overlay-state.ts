@@ -48,6 +48,13 @@ export interface MountOptions {
   addons?: readonly NotesAddon[];
 }
 
+/** Throws when `document` is given and is not one of the current window. */
+export function checkDocument(options: MountOptions): void {
+  if ((options.document ?? document).defaultView !== window) {
+    throw new Error("doodl-notes: mount({ document }) needs a document of the current window (the draw session listens on it), not an iframe's.");
+  }
+}
+
 /**
  * `highlighting`: waiting for the person to select text on the page. `importing`: the import panel is open (a file
  * picker and a field for pasted notes JSON). `viewing`: the list of notes, or one open note, is shown.
