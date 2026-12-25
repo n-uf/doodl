@@ -54,6 +54,28 @@
         "default": "./dist/shapes.cjs"
       }
     },
+    "./render": {
+      "@n-uf/source": "./src/entries/render.ts",
+      "import": {
+        "types": "./dist/render.d.ts",
+        "default": "./dist/render.mjs"
+      },
+      "require": {
+        "types": "./dist/render.d.cts",
+        "default": "./dist/render.cjs"
+      }
+    },
+    "./models": {
+      "@n-uf/source": "./src/entries/models.ts",
+      "import": {
+        "types": "./dist/models.d.ts",
+        "default": "./dist/models.mjs"
+      },
+      "require": {
+        "types": "./dist/models.d.cts",
+        "default": "./dist/models.cjs"
+      }
+    },
     "./text-layer": {
       "@n-uf/source": "./src/entries/text-layer.ts",
       "import": {

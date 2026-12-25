@@ -1,5 +1,5 @@
-import type { BaseShape, ShapeDef } from "../../contracts";
-import type { View } from "./paint";
+import type { BaseShape, ShapeDef, ShapeModel, ShapePainter } from "../../contracts";
+import type { View } from "./metrics";
 
 /** Paints a shape with nothing but the calls that the canvas of `/export` can write down as SVG. */
 export type SvgPaint<TShape extends BaseShape> = (ctx: CanvasRenderingContext2D, shape: TShape, view: View) => void;
@@ -16,6 +16,11 @@ export interface SvgCanvas extends CanvasRenderingContext2D {
  */
 export const SVG_PAINT: unique symbol = /* @__PURE__ */ Symbol.for("doodl.svgPaint");
 
-/** `defineShape` for a built-in shape. */
-export const defineBuiltIn = <TType extends string, TShape extends BaseShape<TType>>(def: ShapeDef<TType, TShape>): ShapeDef<TType, TShape> =>
-  ({ ...def, [SVG_PAINT]: def.render }) as ShapeDef<TType, TShape>;
+/**
+ * `defineShape` for a built-in shape, from its two halves. (They are two arguments and not one `{ ...model, render }`:
+ * esbuild keeps a spread among the arguments of a pure call, also when nobody uses the shape.)
+ */
+export const defineBuiltIn = <TType extends string, TShape extends BaseShape<TType>>(
+  model: ShapeModel<TType, TShape>,
+  { render }: ShapePainter<TType, TShape>
+): ShapeDef<TType, TShape> => ({ ...model, render, [SVG_PAINT]: render }) as ShapeDef<TType, TShape>;

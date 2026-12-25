@@ -5,7 +5,7 @@ import { defineConfig, type Options } from "tsup";
 type EsbuildPlugin = NonNullable<Options["esbuildPlugins"]>[number];
 
 /** One entry per subpath of `exports`: `src/entries/<name>.ts` is `dist/<name>`. */
-const ENTRIES = ["index", "shapes", "text-layer", "history", "keyboard", "effects", "export", "state"];
+const ENTRIES = ["index", "shapes", "render", "models", "text-layer", "history", "keyboard", "effects", "export", "state"];
 
 /**
  * (Every path starts at this file's folder, so the code is the same whatever folder the build is started in. The types

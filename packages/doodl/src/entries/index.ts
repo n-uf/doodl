@@ -8,6 +8,7 @@ export { generateShapeId } from "../kernel/ids";
 export { createSchema } from "../kernel/schema";
 export { ANNOTATION_STYLE, DEFAULT_STYLE, HIGHLIGHT_STYLE, REDACT_HIGHLIGHT_STYLE, REDACT_ZONE_STYLE } from "../kernel/styles";
 export { isSame } from "../kernel/transaction";
+export { transformBox } from "../shapes/common/box-geometry";
 export { createDoodl } from "../view/create-doodl";
 export { getHandleCursor, hitTestHandle } from "../view/handles";
 export { mountView } from "../view/mount-view";
