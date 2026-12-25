@@ -189,6 +189,12 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const canvas = el<HTMLCanvasElement>("canvas", { className: "draw", ...size });
   root.append(canvas);
 
+  /** Everything the session listens to goes with it. */
+  const gone = new AbortController();
+  const { signal } = gone;
+  /** On the window: before the page, and never in the way of its scrolling. */
+  const heard = { capture: true, passive: true, signal };
+
   // ── What is going on ──
   /** What a press off the marks does, see `OffMark`. */
   let offMark: OffMark = "none";
@@ -486,7 +492,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   // Capturing: the scroll of an element does not bubble, but a capturing listener on the window sees it (and the
   // page's own), so one listener serves the page and every scroller around a mark, for the session's life.
-  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("scroll", onScroll, heard);
 
   // ── Scroll rule 1 ──
   // Non-passive, for as long as the session lives: it cancels the wheel during a stroke, and forwards it otherwise.
@@ -508,7 +514,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (scroller.scrollLeft !== x || scroller.scrollTop !== y) return event.preventDefault();
     }
   };
-  canvas.addEventListener("wheel", onWheel, { passive: false });
+  canvas.addEventListener("wheel", onWheel, { passive: false, signal });
 
   // ── The press, and the end of a gesture ──
   /** The press that is going on does not take the focus (a comment being typed keeps its caret). */
@@ -583,7 +589,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (byTouch && event.button === 0 && !edit && !stroke) onTap(event);
     if (keepsFocus) event.preventDefault();
   };
-  canvas.addEventListener("mousedown", onMouseDown);
+  canvas.addEventListener("mousedown", onMouseDown, { signal });
 
   /** After the view has read an event: what the gesture that ended in it means for the notes. */
   const settle = (): void => {
@@ -602,14 +608,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   // (Registered after the view's own on the same element, so each runs after it. `pointermove`: a release that nobody saw, outside
   // the window, is found out by the next move, and the view ends its gesture then; see `onMove` too.)
-  const after = ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"] as const;
   const onAfter = (event: PointerEvent): void => {
     settle();
     if (event.type !== "pointerdown") return;
     byTouch = event.pointerType === "touch" || event.pointerType === "pen";
     if (!destroyed) setCursor();
   };
-  for (const type of after) canvas.addEventListener(type, onAfter);
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"] as const) canvas.addEventListener(type, onAfter, { signal });
 
   // The pointer, while the marks are shown for editing: the cursor of what it is over, and what the canvas takes.
   const onMove = (event: MouseEvent): void => {
@@ -624,7 +629,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (editing()) route();
     setCursor();
   };
-  window.addEventListener("mousemove", onMove, { capture: true, passive: true });
+  window.addEventListener("mousemove", onMove, heard);
   const onPress = (event: MouseEvent): void => {
     down = event.buttons !== 0;
   };
@@ -635,8 +640,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     down = false;
     if (editing()) route();
   };
-  window.addEventListener("mousedown", onPress, { capture: true, passive: true });
-  window.addEventListener("mouseup", onRelease, { capture: true, passive: true });
+  window.addEventListener("mousedown", onPress, heard);
+  window.addEventListener("mouseup", onRelease, heard);
 
   const onResize = (): void => {
     size = viewportSize();
@@ -644,7 +649,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     // The page may have reflowed: the marks shown for editing follow their content (the notes layer places first).
     if (editing()) onScroll();
   };
-  window.addEventListener("resize", onResize, { passive: true });
+  window.addEventListener("resize", onResize, { passive: true, signal });
   setCursor();
 
   return {
@@ -700,14 +705,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (destroyed) return;
       destroyed = true;
       if (frame) window.cancelAnimationFrame(frame);
-      canvas.removeEventListener("wheel", onWheel);
-      canvas.removeEventListener("mousedown", onMouseDown);
-      for (const type of after) canvas.removeEventListener(type, onAfter);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("mousemove", onMove, true);
-      window.removeEventListener("mousedown", onPress, true);
-      window.removeEventListener("mouseup", onRelease, true);
-      window.removeEventListener("resize", onResize);
+      gone.abort();
       view.destroy();
       doc.destroy();
       canvas.remove();
