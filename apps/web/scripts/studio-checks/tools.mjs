@@ -176,10 +176,10 @@ async function byFinger(run, pdf) {
     const [left, right] = [words.x + 6, words.x + words.width - 6];
     const marked = await withTool("text-highlight", () => drag([[left, words.y], [right, words.y]], 80));
     const width = (shape) => shape.rects.reduce((most, r) => Math.max(most, r.width), 0);
-    ok(`${where}: Marker marks the words it goes over`, marked.heard.byFinger && marked.top === 0 && marked.shapes.length === 1 && marked.shapes[0].type === "text-highlight" && width(marked.shapes[0]) > 0.7 * (right - left) * unit, told(marked));
+    ok(`${where}: Marker marks the words it goes over`, marked.heard.byFinger && marked.top === 0 && marked.shapes.length === 1 && marked.shapes[0].type === "text-markup" && marked.shapes[0].kind === "highlight" && width(marked.shapes[0]) > 0.7 * (right - left) * unit, told(marked));
     await picture(page, `tools-${pdf ? "pdf" : "web"}`);
     const middle = (left + right) / 2;
-    const cut = await withTool("text-unhighlight", () => drag([[middle - 22, words.y], [middle + 22, words.y]], 80));
+    const cut = await withTool("text-erase", () => drag([[middle - 22, words.y], [middle + 22, words.y]], 80));
     ok(`${where}: Eraser takes the middle out of it`, cut.heard.byFinger && cut.shapes.length === 2 && cut.shapes.every((s) => width(s) < width(marked.shapes[0])), told(cut));
     await undoAll();
   }
