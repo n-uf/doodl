@@ -18,7 +18,7 @@ const ANCHORS: Partial<Record<CanvasTextAlign, string>> = { left: "start", cente
 
 /** A line of letters as a `<text>`: they have no path. The font is one that says all of it, "italic bold 16px Arial", as a text shape's does. */
 function lettersAt({ font, textAlign, textBaseline }: CanvasRenderingContext2D, x: number, y: number): Attributes {
-  const [, style, weight, size, family] = /^(.*?) (.*?) (\S+)px (.*)$/s.exec(font ?? "") ?? [];
+  const [, style, weight, size, family] = /^(.*?) (.*?) (\S+)px (.*)$/s.exec(font) ?? [];
   const anchor = ANCHORS[textAlign];
   if (size === undefined || !anchor || textBaseline !== "middle") throw new Error("doodl: letters with this font, alignment or baseline cannot be written as SVG");
   return {
@@ -49,6 +49,9 @@ const INITIAL = {
   shadowBlur: 0,
   shadowOffsetX: 0,
   shadowOffsetY: 0,
+  font: "10px sans-serif",
+  textAlign: "start",
+  textBaseline: "alphabetic",
 } as const;
 const SETTINGS = Object.keys(INITIAL) as (keyof typeof INITIAL)[];
 

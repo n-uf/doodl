@@ -4,6 +4,7 @@ import type { BaseShape, ShapeRenderContext, TextMeasurer } from "../contracts";
 import { toCanvasBlob, toSVG } from "../entries/export";
 import { createDocument, createSchema, defineShape, extendBehavior } from "../entries/index";
 import { createRect, rectShape } from "../entries/shapes";
+import { SVG_PAINT } from "../shapes/common/built-in";
 
 interface TileShape extends BaseShape<"tile"> {
   readonly x: number;
@@ -86,6 +87,30 @@ describe("toSVG", () => {
     const written = (type: string): string => toSVG([{ ...rect, type }] as never, createSchema(defs as never)).replace(/^<svg[^>]*>|<\/svg>$/g, "");
     expect(written("rect")).toBe(`<path fill="#f00" fill-opacity="1" d="M0 0L10 0L10 10L0 10Z"/>`);
     expect([written("own"), written("silent"), written("loud")]).toEqual([written("rect"), "", "<b/>"]);
+  });
+
+  it("gives a renderer a canvas whose `restore` puts the font, the alignment and the baseline back", () => {
+    const read = ({ font, textAlign, textBaseline }: CanvasRenderingContext2D): string[] => [font, textAlign, textBaseline];
+    const states: string[][] = [];
+    const render = (ctx: CanvasRenderingContext2D): void => {
+      states.push(read(ctx));
+      ctx.save();
+      Object.assign(ctx, { font: "normal bold 20px serif", textAlign: "left", textBaseline: "middle" });
+      ctx.save();
+      Object.assign(ctx, { font: "italic normal 8px Arial", textAlign: "right", textBaseline: "top" });
+      ctx.restore();
+      states.push(read(ctx));
+      ctx.fillText("a", 1, 2);
+      ctx.restore();
+      states.push(read(ctx));
+    };
+    const letters = { ...rectShape, type: "letters" as const, [SVG_PAINT]: render };
+    const shape = { ...createRect({ x: 0, y: 0, width: 10, height: 10 }), type: "letters" };
+    const svg = toSVG([shape] as never, createSchema([letters] as never));
+    // (what a canvas has before anybody sets it)
+    const initial = ["10px sans-serif", "start", "alphabetic"];
+    expect(states).toEqual([initial, ["normal bold 20px serif", "left", "middle"], initial]);
+    expect(svg).toContain(`font-family="serif" font-size="20" font-weight="bold" font-style="normal" text-anchor="start"`);
   });
 
   it("measures text with what it is given", () => {
