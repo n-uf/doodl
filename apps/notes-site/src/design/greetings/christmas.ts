@@ -15,7 +15,7 @@ const tree: Picture = {
   hint: dashes("M500 44L522 96 578 100 535 136 549 190 500 160 451 190 465 136 422 100 478 96Z") + says(800, 300, "Decorate me") + arrow([780, 330], [764, 410], [664, 432]),
 };
 
-const ball = (y: number, r: number) => `${paper(disc(0, y, r), "#d5dff8")}<circle cx="${-r * 0.07}" cy="${y - r * 0.07}" r="${r * 0.92}" fill="#fff"/>`;
+export const ball = (y: number, r: number) => `${paper(disc(0, y, r), "#d5dff8")}<circle cx="${-r * 0.07}" cy="${y - r * 0.07}" r="${r * 0.92}" fill="#fff"/>`;
 const snowman: Picture = {
   scene: [
     sky(["#0b3d4d", "#0f4c5e", "#145d70", "#1b7083", "#268496"], 500, 380),
@@ -28,10 +28,8 @@ const snowman: Picture = {
   hint: says(786, 214, "I can’t see") + says(786, 268, "a thing") + arrow([708, 296], [666, 372], [598, 388]) + dashes("M388 304H612M420 300V170H580V300"),
 };
 
-const deer: Picture = {
-  scene: [
-    sky(["#3a1536", "#4a1b43", "#5e2452", "#743064", "#8d3f78"], 500, 470),
-    stars([[90, 160, 0.8], [170, 560, 0.6], [880, 130, 0.7], [930, 520, 0.8], [840, 700, 0.5], [120, 760, 0.6]], "#ffe3f1"),
+/** The reindeer, up to the neck: what it wears there is the card's own. */
+export const reindeer = [
     paper("M262 1040C270 880 350 800 500 800S730 880 738 1040Z", "#87502c"),
     paper("M338 500C268 480 206 498 158 548C220 600 300 604 356 566Z", "#9a5f36") + `<path d="M322 520C278 510 236 520 204 548C246 574 300 578 336 556Z" fill="#e2a9a0"/>`,
     paper("M662 500C732 480 794 498 842 548C780 600 700 604 644 566Z", "#9a5f36") + `<path d="M678 520C722 510 764 520 796 548C754 574 700 578 664 556Z" fill="#e2a9a0"/>`,
@@ -42,23 +40,30 @@ const deer: Picture = {
     `<path d="M396 556Q420 540 446 552M604 556Q580 540 554 552" fill="none" stroke="#6b3c1f" stroke-width="9" stroke-linecap="round"/>`,
     paper("M500 700C540 700 562 720 562 744S536 792 500 792 438 768 438 744 460 700 500 700Z", "#e5343f", 0.5) + `<ellipse cx="482" cy="724" rx="15" ry="9" fill="#fff" fill-opacity=".55" transform="rotate(-18 482 724)"/>`,
     `<path d="M452 826Q500 858 548 826" fill="none" stroke="#6b3c1f" stroke-width="8" stroke-linecap="round"/>`,
+].join("");
+export const antlers = "M430 416C410 330 350 300 330 190M372 300C320 296 280 270 262 220M350 250C340 210 350 170 372 140M570 416C590 330 650 300 670 190M628 300C680 296 720 270 738 220M650 250C660 210 650 170 628 140";
+const deer: Picture = {
+  scene: [
+    sky(["#3a1536", "#4a1b43", "#5e2452", "#743064", "#8d3f78"], 500, 470),
+    stars([[90, 160, 0.8], [170, 560, 0.6], [880, 130, 0.7], [930, 520, 0.8], [840, 700, 0.5], [120, 760, 0.6]], "#ffe3f1"), reindeer,
     paper("M306 908C420 960 580 960 694 908L716 966C590 1026 410 1026 284 966Z", "#2f9a68"), `<path d="M360 930L348 990M430 948L424 1004M500 952V1010M570 948L576 1004M640 930L652 990" stroke="#fff" stroke-width="9" stroke-opacity=".8"/>`,
   ].join(""),
-  hint: dashes("M430 416C410 330 350 300 330 190M372 300C320 296 280 270 262 220M350 250C340 210 350 170 372 140M570 416C590 330 650 300 670 190M628 300C680 296 720 270 738 220M650 250C660 210 650 170 628 140") + says(500, 92, "I had antlers yesterday"),
+  hint: dashes(antlers) + says(500, 92, "I had antlers yesterday"),
 };
 
 const stocking = "M0 0H128V196C130 222 146 236 176 246C226 264 226 340 166 340H66C22 340 0 316 0 274Z";
 const sock = (color: string, toe: string) => `${paper(stocking, color)}<path d="M0 262V274C0 316 22 340 66 340H92C70 300 40 274 0 262Z" fill="${toe}"/><path d="M176 246C226 264 226 340 166 340H150C176 316 184 280 176 246Z" fill="${toe}"/>${paper(sheet(-13, -18, 154, 70, 16), "#fff8ea", 0.5)}`;
 const bricks = Array.from({ length: 13 }, (_, row) => { const y = 336 + row * 54, off = row % 2 ? 0 : 62; return `M130 ${y}H870${Array.from({ length: 7 }, (_, i) => { const x = 130 + off + i * 124; return x > 130 && x < 870 ? `M${x} ${y}V${Math.min(y + 54, 1000)}` : ""; }).join("")}`; }).join("");
-const socks: Picture = {
-  scene: [
+/** A fire, and a shelf over it with something that hangs there. */
+export const fireside = (hung: string) => [
     `<rect width="1000" height="1000" fill="#1c5560"/>`, `<path d="M0 0V1000M100 0V1000M200 0V1000M300 0V1000M400 0V1000M500 0V1000M600 0V1000M700 0V1000M800 0V1000M900 0V1000" stroke="#236672" stroke-width="34" transform="translate(50 0)"/>`,
     paper("M130 300H870V1040H130Z", "#a2412f"), `<path d="${bricks}" stroke="#7f2e21" stroke-width="6" fill="none"/>`,
     paper("M270 1040V660C270 560 370 520 500 520S730 560 730 660V1040Z", "#2a1224", 0.3),
     paper("M350 1040C320 930 390 900 400 800C450 840 460 870 470 900C490 830 470 760 520 690C540 780 610 800 610 890C625 870 630 850 632 830C680 900 680 980 650 1040Z", "#f0672f", 0.4), paper("M410 1040C390 970 440 940 446 890C480 920 484 940 490 960C510 920 506 880 526 840C540 900 586 930 580 1040Z", "#ffc53a", 0.4), `<path d="M470 1040C462 1000 490 980 496 950C520 980 534 1000 528 1040Z" fill="#fff1b8"/>`,
-    put(180, 356, 1, sock("#d9353f", "#fff8ea"), 3), put(424, 356, 1, sock("#f2b632", "#d9353f")), put(668, 356, 1, sock("#2f9a68", "#fff8ea"), -3),
-    paper("M84 268H916V344H84Z", "#8a4c2a"), paper("M56 236H944V288H56Z", "#b26a3c", 0.6),
-  ].join(""),
+    hung, paper("M84 268H916V344H84Z", "#8a4c2a"), paper("M56 236H944V288H56Z", "#b26a3c", 0.6),
+].join("");
+const socks: Picture = {
+  scene: fireside(put(180, 356, 1, sock("#d9353f", "#fff8ea"), 3) + put(424, 356, 1, sock("#f2b632", "#d9353f")) + put(668, 356, 1, sock("#2f9a68", "#fff8ea"), -3)),
   hint: says(500, 88, "Nobody has filled us yet") + arrow([300, 118], [262, 160], [256, 214]) + arrow([500, 118], [494, 160], [496, 214]) + arrow([700, 118], [742, 160], [746, 214]),
 };
 
