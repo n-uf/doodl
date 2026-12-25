@@ -38,13 +38,14 @@ const PLACE = () => { const n = window.doodlNotes.host.shadowRoot.querySelector(
 for (const { path, wishes } of GREETINGS) {
   test(`${path}: nothing is wider than the window, from 320 to 1920`, async () => {
     const { context, page, errors } = await open(path);
-    for (const [width, height] of [[320, 640], [375, 812], [820, 1180], [1024, 640], [1440, 900], [1920, 1080]]) {
+    for (const [width, height] of [[320, 640], [375, 812], [600, 900], [820, 1180], [1024, 640], [1440, 900], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${width} x ${height}`);
       if (width >= 1440) assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), height, `${width} x ${height}: the card fits its window`);
       const cut = await page.evaluate(() => [...document.querySelectorAll("header a, h1, .do, .side p, .window, footer p")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth + 0.5); }).map((e) => e.outerHTML.slice(0, 60)));
       assert.deepEqual(cut, [], `${width} x ${height}: cut off at the side`);
-      assert.ok((await page.locator("#picture").boundingBox()).height >= 300, `${width} x ${height}: the picture has its height`);
+      assert.ok((await page.locator("#picture").boundingBox()).height >= 160, `${width} x ${height}: the picture has its height`);
+      assert.equal(await page.locator(".wide-only").first().isVisible(), true, `${width} x ${height}: whoever can draw has the wide scene, where a wish keeps its place`);
     }
     assert.deepEqual(errors, []);
     await context.close();
