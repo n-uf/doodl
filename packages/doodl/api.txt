@@ -31,6 +31,7 @@ value paintShapes
 value resolveBehavior
 value rotatePoint
 value selectTool
+value transformBox
 value unionBounds
 type BaseShape
 type Bounds
@@ -113,6 +114,41 @@ type RectShape
 type TextMarkupShape
 type TextShape
 
+## ./render
+value createRenderer
+value definePainter
+value drawingPainters
+value ellipsePainter
+value freehandPainter
+value linePainter
+value organicMarker
+value polygonPainter
+value rectPainter
+value standardPainters
+value textMarkupPainter
+value textPainter
+type OrganicMarkerSettings
+type PaintOptions
+type ShapePainter
+type ShapeRenderContext
+type ShapeRenderer
+
+## ./models
+value createModelSchema
+value defineModel
+value drawingModels
+value ellipseModel
+value freehandModel
+value lineModel
+value polygonModel
+value rectModel
+value standardModels
+value textMarkupModel
+value textModel
+type AnyShapeModel
+type ModelSchema
+type ShapeModel
+
 ## ./text-layer
 value bindTextLayer
 value createTextLayerIndex
@@ -143,6 +179,7 @@ value isEditableKeyboardTarget
 type KeyboardOptions
 
 ## ./effects
+value createEffects
 value effectsPlugin
 value halo
 value locateFlash
@@ -167,6 +204,7 @@ value STATE_VERSION
 value migrateV1Shapes
 value migrateV1State
 value parseState
+value parseV2State
 value repairState
 value serializeState
 value validateShapes
