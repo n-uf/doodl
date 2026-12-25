@@ -1,21 +1,10 @@
 import type { Bounds, SubtractRectsOptions } from "../contracts";
+import { hullOf, onOneLine, sharedWidth } from "./rects";
 
 const right = (rect: Bounds): number => rect.x + rect.width;
-const bottom = (rect: Bounds): number => rect.y + rect.height;
-
-/** Two boxes are on one line when they share half the height of the lower one, so it does not depend on the zoom. */
-const onOneLine = (a: Bounds, b: Bounds): boolean =>
-  Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y) >= Math.min(a.height, b.height) / 2;
 
 /** Whether two boxes of a line overlap, or are apart by less than a letter's side bearing: a tenth of their height. */
-const areJoined = (a: Bounds, b: Bounds): boolean =>
-  Math.max(a.x, b.x) - Math.min(right(a), right(b)) <= Math.min(a.height, b.height) / 10;
-
-const hull = (a: Bounds, b: Bounds): Bounds => {
-  const x = Math.min(a.x, b.x);
-  const y = Math.min(a.y, b.y);
-  return { x, y, width: Math.max(right(a), right(b)) - x, height: Math.max(bottom(a), bottom(b)) - y };
-};
+const areJoined = (a: Bounds, b: Bounds): boolean => sharedWidth(a, b) >= -Math.min(a.height, b.height) / 10;
 
 /** Whether a box of one markup would join with a box of the other. */
 export const rectsTouch = (a: readonly Bounds[], b: readonly Bounds[]): boolean =>
@@ -29,14 +18,14 @@ export const mergeHighlightRects: (rects: readonly Bounds[]) => readonly Bounds[
     const line = lines.find(({ box }) => onOneLine(box, rect));
     if (line) {
       line.rects.push(rect);
-      line.box = hull(line.box, rect);
+      line.box = hullOf([line.box, rect]);
     } else lines.push({ box: rect, rects: [rect] });
   }
   return lines.flatMap((line) => {
     const merged: Bounds[] = [];
     for (const rect of line.rects.sort((a, b) => a.x - b.x)) {
       const last = merged[merged.length - 1];
-      if (last && areJoined(last, rect)) merged[merged.length - 1] = hull(last, rect);
+      if (last && areJoined(last, rect)) merged[merged.length - 1] = hullOf([last, rect]);
       else merged.push(rect);
     }
     return merged;
