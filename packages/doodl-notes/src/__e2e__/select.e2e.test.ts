@@ -878,7 +878,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect(await redo(page).getAttribute("aria-disabled")).toBe("true");
     // A press on a greyed button does nothing. (Forced, as it is greyed, so it does not wait for the button to stand still:
     // the bar slides for 200 ms when the adding ends, and Undo would be where Redo was. The slide has begun by now.)
-    await page.locator(".dock").evaluate((bar) => Promise.all(bar.getAnimations().map((slide) => slide.finished)));
+    await page.locator(".dock").evaluate((bar) => Promise.allSettled(bar.getAnimations().map((slide) => slide.finished)));
     await redo(page).click({ force: true });
     expect((await notes(page)).length).toBe(1);
   });
