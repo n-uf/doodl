@@ -55,7 +55,29 @@ describe("a freehand stroke", () => {
   });
 
   it("can be a dot, and can have no points", () => {
-    expect(paintedBy(ink({ points: [{ x: 5, y: 5 }] }))[0]!.parts[0]!.length).toBeGreaterThan(1);
+    const dot = ink({ points: [{ x: 5, y: 5 }], style: { fill: "none", stroke: "#00f", strokeOpacity: 0.5, strokeWidth: 4 } });
+    const [painted] = paintedBy(dot);
+    expect(painted).toMatchObject({ op: "fill", state: { fillStyle: "#00f", globalAlpha: 0.5 } });
+    const pts = painted!.parts[0]!;
+    expect(pts.length).toBeGreaterThan(1);
+    const xs = pts.map(({ x }) => x);
+    const ys = pts.map(({ y }) => y);
+    expect(Math.min(...xs)).toBeCloseTo(3);
+    expect(Math.max(...xs)).toBeCloseTo(7);
+    expect(Math.min(...ys)).toBeCloseTo(3);
+    expect(Math.max(...ys)).toBeCloseTo(7);
+    for (const p of pts) expect(Math.hypot(p.x - 5, p.y - 5)).toBeCloseTo(2);
+    // respects minStrokePx, styleMode and unstroked styles
+    const [minDot] = paintedBy(ink({ points: [{ x: 5, y: 5 }], style: { stroke: "#000", strokeWidth: 1 } }), { minStrokePx: 6, scale: 1, styleMode: "muted" });
+    expect(minDot).toMatchObject({ op: "fill", state: { globalAlpha: 0.5 } });
+    expect(Math.max(...minDot!.parts[0]!.map(({ x }) => x)) - Math.min(...minDot!.parts[0]!.map(({ x }) => x))).toBeCloseTo(6);
+    expect(paintedBy(ink({ points: [{ x: 5, y: 5 }], style: { stroke: "none", strokeWidth: 4 } }))).toEqual([]);
+    expect(paintedBy(ink({ points: [{ x: 5, y: 5 }], style: { stroke: "#000", strokeWidth: 0 } }))).toEqual([]);
+    // toSVG emits a filled path of diameter w (radius 2)
+    const svg = toSVG([dot], schema);
+    expect(svg).toContain('fill="#00f"');
+    expect(svg).toContain('fill-opacity="0.5"');
+    expect(svg).toContain("A2 2");
     expect(hit(ink({ points: [{ x: 5, y: 5 }] }), 6, 6).hit).toBe(true);
     const none = ink({ points: [] });
     expect(paintedBy(none)).toEqual([]);

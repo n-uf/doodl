@@ -1,5 +1,5 @@
 import type { FreehandShape, Point, ShapePainter } from "../../contracts";
-import type { Trace, View } from "../common/metrics";
+import { strokeWidthOf, type Trace, type View } from "../common/metrics";
 import { paint, traceBox } from "../common/paint";
 import { type PathPoint, pathPoints } from "../common/path-points";
 import { boxOf, pressedWidth, trace } from "./outline";
@@ -62,7 +62,11 @@ function render(ctx: CanvasRenderingContext2D, shape: FreehandShape, view: View)
     (pen) => {
       if (closed) pen.fill(trace(shape));
       if (halfWidth) pen.stroke(traceRibbon(pathPoints(trace(shape)), halfWidth), { width: 0 });
-      else pen.stroke(trace(shape));
+      else if (shape.points.length === 1) {
+        const w = strokeWidthOf(style, view);
+        const [p] = shape.points;
+        if (w && p) pen.stroke(traceBox({ cx: p.x, cy: p.y, width: w, height: w, rotation: 0 }, Infinity), { width: 0 });
+      } else pen.stroke(trace(shape));
     },
     0,
     isLinear ? "butt" : "round",
