@@ -24,6 +24,11 @@ describe("the overlay's style sheet", () => {
     expect(await script.minifyCss(css)).toBe('.a::after{content:"a  b; /* c */";--x:0 0 4px rgba(128, 128, 128, .2)}.b,.c>.d{color:red}.a{color:blue}');
   });
 
+  it("keeps the space that is all of a custom property's value: without it the declaration would have none", async () => {
+    const css = `.a {\n  --x: ;\n  --y: 1px;\n  --z: ;\n}\n`;
+    expect(await script.minifyCss(css)).toBe(".a{--x: ;--y:1px;--z: }");
+  });
+
   it("does not take a sheet that a raw template cannot hold", async () => {
     await expect(script.cssModule('.a::after{content:"`"}')).rejects.toThrow("cannot be in the sheet");
   });
