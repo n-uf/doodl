@@ -10,3 +10,12 @@ export function el<T extends HTMLElement>(tag: string, props: Partial<T> = {}, .
   element.append(...children);
   return element;
 }
+
+/** Set some attributes of an element (`role`, `aria-label` and the like; null takes one off), and give the element back. */
+export function attrs<T extends Element>(element: T, map: Record<string, string | null>): T {
+  for (const [name, value] of Object.entries(map)) {
+    if (value === null) element.removeAttribute(name);
+    else element.setAttribute(name, value);
+  }
+  return element;
+}

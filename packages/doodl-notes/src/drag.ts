@@ -19,7 +19,7 @@
  *   and clamped again when the window is resized.
  */
 
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { icon } from "./icons";
 
 /** How far a press has to move before it is a drag (px). */
@@ -232,12 +232,12 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
  * it; on the dock's (`resets`), Home and Enter put it back.
  */
 export function gripFor(label: string, resets = false): HTMLSpanElement {
-  const made = el<HTMLSpanElement>("span", { className: "grip", tabIndex: 0 }, icon("grip", 20));
-  made.setAttribute("role", "button");
-  made.setAttribute("aria-label", label);
-  made.setAttribute("aria-keyshortcuts", `ArrowLeft ArrowRight ArrowUp ArrowDown${resets ? " Home Enter" : ""}`);
-  made.title = `${label} (drag, or use the arrow keys${resets ? "; Home puts it back" : ""})`;
-  return made;
+  const title = `${label} (drag, or use the arrow keys${resets ? "; Home puts it back" : ""})`;
+  return attrs(el<HTMLSpanElement>("span", { className: "grip", tabIndex: 0, title }, icon("grip", 20)), {
+    role: "button",
+    "aria-label": label,
+    "aria-keyshortcuts": `ArrowLeft ArrowRight ArrowUp ArrowDown${resets ? " Home Enter" : ""}`,
+  });
 }
 
 /** A press on this element is on something to press, not on empty frame: a button, a field, a link. */

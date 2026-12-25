@@ -29,7 +29,7 @@
  */
 
 import { gripFor, movable } from "./drag";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import type { Note } from "./notes";
 import { pressSwatch, swatches } from "./palette";
 import { clearOf, draftLine, isApple, placeNear } from "./ui";
@@ -161,7 +161,6 @@ export function commentForm(options: CommentFormOptions): CommentField {
     placeholder: "What should change here?",
     value: options.value ?? "",
   });
-  field.setAttribute("aria-label", "Comment");
   // The overlay itself reads left to right on every page; what is typed takes the direction of its own text.
   field.dir = "auto";
   // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
@@ -173,7 +172,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
     id: `doodl-notes-keys-${++described}`,
     textContent: `${inline ? "Escape stops editing" : "Escape closes this box"}, and so does ${control}+Enter. What you type is saved as you type.`,
   });
-  field.setAttribute("aria-describedby", note.id);
+  attrs(field, { "aria-label": "Comment", "aria-describedby": note.id });
 
   const value = (): string => field.value.trim();
   /** The comment the note has, as far as this field knows: what was handed to `onChange` last, or came from elsewhere since. */

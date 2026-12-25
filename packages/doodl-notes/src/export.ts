@@ -10,7 +10,7 @@
 
 import { resolveTargets } from "./anchor";
 import { buildAgentBrief } from "./agent-brief";
-import { el } from "./dom";
+import { attrs, el } from "./dom";
 import { toMarks } from "./marks";
 import { serializeNotes } from "./notes";
 import type { NotesDocument } from "./notes";
@@ -78,8 +78,7 @@ export async function copyText(root: ShadowRoot, text: string | Promise<string>)
   } catch {
     // Fall through to the old way.
   }
-  const field = el<HTMLTextAreaElement>("textarea", { value: text });
-  field.setAttribute("aria-hidden", "true");
+  const field = attrs(el<HTMLTextAreaElement>("textarea", { value: text }), { "aria-hidden": "true" });
   field.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
   root.append(field);
   try {

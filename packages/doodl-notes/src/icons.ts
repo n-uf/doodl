@@ -5,6 +5,8 @@
  * Trusted Types for HTML does not block it.
  */
 
+import { attrs } from "./dom";
+
 type Part = Record<string, string>;
 
 const path = (d: string): Part => ({ tag: "path", d });
@@ -61,12 +63,8 @@ const NS = "http://www.w3.org/2000/svg";
 
 /** An icon as an element (a fresh one each call). `size` is the drawn size in px (20 by default). */
 export function icon(name: IconName, size = 20): SVGElement {
-  const svg = document.createElementNS(NS, "svg");
-  const set = (target: Element, attrs: Record<string, string>): void => {
-    for (const [key, value] of Object.entries(attrs)) target.setAttribute(key, value);
-  };
   const half = name === "grip";
-  set(svg, {
+  const svg = attrs(document.createElementNS(NS, "svg"), {
     viewBox: half ? "0 0 10 20" : "0 0 20 20",
     width: String(half ? size / 2 : size),
     height: String(size),
@@ -78,10 +76,6 @@ export function icon(name: IconName, size = 20): SVGElement {
     "aria-hidden": "true",
     focusable: "false",
   });
-  for (const { tag, ...attrs } of PARTS[name] as Part[]) {
-    const part = document.createElementNS(NS, tag as string);
-    set(part, attrs);
-    svg.append(part);
-  }
+  svg.append(...(PARTS[name] as Part[]).map(({ tag, ...rest }) => attrs(document.createElementNS(NS, tag as string), rest)));
   return svg;
 }
