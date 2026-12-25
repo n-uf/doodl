@@ -242,13 +242,15 @@ async function make() {
   /* ---------- the sheets: the wishes, the stickers, a text, the signature. One is open at a time, over the card. ---------- */
   const openers = all("[aria-controls]"), sheetOf = (opener) => $(opener.getAttribute("aria-controls"));
   let opened;
+  /** On a phone the tray is under the picture: what comes from it is drawn where it can be seen. */
+  const inSight = () => picture.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
   function fold(back = false) { if (!opened) return; const opener = opened; opened = undefined; sheetOf(opener).inert = true; opener.setAttribute("aria-expanded", "false"); if (back) opener.focus({ preventScroll: true }); }
   function unfold(opener) {
     if (opened === opener) return fold(); fold(); opened = opener; const sheet = sheetOf(opener); sheet.inert = false; opener.setAttribute("aria-expanded", "true");
-    if (sheet.id === "typing") ready(); if (sheet.id === "signing") signing(); if (sheet.id === "ideas") dress();
-    // (Not the name on a phone: its keyboard would cover the field that is there to be signed.)
+    if (sheet.id === "typing") ready(); if (sheet.id === "signing") signing(); if (sheet.id === "ideas") { dress(); inSight(); }
+    // (Not the name on a phone: its keyboard would cover the field that is there to be signed. And not the first idea: its ring would look as if it was taken.)
     const seen = (what) => [...sheet.querySelectorAll(what)].find(isSeen);
-    (finger && sheet.id === "signing" ? sheet : (seen("[aria-current], [data-first]") ?? seen("button"))).focus({ preventScroll: true });
+    (finger && sheet.hasAttribute("tabindex") ? sheet : (seen("[aria-current], [data-first]") ?? seen("button"))).focus({ preventScroll: true });
   }
   for (const opener of openers) opener.addEventListener("click", () => unfold(opener));
   // A press beside a sheet, the focus that goes elsewhere, or Escape folds it. (On the picture that press does no more.)
@@ -277,7 +279,7 @@ async function make() {
   /* A sticker or a text comes to the middle of the card and is in hand: it can be moved, resized and turned at once. */
   let count = 0;
   const place = () => { count++; return { x: 500 + 130 * Math.sin(count * 2.4), y: 400 + 110 * Math.cos(count * 2.4) }; };
-  function lay(shape, label) { if (chosenPen() === "rubber") { lieReady(); hold(); } doc.transact(label, (tx) => { tx.add(card.value, shape); tx.select([shape.id]); }, { origin: "user" }); }
+  function lay(shape, label) { if (chosenPen() === "rubber") { lieReady(); hold(); } doc.transact(label, (tx) => { tx.add(card.value, shape); tx.select([shape.id]); }, { origin: "user" }); inSight(); }
   for (const button of all("#stickers button")) button.addEventListener("click", () => { const art = Number(button.value); lay(createSticker(art, { ...place(), turn: ((count * 7) % 5) * 5 - 10 }), "Sticker"); fold(true); });
 
   const type = $("type"); let editing;
