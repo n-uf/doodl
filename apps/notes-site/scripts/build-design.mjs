@@ -97,7 +97,7 @@ export async function buildDesign() {
     if (name === "sim.js") code = point(code, name, "./pane.html", `/_design/${panePage}`, 2);
     await add(`home/${name}`, code);
   }
-  for (const name of await scripts(join(design, "install"))) await add(`install/${name}`, await minify(join(design, "install", name)));
+  for (const folder of ["install", "greetings"]) for (const name of await scripts(join(design, folder))) await add(`${folder}/${name}`, await minify(join(design, folder, name)));
   await writeFile(join(out, "_design/manifest.json"), `${JSON.stringify(manifest, null, 1)}\n`);
 
   for (const file of tool) await copyFile(file, join(out, file.slice(file.lastIndexOf("/") + 1)));
