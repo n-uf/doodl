@@ -30,16 +30,17 @@ async function receive(card) {
 
 /* ---------- a card to make ---------- */
 async function make() {
-  const KEY = `doodl-cards:${location.pathname}`, undo = $("undo"), clear = $("clear"), finger = !matchMedia("(hover: hover) and (pointer: fine)").matches;
-  /** What was made here before, so that a reload loses nothing: the card, the wish, the signature, and each card's picture as in a link. */
-  const stored = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } }; // (nothing is kept, or it cannot be read)
+  const KEY = `doodl-cards:${location.pathname}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), clear = $("clear"), finger = !matchMedia("(hover: hover) and (pointer: fine)").matches;
+  /** What was made here before, so that a reload loses nothing: the card, the wish, and each card's picture as in a link. The signature is one for both pages. */
+  const stored = (key = KEY) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } }; // (nothing is kept, or it cannot be read)
   const kept = stored(), keptLink = (link) => (typeof link === "string" ? readLink(link) : undefined);
   const before = new Map(cards.map(({ value }) => [value, keptLink(kept.pictures?.[value])]));
-  /** The signature is on every card. */
-  let signature = { name: "", sign: [], ...((link) => link && { name: link.name, sign: link.sign })(keptLink(kept.signature)) };
+  let signature = { name: "", sign: [], ...((link) => link && { name: link.name, sign: link.sign })(keptLink(stored(SIGNATURE).link)) };
+  if (typeof kept.words === "string") words.value = kept.words.slice(0, MAX_WORDS);
   // iOS zooms the page in when a field with letters under 16 px is tapped, and leaves it so. This stops that alone: there a pinch still zooms.
   if (CSS.supports("-webkit-touch-callout", "none")) document.querySelector('meta[name="viewport"]').content += ", maximum-scale=1";
-  await lettersFor([...before.values()].flatMap((link) => link?.things ?? []));
+  // (Until the letters are there nothing on the desk would answer, so nothing can be pressed.)
+  const desk = document.querySelector("main"); desk.inert = true; await lettersFor([...before.values()].flatMap((link) => link?.things ?? [])); desk.inert = false;
 
   /** What the visitor changed in this window and is not kept yet: `card`, `words`, `signature`, and `#<card>` for a picture. */
   const touched = new Set();
@@ -105,7 +106,7 @@ async function make() {
     for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } tint(mini.svg, papers.get(id)); }
   }
   // (A stroke is in the document a moment before it is over, and until then nothing can be undone.)
-  doc.on("change", () => { touched.add(`#${card.value}`); keep(); queueMicrotask(state); });
+  doc.on("change", ({ pageIds }) => { for (const id of pageIds) touched.add(`#${id}`); keep(); queueMicrotask(state); });
   // The hint goes with the first stroke, not with its end; it comes back when there was none.
   canvas.addEventListener("pointerdown", (e) => { if (e.button === 0 && e.isPrimary && chosenPen() !== "rubber") hint.dataset.off = ""; });
   for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => setTimeout(state));
@@ -118,7 +119,7 @@ async function make() {
     clearTimeout(saving); saving = 0;
     const now = stored(), pictures = { ...now.pictures };
     for (const { value: id } of cards) if (touched.has(`#${id}`)) { const made = things(id), paper = papers.get(id); if (made.length || paper) pictures[id] = writeLink({ card: id, paper, things: made }, "").url; else delete pictures[id]; }
-    try { localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, words: touched.has("words") ? words.value : now.words, signature: touched.has("signature") ? writeLink({ card: "signature", ...signature }, "").url : now.signature, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
+    try { if (touched.has("signature")) localStorage.setItem(SIGNATURE, JSON.stringify({ link: writeLink({ card: "signature", ...signature }, "").url })); localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, words: touched.has("words") ? words.value : now.words, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
   }
   addEventListener("pagehide", save);
 
@@ -126,7 +127,7 @@ async function make() {
   undo.addEventListener("click", () => doc.undo(card.value));
   clear.addEventListener("click", () => doc.transact("Start over", (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" }));
   addEventListener("keydown", (e) => {
-    if (isTyping() || root.classList.contains("got")) return;
+    if (isTyping() || opened || root.classList.contains("got")) return; // (under an open sheet nothing changes)
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); }
     if (e.key === "Delete" || e.key === "Backspace") { if (doc.deleteSelection()) e.preventDefault(); }
   });
@@ -163,7 +164,6 @@ async function make() {
     fit(words, words.value);
   }
   const changed = () => { touched.add("words"); keep(); wrote(); };
-  if (typeof kept.words === "string") words.value = kept.words.slice(0, MAX_WORDS);
   words.addEventListener("input", () => { const [a, ...rest] = words.value.split("\n"); if (rest.length > 1) words.value = `${a}\n${rest.join(" ")}`; changed(); });
   $("write").addEventListener("click", () => { fold(); words.focus(); words.select(); });
   for (const row of rows) row.addEventListener("click", () => {
@@ -175,7 +175,7 @@ async function make() {
   let count = 0;
   const place = () => { count++; return { x: 500 + 130 * Math.sin(count * 2.4), y: 400 + 110 * Math.cos(count * 2.4) }; };
   function lay(shape, label) { if (chosenPen() === "rubber") { document.querySelector(`input[name="pen"][value="${card.dataset.pen}"]`).checked = true; hold(); } doc.transact(label, (tx) => { tx.add(card.value, shape); tx.select([shape.id]); }, { origin: "user" }); }
-  for (const button of all("#stickers button")) button.addEventListener("click", () => { const art = Number(button.value); lay(createSticker(art, { ...place(), turn: ((count * 7) % 5) * 5 - 10 }), "Sticker"); fold(); canvas.focus?.({ preventScroll: true }); });
+  for (const button of all("#stickers button")) button.addEventListener("click", () => { const art = Number(button.value); lay(createSticker(art, { ...place(), turn: ((count * 7) % 5) * 5 - 10 }), "Sticker"); fold(true); });
 
   const type = $("type"); let editing;
   function ready() { const shape = editing && doc.getShape(editing); type.value = shape?.text ?? ""; $("typing").querySelector("button").textContent = shape ? "Change it" : "Put it on the card"; }
@@ -198,7 +198,7 @@ async function make() {
     if (!signDoc) {
       const quill = penOf("quill", false); signDoc = createDocument({ schema, pages: [{ id: "sign", size: SIGN, shapes: signature.sign.map(toSign) }], tools: [quill], tool: quill.id, style: signLook, history: createHistory() });
       signView = mountView(signDoc, pad, { pageId: "sign", boundsPolicy: "allow" });
-      new ResizeObserver(() => { signView.setTransform({ scale: pad.parentElement.clientWidth / SIGN.width }); signView.resize({ width: pad.parentElement.clientWidth, height: pad.parentElement.clientHeight }); }).observe(pad.parentElement);
+      const field = pad.parentElement, sized = () => { signView.setTransform({ scale: field.clientWidth / SIGN.width }); signView.resize({ width: field.clientWidth, height: field.clientHeight }); }; sized(); new ResizeObserver(sized).observe(field);
       signDoc.on("change", ({ origin }) => { if (origin === "host") return; name.value = ""; signs({ name: "", sign: signDoc.getPageSnapshot("sign").map(toThing) }); });
     }
   }
@@ -210,11 +210,12 @@ async function make() {
   /* ---------- the preview: the desk goes away, and the card is what they will see ---------- */
   let shown;
   const swap = (change) => { if (calm || !document.startViewTransition) return change(); document.startViewTransition(change); };
+  // (The browser takes a picture of the page first, and changes it a moment later: by then a second press may have done so.)
   $("preview").addEventListener("click", () => {
     fold(); doc.clearSelection(); const now = current();
-    swap(() => { root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); shown = show({ ...now, whole: true }, card, fall); shown.play(700); $("back").focus({ preventScroll: true }); });
+    swap(() => { if (root.classList.contains("got")) return; root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); shown = show({ ...now, whole: true }, card, fall); shown.play(700); $("back").focus({ preventScroll: true }); });
   });
-  $("back").addEventListener("click", () => swap(() => { shown.stop(); root.classList.remove("preview"); root.classList.replace("got", "make"); put(card, papers.get(card.value)); signed(); view.setTransform({ scale: scaled() }); view.resize(measured()); $("preview").focus({ preventScroll: true }); }));
+  $("back").addEventListener("click", () => swap(() => { if (!root.classList.contains("preview")) return; shown.stop(); shown = undefined; root.classList.remove("preview"); root.classList.replace("got", "make"); put(card, papers.get(card.value)); signed(); view.setTransform({ scale: scaled() }); view.resize(measured()); $("preview").focus({ preventScroll: true }); }));
   $("again").addEventListener("click", () => shown?.play(150));
 
   /* ---------- sending ---------- */
