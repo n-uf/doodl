@@ -4,12 +4,13 @@
 import { createDocument, defineTool, mountView, selectTool } from "@n-uf/doodl";
 import { createHistory } from "@n-uf/doodl/history";
 import { createFreehand, eraserTool, freehandTool } from "@n-uf/doodl/shapes";
+import { cover } from "./cover.js";
 import { film } from "./film.js";
 import { handy } from "./handy.js";
-import { INKS, MAX_WORDS, PAPERS, SIZES, readLink, writeLink } from "./link.js";
+import { INKS, MAX_WORDS, PAPERS, SIZES, backTo, readLink, writeLink } from "./link.js";
 import { READY } from "./ready.js";
 import { SIDE, SIGN, createSticker, lettersFor, look, measure, paint, schema, signLook, toShapes, toSign, toThing, write } from "./shapes.js";
-import { $, calm, cheer, fall, fit, ink, perform, put, root, show, sign, tint, vanish } from "./show.js";
+import { $, calm, cheer, clip, fall, fit, ink, perform, put, root, show, sign, tint, vanish } from "./show.js";
 
 const all = (what) => [...document.querySelectorAll(what)];
 const picture = $("picture"), hint = $("hint"), canvas = $("canvas"), said = $("said"), words = $("words"), finger = !matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -53,29 +54,41 @@ async function receive(card) {
   document.title = card.name ? `A card from ${card.name}` : "A card for you";
   const input = cards.find(({ value }) => value === card.card) ?? cards[0]; root.classList.toggle("warm", "south" in input.dataset);
   if (!card.whole) say("A part of this card is missing: its link was cut. Ask for all of it.", { wrong: true });
-  await lettersFor(card.things); toFilm = () => ({ ...card, card: input.value });
+  await lettersFor([...card.things, ...(card.to?.things ?? [])]); toFilm = () => ({ ...card, card: input.value }); $("reply").href = backTo({ ...card, card: input.value }, location.pathname);
   const shown = show(card, input, fall);
-  $("again").addEventListener("click", () => shown.play(150)); shown.play(900);
+  $("again").addEventListener("click", () => shown.play(150)); if (calm) return shown.play();
+  // First it lies under snow, sand or gold; then it is made before one's eyes.
+  shown.hold(); cover(() => shown.play(350));
 }
 
 /* ---------- a card to make ---------- */
-async function make() {
-  const KEY = `doodl-cards:${location.pathname}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), clear = $("clear"), reset = $("reset"), south = $("south");
+/** @param back the card that this one answers: it is clipped to it, and goes along in the link */
+async function make(back) {
+  const theirs = back && cards.some(({ value }) => value === back.card) ? { card: back.card, paper: back.paper, name: back.name, things: back.things } : undefined; let to = theirs;
+  const KEY = `doodl-cards:${location.pathname}${theirs ? ":back" : ""}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), clear = $("clear"), reset = $("reset"), south = $("south");
   /** What was made here before, so that a reload loses nothing: the card, the wish, and each card's picture as in a link. The signature is one for both pages. */
   const stored = (key = KEY) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } }; // (nothing is kept, or it cannot be read)
-  const kept = stored(), keptLink = (link) => (typeof link === "string" ? readLink(link) : undefined);
+  /** (An answer is kept for as long as it is the same card that is answered.) */
+  const own = () => { const it = stored(); return theirs && it.to !== location.hash ? {} : it; };
+  const kept = own(), keptLink = (link) => (typeof link === "string" ? readLink(link) : undefined);
   const before = new Map(cards.map(({ value }) => [value, keptLink(kept.pictures?.[value])]));
   let signature = { name: "", sign: [], ...((link) => link && { name: link.name, sign: link.sign })(keptLink(stored(SIGNATURE).link)) };
   /** Whether the desk has gone south for the winter, and the wish that stands on a new card there. */
-  const isWarm = () => root.classList.contains("warm"), firstWish = () => $("wishes").dataset[isWarm() ? "south" : "north"];
+  const isWarm = () => root.classList.contains("warm"), firstWish = () => (theirs ? "Thank you! Here is one back." : $("wishes").dataset[isWarm() ? "south" : "north"]);
   const climate = (warm) => { root.classList.toggle("warm", warm); south.setAttribute("aria-checked", String(warm)); };
-  let card = cards.find(({ value }) => value === kept.card) ?? cards[0];
+  let card = cards.find(({ value }) => value === (kept.card ?? theirs?.card)) ?? cards[0];
+  if (theirs) {
+    const { name } = theirs, isShort = name.length > 0 && name.length <= 14; clip(theirs);
+    document.querySelector(".words p.if-make").textContent = `${name ? `${name} drew you a card.` : "Somebody drew you a card."} Draw one back: theirs is clipped to yours and goes along.`;
+    unsaid[0].textContent = `Send the link back${isShort ? ` to ${name}` : ""}. They open it and watch you draw.`;
+    $("unclip").addEventListener("click", () => { to = undefined; const card = $("theirs"); $("send").focus({ preventScroll: true }); card.animate([{}, { translate: "-14px 60px", rotate: "-32deg", opacity: 0 }], { duration: calm ? 0 : 380, easing: "cubic-bezier(.5,0,.8,.5)" }).finished.finally(() => clip()); });
+  }
   climate("south" in card.dataset || (card.dataset.twin === card.value && kept.warm === true)); // (the plain card is at home in both)
   words.value = typeof kept.words === "string" ? kept.words.slice(0, MAX_WORDS) : firstWish();
   // iOS zooms the page in when a field with letters under 16 px is tapped, and leaves it so. This stops that alone: there a pinch still zooms.
   if (CSS.supports("-webkit-touch-callout", "none")) document.querySelector('meta[name="viewport"]').content += ", maximum-scale=1";
   // (Until the letters are there nothing on the desk would answer, so nothing can be pressed.)
-  const desk = document.querySelector("main"); desk.inert = true; await lettersFor([...before.values()].flatMap((link) => link?.things ?? [])); desk.inert = false;
+  const desk = document.querySelector("main"); desk.inert = true; await lettersFor([...[...before.values()].flatMap((link) => link?.things ?? []), ...(theirs?.things ?? [])]); desk.inert = false; clip(to);
 
   /** What the visitor changed in this window and is not kept yet: `card`, `words`, `signature`, and `#<card>` for a picture. */
   const touched = new Set();
@@ -107,7 +120,7 @@ async function make() {
   /** The ink of the pen that is taken: the rubber and the hand have none. */
   const chosenInk = () => (INKS[chosenPen()] ? Number(chosenPen()) : undefined);
   const things = (id = card.value) => doc.getPageSnapshot(id).map(toThing);
-  const current = () => (settle(), { card: card.value, paper: papers.get(card.value), words: words.value.trim(), ...signature, things: things() });
+  const current = () => (settle(), { card: card.value, paper: papers.get(card.value), words: words.value.trim(), ...signature, things: things(), ...(to && { to }) });
   const inHand = handy(doc, { page: () => card.value, onText: (id) => retype(id) });
 
   function hold() {
@@ -173,9 +186,9 @@ async function make() {
   function save() {
     if (!saving) return;
     clearTimeout(saving); saving = 0;
-    const now = stored(), pictures = { ...now.pictures };
+    const now = own(), pictures = { ...now.pictures };
     for (const { value: id } of cards) if (touched.has(`#${id}`)) { const made = things(id), paper = papers.get(id); if (made.length || paper) pictures[id] = writeLink({ card: id, paper, things: made }, "").url; else delete pictures[id]; }
-    try { if (touched.has("signature")) localStorage.setItem(SIGNATURE, JSON.stringify({ link: writeLink({ card: "signature", ...signature }, "").url })); localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, warm: touched.has("card") ? isWarm() : now.warm, words: touched.has("words") ? words.value : now.words, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
+    try { if (touched.has("signature")) localStorage.setItem(SIGNATURE, JSON.stringify({ link: writeLink({ card: "signature", ...signature }, "").url })); localStorage.setItem(KEY, JSON.stringify({ ...(theirs && { to: location.hash }), card: touched.has("card") ? card.value : now.card, warm: touched.has("card") ? isWarm() : now.warm, words: touched.has("words") ? words.value : now.words, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
   }
   addEventListener("pagehide", () => { settle(); save(); });
 
@@ -315,21 +328,22 @@ async function make() {
   $("signing").addEventListener("submit", (e) => { e.preventDefault(); fold(true); });
 
   /* ---------- the preview: the desk goes away, and the card is what they will see ---------- */
-  let shown;
+  let shown, uncover;
   const swap = (change) => { if (calm || !document.startViewTransition) return change(); document.startViewTransition(change); };
   // (The browser takes a picture of the page first, and changes it a moment later: by then a second press may have done so.)
   $("preview").addEventListener("click", () => {
     fold(); doc.clearSelection(); const now = current();
-    swap(() => { if (root.classList.contains("got")) return; root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); shown = show({ ...now, whole: true }, card, fall); shown.play(700); $("back").focus({ preventScroll: true }); });
+    swap(() => { if (root.classList.contains("got")) return; root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); shown = show({ ...now, whole: true }, card, fall); if (calm) shown.play(); else { shown.hold(); uncover = cover(() => shown?.play(350), { isShort: true }); } $("back").focus({ preventScroll: true }); });
   });
-  $("back").addEventListener("click", () => swap(() => { if (!root.classList.contains("preview")) return; shown.stop(); shown = undefined; root.classList.remove("preview"); root.classList.replace("got", "make"); put(card, papers.get(card.value)); signed(); view.setTransform({ scale: scaled() }); view.resize(measured()); $("preview").focus({ preventScroll: true }); }));
+  $("back").addEventListener("click", () => swap(() => { if (!root.classList.contains("preview")) return; uncover?.(); shown.stop(); shown = undefined; clip(to); root.classList.remove("preview"); root.classList.replace("got", "make"); put(card, papers.get(card.value)); signed(); view.setTransform({ scale: scaled() }); view.resize(measured()); $("preview").focus({ preventScroll: true }); }));
   $("again").addEventListener("click", () => shown?.play(150));
 
   /* ---------- sending ---------- */
   let isSharing = false; const soon = new WeakMap();
   async function send(button) {
     if (isSharing) return;
-    const { url, fits } = writeLink(current(), location.origin + location.pathname);
+    // (Two cards that are full are too much for one link: then the own one goes alone.)
+    const card = current(), page = location.origin + location.pathname, both = writeLink(card, page), { url, fits } = both.fits === "no" && card.to ? writeLink({ ...card, to: undefined }, page) : both;
     if (fits === "no") return say("Too much ink for one link. Rub some of it out and try again.", { wrong: true });
     if (finger && navigator.share) {
       isSharing = true;
@@ -353,7 +367,7 @@ if (root.classList.contains("old")) {
   // A link of the pages' first day (24 December 2026), made by doodl-notes itself: it shows its notes on `#sheet`.
   put(cards.find(({ value }) => value === "snow" || value === "violet") ?? cards[0]); $("read").textContent = wishes[0].slice(0, wishes[0].indexOf("!") + 1); root.classList.add("done");
   const tool = document.createElement("script"); tool.src = "/doodl-notes.js"; tool.dataset.theme = "light"; document.body.append(tool);
-} else if (came) receive(came);
-else { root.classList.remove("got"); root.classList.add("make"); make(); }
+} else if (came && !location.hash.startsWith("#back=")) receive(came);
+else { root.classList.remove("got"); root.classList.add("make"); make(came); }
 // Another card's link, opened over this one.
 addEventListener("hashchange", () => location.reload());
