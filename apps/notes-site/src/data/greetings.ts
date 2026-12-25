@@ -25,6 +25,11 @@ export interface Greeting {
   cards: readonly [GreetingCard, ...GreetingCard[]];
   /** what this page offers of STICKERS (src/design/greetings/stickers.js), by their ids: ten, in two rows */
   stickers: readonly string[];
+  /**
+   * What the desk becomes when it goes south for the winter: a card in a warm state of the USA for each of `cards`, in the
+   * same order (the plain one, the last, stays), and as many wishes and stickers.
+   */
+  south: { cards: readonly GreetingCard[]; wishes: readonly [string, ...string[]]; stickers: readonly string[] };
   /** the way to the other page */
   other: { path: string; label: string };
   /** the share card, public/og-*.png (scripts/render-assets.mjs greetings). Raise `?v=` when it changes. */
@@ -53,6 +58,24 @@ export const CHRISTMAS: Greeting = {
     { id: "green", name: "Just paper", picture: "A plain sheet of paper with a stitched edge.", pen: "White", paper: "Pine" },
   ],
   stickers: ["eyes", "santa", "moustache", "carrot", "star", "heart", "gift", "cane", "holly", "flake"],
+  south: {
+    cards: [
+      { id: "cactus", name: "Arizona", picture: "A desert at night under the stars. Where the Christmas tree would stand there is a tall cactus in a pot with a red bow, with nothing on it yet.", pen: "Yellow" },
+      { id: "melted", name: "Florida", picture: "A paper snowman in a red scarf stands on a beach in the sun, in a small puddle. It has no face. The palms wear Christmas lights.", pen: "Coal" },
+      { id: "lei", name: "Hawaii", picture: "A reindeer with a red nose and a wreath of flowers looks at you from between two palms with Christmas lights. It has no antlers.", pen: "Yellow" },
+      { id: "boots", name: "Texas", picture: "Three empty cowboy boots with white fur, red, yellow and green, hang over a fire.", pen: "White" },
+      { id: "sand", name: "California", picture: "A wide beach of fresh sand in the evening. Santa’s suit hangs on a line to dry, a surfboard has a red bow, and a small crab wears the hat.", pen: "Red" },
+    ],
+    wishes: [
+      "Merry Christmas! I drew the snow from memory.",
+      "Dreaming of a white Christmas. The sand will do.",
+      "All is calm, all is bright. Factor 50.",
+      "Merry Christmas. The tree has thorns this year.",
+      "May your ice cubes outlive my snowman.",
+      "Wish you were here. Bring ice.",
+    ],
+    stickers: ["eyes", "santa", "shades", "cowboy", "sun", "drink", "crab", "moustache", "star", "heart"],
+  },
   other: { path: "/new-year/", label: "New Year cards" },
   image: { url: `${SITE_URL}/og-christmas.png?v=2`, width: 1200, height: 630, alt: "Three paper Christmas cards that somebody has drawn on: a tree with a star, a snowman with a face and a hat, a reindeer with antlers" },
 };
@@ -79,6 +102,24 @@ export const NEW_YEAR: Greeting = {
     { id: "violet", name: "Just paper", picture: "A plain sheet of paper with confetti in its corners.", pen: "White", paper: "Violet" },
   ],
   stickers: ["eyes", "party", "moustache", "bow", "shades", "balloon", "cheers", "spark", "star", "heart"],
+  south: {
+    cards: [
+      { id: "neon", name: "Nevada", picture: "A big neon sign in the desert at night says 2, 0 and 2. The last figure is missing.", pen: "Yellow" },
+      { id: "miami", name: "Florida", picture: "A pink and violet evening over a town of pastel towers and dark palms. The sky is empty.", pen: "Yellow" },
+      { id: "never", name: "Arizona", picture: "A big clock without hands stands in the desert between two cactuses.", pen: "Red" },
+      { id: "towel", name: "California", picture: "A clipboard on a beach towel. It says: Next year I will. Its four lines are empty.", pen: "Coal" },
+      { id: "rodeo", name: "Texas", picture: "A dark cat with a red neckerchief and half-closed eyes sits in front of a fence. It is not impressed. It has no cowboy hat.", pen: "Coal" },
+    ],
+    wishes: [
+      "Happy New Year! Even the champagne is warm.",
+      "New year, same flip-flops.",
+      "May your ice cubes last until midnight.",
+      "This year I will wear shoes. Twice.",
+      "May nothing freeze this year but the margaritas.",
+      "Wish you were here. Bring ice.",
+    ],
+    stickers: ["eyes", "party", "shades", "cowboy", "sun", "drink", "cheers", "spark", "crab", "heart"],
+  },
   other: { path: "/christmas/", label: "Christmas cards" },
   image: { url: `${SITE_URL}/og-new-year.png?v=2`, width: 1200, height: 630, alt: "Three paper New Year cards that somebody has drawn on: a town with fireworks, the year with a 7 drawn at its end, a cat with a party hat" },
 };

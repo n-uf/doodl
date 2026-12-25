@@ -4,39 +4,69 @@
 import { createDocument, defineTool, mountView, selectTool } from "@n-uf/doodl";
 import { createHistory } from "@n-uf/doodl/history";
 import { createFreehand, eraserTool, freehandTool } from "@n-uf/doodl/shapes";
-import { INKS, MAX_WORDS, PAPERS, readLink, writeLink } from "./link.js";
+import { film } from "./film.js";
+import { handy } from "./handy.js";
+import { INKS, MAX_WORDS, PAPERS, SIZES, readLink, writeLink } from "./link.js";
+import { READY } from "./ready.js";
 import { SIDE, SIGN, createSticker, lettersFor, look, measure, paint, schema, signLook, toShapes, toSign, toThing, write } from "./shapes.js";
-import { $, calm, cheer, fall, fit, ink, put, root, show, sign, tint } from "./show.js";
+import { $, calm, cheer, fall, fit, ink, perform, put, root, show, sign, tint, vanish } from "./show.js";
 
 const all = (what) => [...document.querySelectorAll(what)];
-const picture = $("picture"), hint = $("hint"), canvas = $("canvas"), said = $("said"), words = $("words");
-const cards = all('input[name="card"]'), wishes = all(".wish:not(#mine)").map((row) => row.textContent);
+const picture = $("picture"), hint = $("hint"), canvas = $("canvas"), said = $("said"), words = $("words"), finger = !matchMedia("(hover: hover) and (pointer: fine)").matches;
+const cards = all('input[name="card"]'), wishes = all(".wish:not(#mine)").map((row) => row.textContent), unsaid = [...said.childNodes];
 
-/** Say it under the card, and to a screen reader, in two lines at most; `link`: the card, to be opened by the words `label`. */
-function say(text, { wrong = false, link, label = "See what they will get", after = "." } = {}) {
+/** Say it under the card, and to a screen reader, in two lines at most; `link`: the card, to be opened by the words `label`; `act`: what a press on these words does. */
+function say(text, { wrong = false, link, act, label = "See what they will get", after = "." } = {}) {
   const line = document.createElement("span"); line.textContent = text;
   if (link) { const a = document.createElement("a"); a.href = link; a.target = "_blank"; a.rel = "noopener"; a.textContent = label; line.append(" ", a, after); }
+  if (act) { const button = document.createElement("button"); button.type = "button"; button.textContent = label; button.addEventListener("click", act); line.append(" ", button, after); }
   said.toggleAttribute("data-wrong", wrong); said.replaceChildren(line);
 }
+/** Whether it is on the page, and not a part of its other face or of the other climate. */
+const isSeen = (one) => one.offsetParent !== null;
+/** Say nothing more than at first. */
+const hush = () => { said.removeAttribute("data-wrong"); said.replaceChildren(...unsaid); };
+
+/* ---------- a card as a GIF: made here in the browser (film.js), of the card that is shown ---------- */
+let toFilm, filmed, isFilming = false;
+$("film").addEventListener("click", async () => {
+  if (isFilming || !toFilm) return; const card = toFilm, tell = (text) => { $("filming").textContent = text; };
+  isFilming = true;
+  try {
+    // (Kept until another card is shown. A browser that no longer takes the press for this one, as it was too long ago, asks for a second one, and that finds it made.)
+    if (filmed?.card !== card) { tell("0%"); filmed = { card, blob: await film(card, (part) => tell(`${Math.round(part * 100)}%`)) }; }
+    const file = new File([filmed.blob], `${root.querySelector(".christmas") ? "christmas" : "new-year"}-card.gif`, { type: "image/gif" });
+    if (finger && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch (error) { if (error?.name === "NotAllowedError") return tell("It is ready. Save it"); if (error?.name !== "AbortError") throw error; }
+    } else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }
+    tell("Save as GIF");
+  } catch { tell("Save as GIF"); say("The GIF could not be made in this browser.", { wrong: true }); } finally { isFilming = false; }
+});
 
 /* ---------- a card that was sent ---------- */
 async function receive(card) {
   document.title = card.name ? `A card from ${card.name}` : "A card for you";
+  const input = cards.find(({ value }) => value === card.card) ?? cards[0]; root.classList.toggle("warm", "south" in input.dataset);
   if (!card.whole) say("A part of this card is missing: its link was cut. Ask for all of it.", { wrong: true });
-  await lettersFor(card.things);
-  const shown = show(card, cards.find(({ value }) => value === card.card) ?? cards[0], fall);
+  await lettersFor(card.things); toFilm = { ...card, card: input.value };
+  const shown = show(card, input, fall);
   $("again").addEventListener("click", () => shown.play(150)); shown.play(900);
 }
 
 /* ---------- a card to make ---------- */
 async function make() {
-  const KEY = `doodl-cards:${location.pathname}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), clear = $("clear"), finger = !matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const KEY = `doodl-cards:${location.pathname}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), clear = $("clear"), reset = $("reset"), south = $("south");
   /** What was made here before, so that a reload loses nothing: the card, the wish, and each card's picture as in a link. The signature is one for both pages. */
   const stored = (key = KEY) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } }; // (nothing is kept, or it cannot be read)
   const kept = stored(), keptLink = (link) => (typeof link === "string" ? readLink(link) : undefined);
   const before = new Map(cards.map(({ value }) => [value, keptLink(kept.pictures?.[value])]));
   let signature = { name: "", sign: [], ...((link) => link && { name: link.name, sign: link.sign })(keptLink(stored(SIGNATURE).link)) };
-  if (typeof kept.words === "string") words.value = kept.words.slice(0, MAX_WORDS);
+  /** Whether the desk has gone south for the winter, and the wish that stands on a new card there. */
+  const isWarm = () => root.classList.contains("warm"), firstWish = () => $("wishes").dataset[isWarm() ? "south" : "north"];
+  const climate = (warm) => { root.classList.toggle("warm", warm); south.setAttribute("aria-checked", String(warm)); };
+  let card = cards.find(({ value }) => value === kept.card) ?? cards[0];
+  climate("south" in card.dataset || (card.dataset.twin === card.value && kept.warm === true)); // (the plain card is at home in both)
+  words.value = typeof kept.words === "string" ? kept.words.slice(0, MAX_WORDS) : firstWish();
   // iOS zooms the page in when a field with letters under 16 px is tapped, and leaves it so. This stops that alone: there a pinch still zooms.
   if (CSS.supports("-webkit-touch-callout", "none")) document.querySelector('meta[name="viewport"]').content += ", maximum-scale=1";
   // (Until the letters are there nothing on the desk would answer, so nothing can be pressed.)
@@ -67,18 +97,24 @@ async function make() {
   // Each card of the shelf is a page of one document, so each keeps its own picture and its own undo.
   const doc = createDocument({ schema, pages: cards.map(({ value }) => ({ id: value, size: { width: SIDE, height: SIDE }, shapes: toShapes(before.get(value)?.things ?? []) })), tools: [pen, eraserTool, selectTool()], tool: pen.id, history: createHistory({ mode: "per-page" }) });
   const papers = new Map(cards.map(({ value }) => [value, before.get(value)?.paper ?? 0]));
-  let card = cards.find(({ value }) => value === kept.card) ?? cards[0], view, chosen = false;
+  let view, chosen = false;
   const chosenPen = () => document.querySelector('input[name="pen"]:checked').value, size = () => Number(document.querySelector('input[name="size"]:checked').value);
+  /** The ink of the pen that is taken: the rubber and the hand have none. */
+  const chosenInk = () => (INKS[chosenPen()] ? Number(chosenPen()) : undefined);
   const things = (id = card.value) => doc.getPageSnapshot(id).map(toThing);
-  const inHand = () => { const [id] = doc.getSelection().ids; return id === undefined ? undefined : doc.getShape(id); };
-  const current = () => ({ card: card.value, paper: papers.get(card.value), words: words.value.trim(), ...signature, things: things() });
+  const current = () => (settle(), { card: card.value, paper: papers.get(card.value), words: words.value.trim(), ...signature, things: things() });
+  const inHand = handy(doc, { page: () => card.value, onText: (id) => retype(id) });
 
-  function hold() { const value = chosenPen(); if (value === "rubber") { doc.clearSelection(); return doc.setTool(eraserTool.id); } doc.setTool(pen.id); doc.setStyle(look(Number(value), size())); }
+  function hold() {
+    if (chosenPen() === "rubber") { doc.clearSelection(); return doc.setTool(eraserTool.id); }
+    doc.setTool(chosenPen() === "hand" ? "select" : pen.id); doc.setStyle(look(chosenInk() ?? Number(suited()), size()));
+  }
+  /** What is in hand gets the pen's colour, or its width, when another one is taken. */
+  const restyle = (label, styleOf) => { const some = inHand.held().filter(styleOf); if (some.length) doc.transact(label, (tx) => { for (const shape of some) tx.update(shape.id, { style: { ...shape.style, ...styleOf(shape) } }); }, { origin: "user" }); };
   for (const input of all('input[name="pen"]')) input.addEventListener("change", () => {
-    chosen = true; hold(); const shape = inHand(); // (a text that is in hand gets the colour)
-    if (shape?.type === "text" && input.value !== "rubber") doc.transact("Colour", (tx) => tx.update(shape.id, { style: { ...shape.style, fill: INKS[Number(input.value)].color } }), { origin: "user" });
+    chosen = true; hold(); const { color } = INKS[input.value] ?? {}; if (color) restyle("Colour", ({ type }) => ({ text: { fill: color }, freehand: { stroke: color } })[type]);
   });
-  for (const input of all('input[name="size"]')) input.addEventListener("change", hold);
+  for (const input of all('input[name="size"]')) input.addEventListener("change", () => { hold(); restyle("Width", ({ type }) => (type === "freehand" ? { strokeWidth: SIZES[size()].width } : undefined)); });
 
   /** The pen that suits the card and its paper. It lies ready until the visitor takes one. */
   const suited = () => (PAPERS[papers.get(card.value)]?.isLight ? String(INKS.findIndex((one) => one.name === "Coal")) : card.dataset.pen);
@@ -93,25 +129,37 @@ async function make() {
     // (`allow`: a line may go over the card's edge, and is cut there as on paper)
     hold(); view = mountView(doc, canvas, { pageId: card.value, scale: scaled(), boundsPolicy: "allow", onEditText: (target) => "shapeId" in target && retype(target.shapeId) }); view.resize(measured()); state();
   }
-  new ResizeObserver(() => { if (root.classList.contains("got")) return; view.setTransform({ scale: scaled() }); view.resize(measured()); fit(words, words.value); signed(); }).observe(picture);
-  for (const input of cards) input.addEventListener("change", () => {
-    touched.add("card"); keep();
+  new ResizeObserver(() => { if (root.classList.contains("got")) return; view.setTransform({ scale: scaled() }); view.resize(measured()); fit(words, words.value); signed(); inHand.place(); }).observe(picture);
+  function turnTo(input) {
+    settle(); touched.add("card"); keep(); hush();
     // The card that was there fades out over the new one.
     const old = document.createElement("div"); old.className = "leaving"; old.append($("scene").cloneNode(true), inkNow()); for (const one of old.querySelectorAll("[id]")) one.removeAttribute("id"); picture.append(old);
     open(input); input.closest(".pick").scrollIntoView({ block: "nearest", inline: "nearest", behavior: calm ? "auto" : "smooth" });
     old.animate({ opacity: [1, 0], scale: [1, 1.04] }, { duration: calm ? 0 : 320, easing: "ease-out" }).finished.finally(() => old.remove());
+  }
+  for (const input of cards) input.addEventListener("change", () => turnTo(input));
+
+  /* South for the winter, and back: each card becomes its twin there, and keeps its own drawing. The desk stays as it is: it is the same holiday. */
+  south.addEventListener("click", () => {
+    fold(); const was = firstWish(), twin = cards.find(({ value }) => value === card.dataset.twin); climate(!isWarm()); if (words.value === was) pickWish(firstWish());
+    if (twin === card) { touched.add("card"); keep(); state(); } else turnTo(twin);
+    if (calm) return;
+    all(".pick").filter(isSeen).forEach((pick, i) => pick.animate({ opacity: [0, 1], translate: ["0 14px", "0 0"], rotate: [`${i % 2 ? 5 : -5}deg`, "0deg"] }, { duration: 420, delay: 45 * i, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" }));
+    for (const line of all(".words p > span, .says > span").filter(isSeen)) line.animate({ opacity: [0, 1] }, { duration: 420, easing: "ease-out" });
   });
 
   /** The state of the buttons, the hint and the shelf after every change. */
   const minis = new Map(cards.map((input) => [input.value, { canvas: input.closest(".pick").querySelector("canvas"), svg: input.closest(".pick").querySelector("svg"), shown: undefined }]));
   function state() {
-    const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); clear.disabled = !shapes.length; hint.toggleAttribute("data-off", shapes.length > 0);
+    const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); clear.disabled = !shapes.length; hint.toggleAttribute("data-off", shapes.length > 0 || drawing.size > 0);
+    reset.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
+    ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i))));
     for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } tint(mini.svg, papers.get(id)); }
   }
   // (A stroke is in the document a moment before it is over, and until then nothing can be undone.)
   doc.on("change", ({ pageIds }) => { for (const id of pageIds) touched.add(`#${id}`); keep(); queueMicrotask(state); });
   // The hint goes with the first stroke, not with its end; it comes back when there was none.
-  canvas.addEventListener("pointerdown", (e) => { if (e.button === 0 && e.isPrimary && chosenPen() !== "rubber") hint.dataset.off = ""; });
+  canvas.addEventListener("pointerdown", (e) => { if (document.activeElement?.type === "radio") document.activeElement.blur(); if (e.button === 0 && e.isPrimary && chosenInk() !== undefined) hint.dataset.off = ""; });
   for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => setTimeout(state));
 
   /* What is kept: only what was changed here, so that a second window with this page keeps what is made there. */
@@ -122,25 +170,71 @@ async function make() {
     clearTimeout(saving); saving = 0;
     const now = stored(), pictures = { ...now.pictures };
     for (const { value: id } of cards) if (touched.has(`#${id}`)) { const made = things(id), paper = papers.get(id); if (made.length || paper) pictures[id] = writeLink({ card: id, paper, things: made }, "").url; else delete pictures[id]; }
-    try { if (touched.has("signature")) localStorage.setItem(SIGNATURE, JSON.stringify({ link: writeLink({ card: "signature", ...signature }, "").url })); localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, words: touched.has("words") ? words.value : now.words, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
+    try { if (touched.has("signature")) localStorage.setItem(SIGNATURE, JSON.stringify({ link: writeLink({ card: "signature", ...signature }, "").url })); localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, warm: touched.has("card") ? isWarm() : now.warm, words: touched.has("words") ? words.value : now.words, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
   }
   addEventListener("pagehide", save);
 
   const isTyping = () => /^(input|textarea)$/.test(document.activeElement?.localName ?? "") && !["radio", "checkbox"].includes(document.activeElement.type);
-  undo.addEventListener("click", () => doc.undo(card.value));
-  clear.addEventListener("click", () => {
+  undo.addEventListener("click", () => { settle(); doc.undo(card.value); });
+  function crumple(label) {
+    settle(); if (!doc.getPageSnapshot(card.value).length) return;
     doc.clearSelection(); view.renderNow(); const gone = inkNow(); gone.className = "leaving"; picture.append(gone); // (what was on the card is crumpled up, and thrown away)
-    doc.transact("Start over", (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" });
+    doc.transact(label, (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" });
     gone.animate([{ opacity: 1 }, { scale: "0.5 0.62", rotate: "-14deg", opacity: 1, offset: 0.45 }, { scale: 0.12, rotate: "70deg", opacity: 0 }], { duration: calm ? 0 : 420, easing: "cubic-bezier(.5,0,.7,.4)" }).finished.finally(() => gone.remove());
+  }
+  clear.addEventListener("click", () => crumple("Start over"));
+  /* Reset: the card as it was on the shelf, with its own paper and its first wish. The signature stays, as it is on every card. It can be taken back for as long as the line below says so. */
+  reset.addEventListener("click", () => {
+    fold(); settle(); const id = card.value, shapes = doc.getPageSnapshot(id), paper = papers.get(id), wish = words.value;
+    crumple("Reset"); if (paper) repaper(0); if (wish !== firstWish()) pickWish(firstWish());
+    say("The card is new again.", { label: "Bring mine back", act() {
+      hush(); if (shapes.length) doc.transact("Bring it back", (tx) => { for (const shape of shapes) if (!tx.get(shape.id)) tx.add(id, shape); }, { origin: "user" });
+      if (paper) repaper(paper); if (wish !== words.value) pickWish(wish);
+    } });
   });
   addEventListener("keydown", (e) => {
     if (isTyping() || opened || root.classList.contains("got")) return; // (under an open sheet nothing changes)
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); }
-    if (e.key === "Delete" || e.key === "Backspace") { if (doc.deleteSelection()) e.preventDefault(); }
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); settle(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); }
+    else if (!(e.key.startsWith("Arrow") && document.activeElement?.type === "radio") && inHand.key(e)) e.preventDefault(); // (the arrows choose among the pens there)
   });
 
   /* The paper of the plain card. (It is not a step of undo: another press is as short.) */
-  for (const input of $("papers").querySelectorAll("input")) input.addEventListener("change", () => { papers.set(card.value, Number(input.value)); touched.add(`#${card.value}`); keep(); put(card, Number(input.value)); if (!chosen) { lieReady(); hold(); } state(); });
+  function repaper(paper) {
+    papers.set(card.value, paper); touched.add(`#${card.value}`); keep(); put(card, paper); $("papers").querySelector(`[value="${paper || card.dataset.plain || 1}"]`).checked = true;
+    if (!chosen) { lieReady(); hold(); } state();
+  }
+  for (const input of $("papers").querySelectorAll("input")) input.addEventListener("change", () => repaper(Number(input.value)));
+
+  /* The ideas: drawings that are ready, four for each card (ready.js). A press draws one on the card, another one takes it away. */
+  const ideas = all(".idea"), laid = new Map(), drawing = new Set();
+  const keyOf = (i, id = card.value) => `${id} ${i}`;
+  const isLaid = (i) => drawing.has(keyOf(i)) || !!laid.get(keyOf(i))?.some((id) => doc.getShape(id));
+  /** What is being drawn is there at once: whatever comes next counts on it. */
+  const endings = new Set(), settle = () => { for (const end of [...endings]) end(); };
+  /** White is not seen on light paper: there it is blue. */
+  const onPaper = (some) => (PAPERS[papers.get(card.value)]?.isLight ? some.map((thing) => (INKS[thing.ink]?.name === "White" ? { ...thing, ink: INKS.findIndex(({ name }) => name === "Blue") } : thing)) : some);
+  async function dress() {
+    const now = card, some = READY[now.value] ?? []; await lettersFor(some.flatMap(({ things: made }) => made)); if (now !== card) return;
+    ideas.forEach((button, i) => {
+      const idea = some[i], svg = button.querySelector("svg"); button.hidden = !idea; if (!idea) return;
+      svg.firstElementChild.setAttribute("href", `#card-${now.value}`); tint(svg, papers.get(now.value)); paint(button.querySelector("canvas"), toShapes(onPaper(idea.things))); button.querySelector(".name").textContent = idea.name;
+    });
+    state();
+  }
+  ideas.forEach((button, i) => button.addEventListener("click", () => {
+    const id = card.value, key = keyOf(i), idea = READY[id][i];
+    if (isLaid(i)) {
+      settle(); const gone = laid.get(key).map((one) => doc.getShape(one)).filter(Boolean); doc.transact("Not this", (tx) => { for (const shape of gone) tx.remove(shape.id); }, { origin: "user" }); view.renderNow(); return vanish(gone);
+    }
+    const shapes = toShapes(onPaper(idea.things)); drawing.add(key); doc.clearSelection();
+    let end;
+    const isDone = () => {
+      endings.delete(end); drawing.delete(key); laid.set(key, shapes.map((shape) => shape.id));
+      // (With the hand all of it is in hand, to be moved and resized as one.)
+      doc.transact(idea.name, (tx) => { for (const shape of shapes) tx.add(id, shape); if (chosenPen() === "hand") tx.select(laid.get(key)); }, { origin: "user" }); view.renderNow();
+    };
+    end = perform(shapes, isDone); if (drawing.has(key)) endings.add(end); state();
+  }));
 
   /* ---------- the sheets: the wishes, the stickers, a text, the signature. One is open at a time, over the card. ---------- */
   const openers = all("[aria-controls]"), sheetOf = (opener) => $(opener.getAttribute("aria-controls"));
@@ -148,9 +242,10 @@ async function make() {
   function fold(back = false) { if (!opened) return; const opener = opened; opened = undefined; sheetOf(opener).inert = true; opener.setAttribute("aria-expanded", "false"); if (back) opener.focus({ preventScroll: true }); }
   function unfold(opener) {
     if (opened === opener) return fold(); fold(); opened = opener; const sheet = sheetOf(opener); sheet.inert = false; opener.setAttribute("aria-expanded", "true");
-    if (sheet.id === "typing") ready(); if (sheet.id === "signing") signing();
+    if (sheet.id === "typing") ready(); if (sheet.id === "signing") signing(); if (sheet.id === "ideas") dress();
     // (Not the name on a phone: its keyboard would cover the field that is there to be signed.)
-    (finger && sheet.id === "signing" ? sheet : (sheet.querySelector("[aria-current], [data-first]") ?? sheet.querySelector("button"))).focus({ preventScroll: true });
+    const seen = (what) => [...sheet.querySelectorAll(what)].find(isSeen);
+    (finger && sheet.id === "signing" ? sheet : (seen("[aria-current], [data-first]") ?? seen("button"))).focus({ preventScroll: true });
   }
   for (const opener of openers) opener.addEventListener("click", () => unfold(opener));
   // A press beside a sheet, the focus that goes elsewhere, or Escape folds it. (On the picture that press does no more.)
@@ -158,9 +253,9 @@ async function make() {
   addEventListener("pointerdown", (e) => { if (!isBeside(e)) return; fold(); if (e.target === canvas) e.stopPropagation(); }, true);
   addEventListener("focusin", (e) => { if (isBeside(e)) fold(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") { if (opened) fold(true); else doc.clearSelection(); } });
-  for (const sheet of [$("wishes"), $("stickers")]) sheet.addEventListener("keydown", (e) => {
+  for (const sheet of [$("wishes"), $("stickers"), $("ideas")]) sheet.addEventListener("keydown", (e) => {
     const across = sheet.id === "stickers" ? 5 : 1, by = { ArrowDown: across, ArrowUp: -across, ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by) return;
-    const seen = [...sheet.querySelectorAll("button:not([hidden])")]; e.preventDefault(); seen[(seen.indexOf(document.activeElement) + by + seen.length) % seen.length].focus();
+    const seen = [...sheet.querySelectorAll("button")].filter(isSeen); e.preventDefault(); seen[(seen.indexOf(document.activeElement) + by + seen.length) % seen.length].focus();
   });
 
   /* The wish: picked from the list or written on the line, two lines at most. What the visitor wrote stays in the list, as its last one. */
@@ -170,13 +265,11 @@ async function make() {
     mine.hidden = !mine.textContent; for (const row of rows) { if (row.textContent === words.value) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); }
     fit(words, words.value);
   }
-  const changed = () => { touched.add("words"); keep(); wrote(); };
+  const changed = () => { touched.add("words"); keep(); wrote(); state(); };
+  function pickWish(wish) { words.value = wish; changed(); words.animate({ opacity: [0, 1], translate: ["0 8px", "0 0"] }, { duration: calm ? 0 : 280, easing: "ease-out" }); }
   words.addEventListener("input", () => { const [a, ...rest] = words.value.split("\n"); if (rest.length > 1) words.value = `${a}\n${rest.join(" ")}`; changed(); });
   $("write").addEventListener("click", () => { fold(); words.focus(); words.select(); });
-  for (const row of rows) row.addEventListener("click", () => {
-    words.value = row.textContent; changed(); fold(true);
-    words.animate({ opacity: [0, 1], translate: ["0 8px", "0 0"] }, { duration: calm ? 0 : 280, easing: "ease-out" });
-  });
+  for (const row of rows) row.addEventListener("click", () => { pickWish(row.textContent); fold(true); });
 
   /* A sticker or a text comes to the middle of the card and is in hand: it can be moved, resized and turned at once. */
   let count = 0;
@@ -192,7 +285,7 @@ async function make() {
     e.preventDefault(); const text = type.value.trim(), shape = editing && doc.getShape(editing), id = editing; editing = undefined; fold(true); if (!text && !shape) return;
     await lettersFor([{ text }]);
     if (shape) return void doc.transact("Text", (tx) => (text ? tx.update(id, { text }) : tx.remove(id)), { origin: "user" });
-    const colour = Number(chosenPen() === "rubber" ? suited() : chosenPen()), size = text.length > 22 ? 64 : 92, wrap = text.length > 14 ? 760 : 0;
+    const colour = chosenInk() ?? Number(suited()), size = text.length > 22 ? 64 : 92, wrap = text.length > 14 ? 760 : 0;
     const one = write({ text, ink: colour, x: 0, y: 0, size, wrap }), { width, height } = schema.getDef("text").getOBB(one, measure), { x, y } = place(); lay({ ...one, x: x - width / 2 + (500 - x) * 0.7, y: y - height / 2 }, "Text");
   });
 
@@ -220,7 +313,7 @@ async function make() {
   // (The browser takes a picture of the page first, and changes it a moment later: by then a second press may have done so.)
   $("preview").addEventListener("click", () => {
     fold(); doc.clearSelection(); const now = current();
-    swap(() => { if (root.classList.contains("got")) return; root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); shown = show({ ...now, whole: true }, card, fall); shown.play(700); $("back").focus({ preventScroll: true }); });
+    swap(() => { if (root.classList.contains("got")) return; root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); toFilm = now; shown = show({ ...now, whole: true }, card, fall); shown.play(700); $("back").focus({ preventScroll: true }); });
   });
   $("back").addEventListener("click", () => swap(() => { if (!root.classList.contains("preview")) return; shown.stop(); shown = undefined; root.classList.remove("preview"); root.classList.replace("got", "make"); put(card, papers.get(card.value)); signed(); view.setTransform({ scale: scaled() }); view.resize(measured()); $("preview").focus({ preventScroll: true }); }));
   $("again").addEventListener("click", () => shown?.play(150));
