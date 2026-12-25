@@ -117,7 +117,11 @@ export function createBoxes({ layer, textOn, onView }: BoxesOptions): Boxes {
       else drafts.delete(key);
       paintDrafts();
     },
-    clearDrafts: () => drafts.clear(),
+    clearDrafts() {
+      drafts.clear();
+      // (A note of the next page may have the id of one that was typed in, and would keep what its pin says.)
+      paintDrafts();
+    },
     showDrafts: () => void (drafts.size > 0 && paintDrafts()),
   };
   return boxes;
