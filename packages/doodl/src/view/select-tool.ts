@@ -2,6 +2,7 @@ import type {
   AnyShapeDef,
   BaseShape,
   Bounds,
+  BoundsPolicy,
   DocumentSelection,
   DrawModifiers,
   HandleDef,
@@ -51,6 +52,7 @@ const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y });
 const subtract = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
 const isMovable = (shape: BaseShape): boolean => !shape.locked && resolveBehavior(shape.behavior).editable;
 const canEdit = (ctx: ToolContext): boolean => (ctx as ViewToolContext).canEdit ?? !ctx.doc.getSnapshot().readOnly;
+const policyOf = (ctx: ToolContext): BoundsPolicy => (ctx as ViewToolContext).boundsPolicy ?? "constrain";
 
 const defOf = (ctx: ToolContext, shape: BaseShape): AnyShapeDef => ctx.doc.schema.getDef(shape.type)!;
 const boxOf = (ctx: ToolContext, shape: BaseShape): OrientedBox => defOf(ctx, shape).getOBB(shape, ctx.measure);
@@ -190,8 +192,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
   /** What the page lets the shapes reach: its area, and as far out as they are already. */
   const areaOf = (ctx: ToolContext, shapes: Shapes): Bounds | null => {
     const { pageSize } = ctx;
-    const { boundsPolicy = "constrain" } = ctx as ViewToolContext;
-    const around = boundsPolicy === "allow" || !pageSize ? null : boundsOf(ctx, shapes);
+    const around = policyOf(ctx) === "allow" || !pageSize ? null : boundsOf(ctx, shapes);
     return around && unionBounds([{ x: 0, y: 0, ...pageSize! }, around]);
   };
   const isAllowed = (ctx: ToolContext, shapes: Shapes, area: Bounds | null): boolean => {
@@ -202,7 +203,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
   const within = (ctx: ToolContext, shapes: Shapes, from: Point, to: Point, plan: (point: Point) => Shapes): Shapes => {
     const wanted = plan(to);
     const area = areaOf(ctx, shapes);
-    if ((ctx as ViewToolContext).boundsPolicy === "reject" || isAllowed(ctx, wanted, area)) return wanted;
+    if (policyOf(ctx) === "reject" || isAllowed(ctx, wanted, area)) return wanted;
     let at = from;
     for (const axis of ["x", "y"] as const) {
       const move = (share: number): Point => ({ ...at, [axis]: from[axis] + (to[axis] - from[axis]) * share });
@@ -219,7 +220,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
     dx || dy ? shapes.map((shape) => ctx.doc.schema.transform(shape, { kind: "translate", dx, dy }, ctx.measure)) : shapes;
   /** Moves shapes that left the area back to its edge. */
   const pushIn = (ctx: ToolContext, before: Shapes, shapes: Shapes): Shapes => {
-    const area = (ctx as ViewToolContext).boundsPolicy === "reject" ? null : areaOf(ctx, before);
+    const area = policyOf(ctx) === "reject" ? null : areaOf(ctx, before);
     const around = area && boundsOf(ctx, shapes);
     return around ? translate(ctx, shapes, shiftInto(around, area!)) : shapes;
   };
@@ -288,7 +289,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
       up(event) {
         const shapes = planned(event);
         if (!isMoved) onClick?.(event);
-        else if ((ctx as ViewToolContext).boundsPolicy !== "reject" || isAllowed(ctx, shapes, areaOf(ctx, shapesOf(ctx, ids)))) {
+        else if (policyOf(ctx) !== "reject" || isAllowed(ctx, shapes, areaOf(ctx, shapesOf(ctx, ids)))) {
           ctx.doc.transact(label, (tx) => shapes.forEach((shape) => tx.update(shape.id, () => shape)), { origin: "user" });
         }
         ctx.preview(null);
