@@ -5,9 +5,9 @@
 # `<- @n-uf/x` marks a re-export of another workspace package's own declaration.
 
 ## .
-value ANNOTATION_TYPE_ICONS
-value ANNOTATION_TYPE_LABELS
-value ANNOTATION_TYPE_ORDER
+value ANNOTATION_TYPE_ICONS <- @n-uf/doodl-react
+value ANNOTATION_TYPE_LABELS <- @n-uf/doodl-react
+value ANNOTATION_TYPE_ORDER <- @n-uf/doodl-react
 value FIND_BAR_CASE_SENSITIVE_TOGGLE_ACCENT_ON_CLASS
 value FIND_BAR_CASE_SENSITIVE_TOGGLE_CLASS
 value FIND_BAR_CASE_SENSITIVE_TOGGLE_OFF_CLASS
@@ -37,17 +37,17 @@ value PDF_ZOOM_PERCENT_BUTTON_STYLE
 value PDF_ZOOM_PERCENT_MAX_LABEL
 value PDF_ZOOM_STEP_BUTTON_CLASS
 value PDF_ZOOM_STEP_BUTTON_STYLE
-value compareAnnotationTypes
+value compareAnnotationTypes <- @n-uf/doodl-react
 value computeFitHeightScale
 value computeFitModeScale
 value computeFitPageScale
 value computeFitWidthScale
 value fitCycleTitleFromReturn
-value getAnnotationDisplayInfo
+value getAnnotationDisplayInfo <- @n-uf/doodl-react
 value getAnnotationTextLayer
 value getAnnotationTextLayerForPage
 value getAnnotationTextLayersByPage
-value getAnnotationType
+value getAnnotationType <- @n-uf/doodl-react
 value getPdfFitCycleTitle
 value getPdfFitModeDescriptor
 value isFitScaleActive
@@ -63,7 +63,7 @@ value usePdfFind
 value usePdfTextLayer
 value usePdfTextLayerAuto
 value usePdfViewportScale
-type AnnotationDisplayInfo
+type AnnotationDisplayInfo <- @n-uf/doodl-react
 type ContainerBoxMetrics
 type CyclingFitViewport
 type FindBarChromeProps

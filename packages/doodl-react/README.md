@@ -409,6 +409,20 @@ The adapter is also exported from the package root. `useAnnotationShortcuts` and
 `getToolTooltip` are deprecated in favor of the generic toolbar's
 `useToolShortcuts` and `formatToolTooltip` (from `@n-uf/angiospermae`).
 
+## A list of marks
+
+`getAnnotationType(shape)` is what a reader calls a mark: it tells the kinds of text markup apart, and an arrow from a
+line. `getAnnotationDisplayInfo(type)` has its label and a symbol, and `compareAnnotationTypes` sorts types for a list.
+
+```tsx
+import { getAnnotationDisplayInfo, getAnnotationType, type AnnotationShape } from "@n-uf/doodl-react";
+
+const Row = ({ shape }: { shape: AnnotationShape }) => {
+  const { label, icon } = getAnnotationDisplayInfo(getAnnotationType(shape));
+  return <li>{icon} {label}</li>;
+};
+```
+
 ## Shortcuts
 
 V select, R rectangle, O ellipse, P polygon, L line, A arrow, F freehand,
