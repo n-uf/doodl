@@ -289,13 +289,13 @@ export function createNotesLayer(
   let mutationObserver: MutationObserver | undefined;
   /** The attributes of <html> and <body>, and the system's dark mode: the page's theme (see `retheme`). */
   let themeObserver: MutationObserver | undefined;
-  let themeQuery: MediaQueryList | undefined;
   let themeTimer: number | undefined;
   /** `pageThemeKey` as of the last time the halos were read (a placement, or a look at the theme). */
   let themeKey = "";
   /** An attribute other than `style` of <html> or <body> changed (or a transition got in the way): the next look reads the halos whatever the key says. */
   let themeForce = false;
-  let watching = false;
+  /** There is one while the page is watched (there are notes): its listeners go with it. */
+  let watching: AbortController | undefined;
   const observed = new Set<Element>();
   /** Each anchor's box in the document, as of the last placement (see `softCheck`). */
   const placed = new Map<Element, string>();
@@ -360,7 +360,7 @@ export function createNotesLayer(
 
   const startWatching = (): void => {
     if (watching) return;
-    watching = true;
+    const { signal } = (watching = new AbortController());
     resizeObserver = new window.ResizeObserver(schedule);
     const mutations = new window.MutationObserver((records) => {
       // A batch of nothing but `style` changes may be an animation (a carousel, a marquee) that changes the
@@ -384,14 +384,13 @@ export function createNotesLayer(
       retheme();
     });
     for (const root of [document.documentElement, document.body]) if (root) themeObserver.observe(root, { attributes: true });
-    themeQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
-    themeQuery?.addEventListener?.("change", retheme);
+    window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", retheme, { signal });
     // The root's size changes when content above an anchor changes (a lazy image loads, a banner opens).
     resizeObserver.observe(document.documentElement);
-    window.addEventListener("resize", schedule, { passive: true });
-    window.addEventListener("load", schedule);
+    window.addEventListener("resize", schedule, { passive: true, signal });
+    window.addEventListener("load", schedule, { signal });
     // (What fades or folds is there, or gone, when it has ended.)
-    for (const type of ENDINGS) document.addEventListener(type, lookSoon, { capture: true, passive: true });
+    for (const type of ENDINGS) document.addEventListener(type, lookSoon, { capture: true, passive: true, signal });
     void document.fonts?.ready.then(schedule);
   };
 
@@ -422,12 +421,11 @@ export function createNotesLayer(
 
   const stopWatching = (): void => {
     if (!watching) return;
-    watching = false;
+    watching.abort();
+    watching = undefined;
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
     themeObserver?.disconnect();
-    themeQuery?.removeEventListener?.("change", retheme);
-    themeQuery = undefined;
     if (themeTimer !== undefined) window.clearTimeout(themeTimer);
     themeTimer = undefined;
     if (softTimer !== undefined) window.clearTimeout(softTimer);
@@ -436,9 +434,6 @@ export function createNotesLayer(
     retryTimer = undefined;
     observed.clear();
     placed.clear();
-    window.removeEventListener("resize", schedule);
-    window.removeEventListener("load", schedule);
-    for (const type of ENDINGS) document.removeEventListener(type, lookSoon, true);
     for (const host of rollups.keys()) dropRollup(host);
     syncFollowed(); // (there are no notes: it lets go of every scroller)
   };
@@ -480,19 +475,18 @@ export function createNotesLayer(
         window.clearTimeout(timer);
         timer = window.setTimeout(done, ms);
       };
-      const onScroll = (): void => wait(SCROLL_QUIET_MS);
-      // (A little after `scrollend`: another scroller may still be on its way.)
-      const onEnd = (): void => wait(40);
+      const over = new AbortController();
       const cap = window.setTimeout(done, SCROLL_GIVE_UP_MS);
       function done(): void {
         window.clearTimeout(timer);
         window.clearTimeout(cap);
-        window.removeEventListener("scroll", onScroll, true);
-        window.removeEventListener("scrollend", onEnd, true);
+        over.abort();
         resolve();
       }
-      window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-      window.addEventListener("scrollend", onEnd, true);
+      const heard = { capture: true, passive: true, signal: over.signal };
+      window.addEventListener("scroll", () => wait(SCROLL_QUIET_MS), heard);
+      // (A little after `scrollend`: another scroller may still be on its way.)
+      window.addEventListener("scrollend", () => wait(40), heard);
       // (A scroll that never starts, because the note was nearly there: no waiting for long.)
       wait(SCROLL_QUIET_MS + 100);
     });
