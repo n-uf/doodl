@@ -484,6 +484,8 @@ for (const greeting of GREETINGS) {
     // Drawn before one's eyes; whoever does not wait for it has all of it.
     const live = await open(path, { reducedMotion: "no-preference" }); await ready(live.page); await live.page.click("#idle"); await live.page.locator(".idea").nth(0).click(); assert.equal(await live.page.locator("canvas.leaving").count(), 1); assert.equal((await cardOf(live.page)).things.length, a); assert.equal(await live.page.locator("canvas.leaving").count(), 0);
     await live.page.click("#idle"); await live.page.locator(".idea").nth(1).click(); await pick(live.page, second.id); assert.equal((await cardOf(live.page)).things.length, 0, "it belongs to the card it was meant for"); await pick(live.page, first.id); assert.equal((await cardOf(live.page)).things.length, a + b);
+    // Whoever leaves in the middle of it finds it there.
+    await pick(live.page, second.id); await live.page.click("#idle"); await live.page.locator(".idea").nth(0).click(); await live.page.reload(); await ready(live.page); assert.equal((await cardOf(live.page)).things.length, READY[second.id][0].things.length);
     assert.deepEqual(live.errors, []); await live.context.close();
   });
 
@@ -499,6 +501,9 @@ for (const greeting of GREETINGS) {
       await page.click("#copy"); assert.deepEqual(await at("larger"), place); let [one, two] = await things(); assert.deepEqual([two.art, two.width], [one.art, one.width]); assert.ok(Math.hypot(two.x - one.x, two.y - one.y) > 40);
       await page.keyboard.press("ArrowRight"); await page.keyboard.press("Shift+ArrowDown"); const [, moved] = await things(); assert.deepEqual([moved.x - two.x, moved.y - two.y], [8, 40]);
       await page.keyboard.press("ControlOrMeta+d"); assert.equal((await things()).length, 3); await page.click("#drop"); assert.equal((await things()).length, 2); assert.equal(await bar.isVisible(), false);
+      // A menu that is opened over the picture does not hide the bar for good, and a key pressed in the bar leaves the focus where one can go on from.
+      await stick(page, "Star"); await bar.waitFor(); const canvas = await page.locator("#canvas").boundingBox(); await page.mouse.click(canvas.x + 20, canvas.y + 20, { button: "right" }); await page.waitForTimeout(250); assert.equal(await bar.isVisible(), true);
+      await page.locator("#larger").focus(); await page.keyboard.press("Backspace"); await page.waitForFunction(() => document.activeElement.id === "undo"); assert.equal((await things()).length, 2);
       // The hand takes hold of a stroke too, moves it, and a pen that is taken then gives it its colour.
       await page.click("#clear"); await take(page, "Red"); await draw(page, [200, 300], [600, 300]); await letter(page, "Hey"); await page.keyboard.press("Escape"); await take(page, "Move and change"); await draw(page, [400, 300], [400, 700]);
       [one] = await things(); assert.ok(one.points.every(({ y }) => Math.abs(y - 700) < 6), JSON.stringify(one.points)); await bar.waitFor(); await take(page, "Blue"); await page.locator('.size[title="Broad"]').click(); [one] = await things(); assert.deepEqual([INKS[one.ink].name, one.size], ["Blue", 2]);
@@ -552,6 +557,8 @@ for (const greeting of GREETINGS) {
     // From the desk and from the preview too: the same card, and the same file. With more on the card it is another one.
     const desk = await open(path, { acceptDownloads: true }), from = async (where) => { const button = desk.page.locator(`${where} [data-film]`), at = await button.boundingBox(), [file] = await Promise.all([desk.page.waitForEvent("download", { timeout: 60_000 }), button.click()]), bytes = await readFile(await file.path()); await desk.page.getByText("The GIF is saved").waitFor(); assert.deepEqual([await button.innerText(), await button.boundingBox()], ["GIF", at]); return bytes; };
     await draw(desk.page, [200, 150], [500, 150]); const one = await from(".acts.if-make"); await desk.page.click("#preview"); await desk.page.waitForFunction(() => document.documentElement.matches(".preview.done")); assert.ok(one.equals(await from(".acts.if-preview")));
+    // How far it is, and that it wants a second press, is said in the room that the button has.
+    for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) { await desk.page.setViewportSize({ width, height }); await settle(desk.page); const boxes = await desk.page.evaluate(() => { const row = document.querySelector(".acts.if-preview"), label = row.querySelector("[data-film] span"), was = label.textContent, all = ["GIF", "0%", "99%", "Save"].map((words) => { label.textContent = words; return [...row.children].map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().width]).flat().join(); }); label.textContent = was; return new Set(all).size; }); assert.equal(boxes, 1, `${width} x ${height}`); } await desk.page.setViewportSize({ width: 1440, height: 900 });
     await desk.page.click("#back"); await settle(desk.page); await draw(desk.page, [200, 250], [500, 250]); assert.ok(!one.equals(await from(".acts.if-make"))); assert.deepEqual(desk.errors, []); await desk.context.close();
   });
 
@@ -574,6 +581,8 @@ for (const [path, greeting] of [["/christmas/", "Merry Christmas!"], ["/new-year
   const [note, picture] = await page.evaluate(() => [window.doodlNotes.host.shadowRoot.querySelector(".note:not([hidden]) canvas"), document.getElementById("picture")].map((e) => { const { x, y, right, bottom } = e.getBoundingClientRect(); return { x, y, right, bottom }; }));
   assert.ok(note.x >= picture.x && note.right <= picture.right && note.y >= picture.y && note.bottom <= picture.bottom, "it lies on the card");
   assert.equal(await page.locator("#read").innerText(), greeting);
+  // There is nothing to play again, and nothing to make a GIF of: the drawing is the tool's.
+  assert.deepEqual([await page.locator("#again").isVisible(), await page.locator("#film").isVisible()], [false, false]);
   // A card's link that is opened in the same window is that card.
   await page.goto(writeLink(SAMPLES[path][0], site.url + path).url);
   await page.getByText(SAMPLES[path][0].words, { exact: true }).waitFor();
