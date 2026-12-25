@@ -23,10 +23,12 @@ import type { MountOptions, NotesOverlay } from "./overlay";
 export interface DoodlNotesProps extends MountOptions {
   /** `false` leaves the overlay off (development builds only; production builds never have it). Default `true`. */
   enabled?: boolean;
+  /** `true` puts only a small "Notes" button on the page, and loads the overlay when it is wanted (see `mountLazy`). Default `false`. */
+  lazy?: boolean;
 }
 
 /** Puts the notes overlay on the page while it is mounted. Renders nothing. The options are `mount()`'s (changing one mounts again; `onChange` and `addons` are the exceptions, and add-ons are read once). */
-export function DoodlNotes({ enabled = true, onChange, toggleKey, keys, launcher, position, theme, document, addons }: DoodlNotesProps): null {
+export function DoodlNotes({ enabled = true, lazy = false, onChange, toggleKey, keys, launcher, position, theme, document, addons }: DoodlNotesProps): null {
   // `onChange` is read when a note is added, so a new function every render does not mount the overlay again.
   const changed = useRef(onChange);
   changed.current = onChange;
@@ -35,9 +37,10 @@ export function DoodlNotes({ enabled = true, onChange, toggleKey, keys, launcher
   extras.current = addons;
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" && enabled) {
-      let overlay: NotesOverlay | undefined;
+      let overlay: Pick<NotesOverlay, "unmount"> | undefined;
       let cancelled = false;
-      void import("./overlay").then(({ mount }) => {
+      const mounter = lazy ? import("./lazy").then(({ mountLazy }) => mountLazy) : import("./overlay").then(({ mount }) => mount);
+      void mounter.then((mount) => {
         // (Unmounted, or the options changed, while the overlay was loading.)
         if (cancelled) return;
         overlay = mount({
@@ -57,6 +60,6 @@ export function DoodlNotes({ enabled = true, onChange, toggleKey, keys, launcher
       };
     }
     return undefined;
-  }, [enabled, toggleKey, keys, launcher, position, theme, document]);
+  }, [enabled, lazy, toggleKey, keys, launcher, position, theme, document]);
   return null;
 }
