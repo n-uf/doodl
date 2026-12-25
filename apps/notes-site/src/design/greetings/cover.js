@@ -52,7 +52,7 @@ export function cover(onOpen, { isShort = false } = {}) {
   /** Wipe from the last place to this one, both from 0 to 1, with a soft edge. */
   function wipe(x, y) {
     if (isOver) return; const from = last ?? [x - 0.0001, y]; last = [x, y]; ctx.globalCompositeOperation = "destination-out"; ctx.lineCap = ctx.lineJoin = "round";
-    ctx.shadowColor = "#000"; ctx.shadowBlur = kind === "gold" ? 0 : 0.02 * s; ctx.lineWidth = WIDTH * s; ctx.beginPath(); ctx.moveTo(from[0] * s, from[1] * s); ctx.lineTo(x * s, y * s); ctx.stroke();
+    ctx.strokeStyle = ctx.shadowColor = "#000"; ctx.shadowBlur = kind === "gold" ? 0 : 0.02 * s; ctx.lineWidth = WIDTH * s; ctx.beginPath(); ctx.moveTo(from[0] * s, from[1] * s); ctx.lineTo(x * s, y * s); ctx.stroke();
     const steps = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) * PLACES)), reach = WIDTH / 2;
     for (let k = 0; k <= steps; k++) { const [a, b] = [from[0] + ((x - from[0]) * k) / steps, from[1] + ((y - from[1]) * k) / steps]; for (let j = Math.max(0, Math.floor((b - reach) * PLACES)); j < Math.min(PLACES, (b + reach) * PLACES); j++) for (let i = Math.max(0, Math.floor((a - reach) * PLACES)); i < Math.min(PLACES, (a + reach) * PLACES); i++) if (!clear[j * PLACES + i] && Math.hypot((i + 0.5) / PLACES - a, (j + 0.5) / PLACES - b) < reach) { clear[j * PLACES + i] = 1; count++; } }
     crumble(x, y); if (count >= ENOUGH * PLACES * PLACES) finish();
