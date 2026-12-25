@@ -6,12 +6,21 @@
   // A phone gets the tool only with a link, to read the wish that is in it.
   const mouse = matchMedia("(hover: hover) and (pointer: fine)").matches, linked = /[#&]doodl/.test(location.hash);
 
+  // (The tool takes the wish off the address once it has read it: a card that is passed on needs the whole link.)
+  const CAME = location.href;
+
   /* ---------- the tool ---------- */
   let loading;
   const tool = () => (loading ??= new Promise((ok, no) => {
-    const s = document.createElement("script"); s.src = "/doodl-notes.js"; s.dataset.theme = "light"; if (innerWidth >= 1100) s.dataset.position = "right";
-    s.onload = () => (window.doodlNotes ? ok(window.doodlNotes) : no(new Error("doodl-notes"))); s.onerror = () => { s.remove(); loading = undefined; no(new Error(s.src)); }; document.body.append(s);
+    const back = words(), s = document.createElement("script"); s.src = "/doodl-notes.js"; s.dataset.theme = "light"; if (innerWidth >= 1100) s.dataset.position = "right";
+    const end = () => { back(); if (window.doodlNotes) return ok(window.doodlNotes); s.remove(); loading = undefined; no(new Error("doodl-notes did not load")); };
+    s.onload = end; s.onerror = end; document.body.append(s);
   }));
+  /** On a card the words of a wish stand next to its drawing at once. That is this page's own: what is stored for the site's other pages is put back. */
+  function words() {
+    const KEY = "doodl-notes:settings";
+    try { const was = localStorage.getItem(KEY), all = JSON.parse(was ?? "{}"); if (all.text !== undefined) return () => {}; localStorage.setItem(KEY, JSON.stringify({ ...all, text: true })); return () => (was === null ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, was)); } catch { return () => {}; }
+  }
   if (mouse || linked) tool().then((t) => linked && show(t), () => undefined);
   /** The first wish starts in yellow: the pen's own red is hard to read on a night sky. After that the colour is the visitor's. */
   let picked = false;
@@ -23,20 +32,23 @@
     const mine = picture.getBoundingClientRect(); picture.scrollTo({ left: picture.scrollLeft + box.x + box.width / 2 - mine.x - mine.width / 2, behavior: calm ? "auto" : "smooth" });
   }
 
-  const done = (button, text) => { button.dataset.done = ""; said.textContent = text; clearTimeout(button.soon); button.soon = setTimeout(() => { delete button.dataset.done; said.textContent = ""; }, 1800); };
-  $("draw").addEventListener("click", () => tool().then((t) => { picture.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" }); if (!t.adding) t.startDrawing(); yellow(t); }, () => { said.textContent = "doodl-notes did not load. Try again."; }));
-  /** The page's address, without what a link brought along. */
-  const plain = () => location.origin + location.pathname;
-  const copy = async (button, text) => { try { await navigator.clipboard.writeText(text); done(button, "Link copied"); } catch { said.textContent = "The link could not be copied."; } };
+  /** Say it to a screen reader, and what went wrong to everybody. */
+  let quiet;
+  function say(text, wrong = false) { clearTimeout(quiet); if (text) said.textContent = text; said.toggleAttribute("data-wrong", wrong); quiet = setTimeout(() => { said.removeAttribute("data-wrong"); quiet = setTimeout(() => { said.textContent = ""; }, 300); }, wrong ? 5000 : 1800); }
+  const done = (button, text) => { button.dataset.done = ""; say(text); clearTimeout(button.soon); button.soon = setTimeout(() => delete button.dataset.done, 1800); };
+  $("draw").addEventListener("click", () => tool().then((t) => { picture.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" }); if (!t.adding) t.startDrawing(); yellow(t); }, () => say("The drawing tool did not load. Please try again.", true)));
+  /** This card's address: with the wish it came with, if it came with one. */
+  const card = linked ? CAME : location.origin + location.pathname;
+  const copy = async (button) => { try { await navigator.clipboard.writeText(card); done(button, "Link copied"); } catch { say("The link could not be copied. You can copy it from the address bar.", true); } };
   $("link").addEventListener("click", async (e) => {
     const button = e.currentTarget, t = window.doodlNotes;
+    if (!t?.getDocument().notes.length) return copy(button);
     // With a wish on the picture the tool makes the link, and it says so itself when the wish is too long for one.
-    if (t?.getDocument().notes.length) { if (await t.copyLink()) done(button, "Link copied, with your drawing"); } else await copy(button, linked ? location.href : plain());
+    if (await t.copyLink().catch(() => false)) done(button, "Link copied, with your drawing");
   });
   $("send").addEventListener("click", async (e) => {
-    const button = e.currentTarget, url = linked ? location.href : plain();
-    if (!navigator.share) return copy(button, url);
-    try { await navigator.share({ title: document.title, url }); } catch (error) { if (error.name !== "AbortError") await copy(button, url); }
+    const button = e.currentTarget; if (!navigator.share) return copy(button);
+    try { await navigator.share({ title: document.title, url: card }); } catch (error) { if (error.name !== "AbortError") await copy(button); }
   });
 
   /* ---------- a press on the picture: a firework, or a snowflake, in ink ---------- */
@@ -57,7 +69,7 @@
   /* ---------- another wish ---------- */
   let at = 0;
   $("wish").addEventListener("click", () => {
-    delete wishes[at].dataset.on; at = (at + 1) % wishes.length; wishes[at].dataset.on = "";
+    delete wishes[at].dataset.on; at = (at + 1) % wishes.length; wishes[at].dataset.on = ""; say(wishes[at].textContent);
     if (snow && !calm) { snow.dataset.off = ""; void scene.getBoundingClientRect(); delete snow.dataset.off; }
     if (!snow) { const box = picture.getBoundingClientRect(), to = scene.getScreenCTM().inverse(); [[0.17, 0.12], [0.41, 0.1], [0.65, 0.3]].forEach(([x, y], i) => setTimeout(() => { const p = new DOMPoint(box.x + box.width * (x + 0.02 * Math.sin(at * 2 + i)), box.y + box.height * y).matrixTransform(to); burst(p.x, p.y); }, calm ? 0 : i * 180)); }
   });

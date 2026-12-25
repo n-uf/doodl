@@ -42,6 +42,8 @@ for (const { path, wishes } of GREETINGS) {
       await page.setViewportSize({ width, height });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${width} x ${height}`);
       if (width >= 1440) assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), height, `${width} x ${height}: the card fits its window`);
+      const cut = await page.evaluate(() => [...document.querySelectorAll("header a, h1, .do, .side p, .window, footer p")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth + 0.5); }).map((e) => e.outerHTML.slice(0, 60)));
+      assert.deepEqual(cut, [], `${width} x ${height}: cut off at the side`);
       assert.ok((await page.locator("#picture").boundingBox()).height >= 300, `${width} x ${height}: the picture has its height`);
     }
     assert.deepEqual(errors, []);
@@ -100,6 +102,49 @@ for (const { path, wishes } of GREETINGS) {
       assert.deepEqual(there.errors, []);
       await there.context.close();
     }
+  });
+
+  test(`${path}: "Copy link" copies the card, and the drawing with it; the card changes no setting of the site`, async () => {
+    const { context, page } = await open(path);
+    // (What the page and the tool write to the clipboard, in any browser.)
+    await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => void window.copied.push(text) } }); });
+    await page.waitForFunction(() => window.doodlNotes);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings"))), { hint: true });
+    const copied = async () => { await page.click("#link"); await page.waitForFunction(() => "done" in document.getElementById("link").dataset); return page.evaluate(() => window.copied.at(-1)); };
+    assert.equal(await copied(), site.url + path);
+    await page.waitForFunction(() => !("done" in document.getElementById("link").dataset));
+    await page.click("#draw");
+    const box = await page.locator("#picture").boundingBox();
+    await page.mouse.move(box.x + 500, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 560, box.y + 150, { steps: 6 });
+    await page.mouse.up();
+    await page.evaluate(() => window.doodlNotes.stopDrawing());
+    const link = await copied();
+    assert.ok(link.startsWith(`${site.url}${path}#doodl=`), link.slice(0, 80));
+    await context.close();
+
+    // Passed on, it is still the whole link, though the tool has taken it off the address.
+    const there = await open(link.slice(site.url.length));
+    await there.page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => void window.copied.push(text) } }); });
+    await there.page.waitForFunction(() => window.doodlNotes);
+    await there.page.click("#link");
+    await there.page.waitForFunction(() => window.copied.length);
+    assert.equal(await there.page.evaluate(() => window.copied[0]), link);
+    await there.context.close();
+  });
+
+  test(`${path}: when the tool does not load, the page says so, and a second press loads it`, async () => {
+    const { context, page } = await open("/404.html");
+    await page.route("**/doodl-notes.js", (route) => route.abort());
+    await page.goto(site.url + path);
+    await page.click("#draw");
+    await page.locator("#said[data-wrong]").waitFor();
+    assert.match(await page.locator("#said").textContent(), /did not load/);
+    await page.unroute("**/doodl-notes.js");
+    await page.click("#draw");
+    await page.waitForFunction(() => window.doodlNotes?.adding);
+    await context.close();
   });
 
   test(`${path}: without script the card stands complete, and offers no button that would do nothing`, async () => {
