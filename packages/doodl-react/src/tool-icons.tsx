@@ -1,13 +1,13 @@
 /**
- * Default stroke icons for every doodl `DrawTool`.
+ * Default stroke icons for every annotation tool.
  *
  * Each icon is a render prop `({ active, size }) => <svg>` on a 24×24 viewBox,
  * drawn with `stroke="currentColor"` so it follows the toolbar's text color.
  * No size is fixed: the toolbar passes the size it renders at.
  */
 
-import type { DrawTool } from "@n-uf/doodl";
 import type { ReactNode } from "react";
+import type { AnnotationToolId } from "./annotation-document";
 
 /** State a toolbar passes to a render-prop icon. */
 export interface ToolIconState {
@@ -20,7 +20,7 @@ export interface ToolIconState {
 /** Render-prop form of a toolbar icon. */
 export type ToolIconRenderer = (state: ToolIconState) => ReactNode;
 
-function strokeIcon(children: ReactNode, toolId: DrawTool): ToolIconRenderer {
+function strokeIcon(children: ReactNode, toolId: AnnotationToolId): ToolIconRenderer {
   const render: ToolIconRenderer = ({ size }) => (
     <svg
       width={size}
@@ -42,7 +42,7 @@ function strokeIcon(children: ReactNode, toolId: DrawTool): ToolIconRenderer {
 }
 
 /** Highlighter: the marker tip fills in while the tool is active. */
-const highlightIcon: ToolIconRenderer = ({ active, size }) => (
+const highlighterIcon: ToolIconRenderer = ({ active, size }) => (
   <svg
     width={size}
     height={size}
@@ -54,7 +54,7 @@ const highlightIcon: ToolIconRenderer = ({ active, size }) => (
     strokeLinejoin="round"
     aria-hidden="true"
     focusable="false"
-    data-doodl-tool-icon="highlight"
+    data-doodl-tool-icon="highlighter"
     data-active={active ? "true" : undefined}
   >
     <path
@@ -66,13 +66,16 @@ const highlightIcon: ToolIconRenderer = ({ active, size }) => (
   </svg>
 );
 
+/** The letter the text markup icons have a line at. */
+const LETTER = <path d="M7 15 11 4h2l4 11M8.5 11h7" />;
+
 /**
- * Default icons for all built-in doodl tools.
+ * Default icons for all built-in annotation tools.
  *
  * Use them as `ToolItem.icon` in a generic toolbar (`toToolItems()` does so by
  * default), or pick single icons for a custom UI.
  */
-export const DRAW_TOOL_ICONS: Readonly<Record<DrawTool, ToolIconRenderer>> =
+export const DRAW_TOOL_ICONS: Readonly<Record<AnnotationToolId, ToolIconRenderer>> =
   Object.freeze({
     select: strokeIcon(
       <>
@@ -90,6 +93,14 @@ export const DRAW_TOOL_ICONS: Readonly<Record<DrawTool, ToolIconRenderer>> =
       <path d="M12 3l9 6.5-3.5 10.5h-11L3 9.5z" />,
       "polygon"
     ),
+    line: strokeIcon(<path d="M5 19 19 5" />, "line"),
+    arrow: strokeIcon(
+      <>
+        <path d="M5 19 19 5" />
+        <path d="M9 5h10v10" />
+      </>,
+      "arrow"
+    ),
     freehand: strokeIcon(
       <>
         <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
@@ -97,7 +108,7 @@ export const DRAW_TOOL_ICONS: Readonly<Record<DrawTool, ToolIconRenderer>> =
       </>,
       "freehand"
     ),
-    highlight: highlightIcon,
+    highlighter: highlighterIcon,
     text: strokeIcon(
       <>
         <path d="M5 6V4h14v2" />
@@ -105,6 +116,14 @@ export const DRAW_TOOL_ICONS: Readonly<Record<DrawTool, ToolIconRenderer>> =
         <path d="M9 20h6" />
       </>,
       "text"
+    ),
+    eraser: strokeIcon(
+      <>
+        <path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21" />
+        <path d="M22 21H7" />
+        <path d="m5 11 9 9" />
+      </>,
+      "eraser"
     ),
     "text-highlight": strokeIcon(
       <>
@@ -114,12 +133,33 @@ export const DRAW_TOOL_ICONS: Readonly<Record<DrawTool, ToolIconRenderer>> =
       </>,
       "text-highlight"
     ),
-    "text-unhighlight": strokeIcon(
+    "text-underline": strokeIcon(
       <>
-        <path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21" />
-        <path d="M22 21H7" />
-        <path d="m5 11 9 9" />
+        <path d="M7 4v6a5 5 0 0 0 10 0V4" />
+        <path d="M5 20h14" />
       </>,
-      "text-unhighlight"
+      "text-underline"
+    ),
+    "text-strikeout": strokeIcon(
+      <>
+        <path d="M16.5 7A4 4 0 0 0 13 4.5h-2A3.5 3.5 0 0 0 9.5 11" />
+        <path d="M7.5 17a4 4 0 0 0 3.5 2.5h2a3.5 3.5 0 0 0 3-5.5" />
+        <path d="M4 12h16" />
+      </>,
+      "text-strikeout"
+    ),
+    "text-squiggly": strokeIcon(
+      <>
+        {LETTER}
+        <path d="M4 20q2-3 4 0t4 0 4 0 4 0" />
+      </>,
+      "text-squiggly"
+    ),
+    "text-erase": strokeIcon(
+      <>
+        {LETTER}
+        <path d="m15 17 5 5M20 17l-5 5" />
+      </>,
+      "text-erase"
     ),
   });

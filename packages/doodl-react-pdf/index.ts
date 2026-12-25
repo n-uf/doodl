@@ -20,15 +20,14 @@
  * );
  *
  * function App() {
- *   const { annotations, setPageAnnotations } = usePdfAnnotations();
+ *   const { doc } = usePdfAnnotations();
  *
  *   return (
  *     <PdfAnnotationViewer
  *       source="/document.pdf"
  *       scale={1.5}
  *       viewMode="scroll"
- *       annotations={annotations}
- *       onAnnotationsChange={setPageAnnotations}
+ *       doc={doc}
  *       tool="text-highlight"
  *     />
  *   );

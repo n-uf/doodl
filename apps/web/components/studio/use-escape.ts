@@ -6,7 +6,7 @@
  * hand keeps the key: a text being written elsewhere, a half-drawn polygon.
  */
 
-import { isEditableKeyboardTarget } from "@n-uf/doodl";
+import { isEditableKeyboardTarget } from "@n-uf/doodl/keyboard";
 import { useEffect, useRef } from "react";
 import { canvasGesture } from "./canvas-gesture";
 import { ABOVE_STUDIO } from "./phone-view";

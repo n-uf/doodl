@@ -2,14 +2,16 @@
  * The words stored with a note never come from what a person typed.
  *
  * The overlay reads the words under the marks with the core's
- * `extractShapeText`, which reads every text node under its text layer,
- * `contenteditable` text included. `wordsUnder` therefore refuses a layer that
- * holds user input (a form control, an editable region, or a layer that
- * contains one), and the note then carries no `words` (the target is made
- * from the page's own text flow, which skips them).
+ * `extractTextInShape`, which reads every text node of its text layer,
+ * `contenteditable` text included unless it is told not to. `wordsUnder` tells
+ * it, and refuses a layer that holds user input besides (a form control, an
+ * editable region, or a layer that contains one): the note then carries no
+ * `words` (the target is made from the page's own text flow, which skips them).
  */
 
-import { createRectShape, extractShapeText } from "@n-uf/doodl";
+import { createRect } from "@n-uf/doodl/shapes";
+import { createTextLayerIndex, extractTextInShape } from "@n-uf/doodl/text-layer";
+import { schema } from "../marks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { holdsUserInput, wordsUnder } from "../words";
 import { loadPage, type LoadedPage } from "./harness";
@@ -48,15 +50,16 @@ afterEach(() => page.cleanup());
 /** A mark over the element, in viewport (= canvas) px. */
 function markOver(selector: string) {
   const rect = page.get(selector).getBoundingClientRect();
-  return createRectShape(rect.left, rect.top, rect.width, rect.height);
+  return createRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
 }
 
 describe("why the guard exists", () => {
   it("the core reads an editable region's text when it is the text layer", () => {
     const editor = page.get("#editor");
     const rect = editor.getBoundingClientRect();
-    const read = extractShapeText(markOver("#editor"), { textLayer: editor, scale: 1, offset: { x: rect.left, y: rect.top } });
-    expect(read.content).toContain("hunter2");
+    const read = (skipEditable: boolean) => extractTextInShape(createTextLayerIndex(editor, { offset: { x: -rect.left, y: -rect.top }, skipEditable }), markOver("#editor"), schema);
+    expect(read(false)).toContain("hunter2");
+    expect(read(true)).toBe("");
   });
 });
 

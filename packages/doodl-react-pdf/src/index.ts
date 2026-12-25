@@ -44,6 +44,9 @@ export {
   usePdfFind,
 } from "./hooks";
 
+// The document of a PDF's annotations (SSR-safe)
+export { parsePdfAnnotations, pdfPageId, pdfPageNumber } from "./pdf-document";
+
 // Utilities (SSR-safe - guard for document internally)
 export {
   // Text layer utilities
@@ -56,19 +59,19 @@ export {
   ANNOTATION_TYPE_ICONS,
   ANNOTATION_TYPE_ORDER,
   getAnnotationDisplayInfo,
+  getAnnotationType,
   compareAnnotationTypes,
   type AnnotationDisplayInfo,
 } from "./utils";
 
 // Types (SSR-safe)
 export type {
-  PageAnnotations,
   PageDimensions,
   PageRenderResult,
   PdfAnnotationBaseProps,
+  PdfPageShapes,
   PdfSource,
   PdfViewMode,
-  SerializedPageAnnotations,
   UsePdfAnnotationsReturn,
   UsePdfTextLayerReturn,
 } from "./types";
@@ -90,6 +93,7 @@ export type {
   ContainerBoxMetrics,
   MeasureBoxInsets,
   FindMatchRef,
+  UsePdfAnnotationsOptions,
   UsePdfFindOptions,
   UsePdfFindReturn,
 } from "./hooks";

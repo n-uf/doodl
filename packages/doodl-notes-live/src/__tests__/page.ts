@@ -4,7 +4,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { AddonButton, AddonHost, Note, NotesAddon, NotesChange } from "@n-uf/doodl-notes";
+import type { AddonButton, AddonHost, DraftComment, LocalEphemeral, Note, NotesAddon, NotesChange, PeerEphemeral, ViewportState } from "@n-uf/doodl-notes";
 import { vi } from "vitest";
 import type { Place, Pointer, Pointers } from "../pointers";
 import type { Connect, Room, RoomEvents, RoomKey } from "../room";
@@ -181,6 +181,18 @@ export class Tab {
   pointers: readonly Pointer[] | undefined;
   said: string[] = [];
   copied: string[] = [];
+  /** What the add-on shows over the page now. */
+  over = new Set<HTMLElement>();
+  /** What the overlay was given to show of the others: their gestures and what they type, by their connection. */
+  gestures = new Map<string, PeerEphemeral>();
+  drafts = new Map<string, DraftComment>();
+  /** What this person has on the screen, and how often the add-on asked for it. */
+  view: ViewportState = { width: 1280, height: 800, dpr: 1, scrollX: 0, scrollY: 0, disclosures: [], hidden: [] };
+  looked = 0;
+  /** What the add-on asked the overlay to open and close. */
+  opened: [selector: string, open: boolean][] = [];
+  private tellGesture: ((entry: LocalEphemeral) => void) | undefined;
+  private tellDraft: ((draft: DraftComment | null) => void) | undefined;
   private tell: ((change: NotesChange) => void) | undefined;
   private tellPath: (() => void) | undefined;
   private tellPointer: ((at: Place | undefined, pressed: boolean) => void) | undefined;
@@ -210,7 +222,7 @@ export class Tab {
   }
   close(): void {
     const { off } = this;
-    this.off = this.tell = this.tellPath = undefined;
+    this.off = this.tell = this.tellPath = this.tellGesture = this.tellDraft = undefined;
     this.waiting = [];
     this.pressing = false;
     if (off) this.run(off);
@@ -265,6 +277,15 @@ export class Tab {
   }
   point(at: Place | undefined, pressed = false): void {
     this.run(() => this.tellPointer?.(at, pressed));
+  }
+  /** The person's gesture goes on: a pen stroke on `#one`, unless `more` says otherwise. */
+  draw(phase: LocalEphemeral["phase"], more: Partial<LocalEphemeral> = {}): void {
+    const shapes = [{ id: "s", type: "freehand", style: { stroke: "#e5484d", strokeWidth: 3 }, points: [{ x: 1, y: 2 }, { x: 3.456, y: 4 }], closed: false }] as unknown as PeerEphemeral["shapes"];
+    const entry: LocalEphemeral = { phase, kind: "draw", tool: "freehand", color: "#e5484d", noteIds: [], anchor: { selector: "#one", width: 200, height: 100 }, shapes, cursor: { x: 3, y: 4 }, ...more };
+    this.run(() => this.tellGesture?.(entry));
+  }
+  type(draft: DraftComment | null): void {
+    this.run(() => this.tellDraft?.(draft));
   }
   openPointers(tell: (at: Place | undefined, pressed: boolean) => void): Pointers {
     if (this.pointers) throw new Error(`${this.name}: the pointers of the session before are still open`);
@@ -327,9 +348,25 @@ export class Tab {
         };
         return (this.panel = panel);
       },
-      showOverPage: () => () => undefined,
+      showOverPage: (content) => {
+        this.over.add(content);
+        return () => void this.over.delete(content);
+      },
       notify: (message) => void this.said.push(message),
       copy: async (text) => (this.copied.push(text), true),
+      onEphemeral: (listener) => void (this.tellGesture = listener),
+      setPeerEphemeral: (peer, entry) => void (entry ? this.gestures.set(peer, entry) : this.gestures.delete(peer)),
+      getCursorDescriptor: () => ({ viewBox: 24, hotspot: [0, 0], svg: () => "" }),
+      onDraftComment: (listener) => void (this.tellDraft = listener),
+      setPeerDraftComment: (peer, draft) => void (draft ? this.drafts.set(peer, draft) : this.drafts.delete(peer)),
+      getViewportState: () => (this.looked++, structuredClone(this.view)),
+      // (As the overlay: only what it counts among the sections of the page.)
+      applySafeDisclosure: (selector, open) => {
+        this.opened.push([selector, open]);
+        const found = this.view.disclosures.find((one) => one.selector === selector);
+        if (found) found.open = open;
+        return found !== undefined;
+      },
     };
     tabs.set(host, this);
     return host;

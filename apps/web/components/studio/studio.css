@@ -553,7 +553,7 @@
 .dl .card{container-type:inline-size;container-name:dlcard}
 /* the page's text is selectable and its links work wherever no mark lies (the canvas passes the pointer through there) */
 /* Select, Marker and Eraser select the page's words (Safari reads only the prefixed property, the library sets the plain one) */
-.dl #memo:is([data-tool=select],[data-tool=text-highlight],[data-tool=text-unhighlight]) .memo-in{user-select:text!important;-webkit-user-select:text!important}
+.dl #memo:is([data-tool=select],[data-tool=text-highlight],[data-tool=text-erase]) .memo-in{user-select:text!important;-webkit-user-select:text!important}
 .dl #memo[data-pass] canvas{pointer-events:none!important}
 /* ---- the text under the mark (mark-text-views.tsx): a section of the open sidebar, or a line over the document ---- */
 .dl{--ease:cubic-bezier(.2,.8,.2,1)}
@@ -837,7 +837,7 @@
 .dl .bar.open .brow{display:flex;align-items:center;z-index:30}
 /* only what the active tool needs: marker and text take a colour, freehand a colour and a width, the eraser nothing */
 .dl .bar[data-t=text-highlight] .brow>.bg:nth-child(n+2),.dl .bar[data-t=text] .brow>.bg:nth-child(1),.dl .bar[data-t=text] .brow>.bg:nth-child(3),.dl .bar[data-t=text] .brow>.bg:nth-child(4),.dl .bar[data-t=freehand] .brow>.bg:nth-child(2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(4){display:none}
-.dl .bar[data-t=text-unhighlight] .schip{display:none}
+.dl .bar[data-t=text-erase] .schip{display:none}
 .dl .bar[data-t=text-highlight] .schip .df,.dl .bar[data-t=text-highlight] .schip .w,.dl .bar[data-t=text] .schip .w,.dl .bar[data-t=text] .schip .d:not(.df){display:none}
 .dl .bar[data-t=text] .schip .df{margin-left:0}
 .dl .bar .fnt select{height:30px;padding:0 8px;border-radius:9px;border:0;background:var(--hover2);color:var(--ink);font:500 12.5px var(--ui);min-width:112px}

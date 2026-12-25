@@ -1,27 +1,22 @@
 /**
  * Saving and loading image marks with the space they are in.
  *
- * A doodl.state envelope with one extra optional field, `space`:
+ * A saved document of `@n-uf/doodl/state` with one page, and the space in its metadata:
  *
- *   { "format": "doodl.state", "version": 1, "shapeVersion": 1,
- *     "space": { "kind": "image", "width": 1000, "height": 666.67,
- *                "natural": { "width": 1200, "height": 800 } },
- *     "shapes": [ ... in space units ... ] }
+ *   { "format": "doodl.state", "version": 2,
+ *     "pages": [{ "id": "main", "size": { "width": 1000, "height": 666.67 },
+ *                 "shapes": [ ... in space units ... ] }],
+ *     "metadata": { "space": { "kind": "image", "width": 1000, "height": 666.67,
+ *                              "natural": { "width": 1200, "height": 800 } } } }
  *
- * The core keeps unknown top-level fields through `serializeState` and
- * `repairState`; `getState` and `exportJSON` build a fresh envelope, so these
- * helpers wrap the shapes of `onShapesChange` rather than the engine's own
- * export. The reader is lenient: a file with no `space`, or one of a kind this
- * release does not know, is read as shapes in "the current component space".
+ * Releases up to 26.12 wrote version 1, with `space` beside the list of shapes; it is read too. The reader
+ * is lenient: a file with no `space`, or one of a kind this release does not know, is read as shapes in "the
+ * current component space".
  */
 
-import {
-  DRAWING_STATE_VERSION,
-  repairState,
-  serializeState,
-  type DrawingState,
-  type DrawShape,
-} from "@n-uf/doodl";
+import { createDocument, type BaseShape, type PageSnapshot } from "@n-uf/doodl";
+import { parseState, serializeState } from "@n-uf/doodl/state";
+import { annotationSchema, type AnnotationShape } from "./annotation-document";
 import { warnOnce } from "./dev-warn";
 import type { ImageSize } from "./image-boxes";
 
@@ -48,7 +43,7 @@ export interface ImageDocumentLayout {
 /** What `readImageDocument` returns. */
 export interface ImageDocument {
   /** The shapes: as saved, or rescaled to `target` when one was given and the file had a space */
-  shapes: DrawShape[];
+  shapes: PageSnapshot<AnnotationShape>;
   /** The saved space; null for a file with none, or of an unknown kind (read as the current space) */
   space: ImageSpace | null;
   /** The shapes were rescaled from the saved space to `target` (the same factor on both axes) */
@@ -89,6 +84,10 @@ const STYLE_LENGTHS = new Set([
 ]);
 /** (A shadow and an outline's glow are in CSS pixels, so they are not rescaled.) */
 const OUTLINE_LENGTHS = new Set(["strokeWidth", "offset", "strokeDash", "armLength"]);
+/** The box behind a text. */
+const BOX_LENGTHS = new Set(["strokeWidth", "cornerRadius", "padding"]);
+/** Points and boxes inside a shape. */
+const NESTED_KEYS = new Set(["points", "rects", "start", "end", "control"]);
 
 function scaleNumbers(value: unknown, k: number, decimals: number): unknown {
   if (typeof value === "number") return round(value * k, decimals);
@@ -104,8 +103,10 @@ function scaleGeometry(value: unknown, k: number): unknown {
   for (const [key, item] of Object.entries(value)) {
     if (GEOMETRY_KEYS.has(key) && typeof item === "number") {
       out[key] = round(item * k, 2);
-    } else if (key === "points" || key === "rects") {
+    } else if (NESTED_KEYS.has(key)) {
       out[key] = scaleGeometry(item, k);
+    } else if (key === "box" && item && typeof item === "object") {
+      out[key] = scaleLengths(item, BOX_LENGTHS, k);
     } else if (key === "style") {
       out[key] = scaleStyle(item, k);
     } else {
@@ -147,17 +148,17 @@ function scaleLengths(value: object, keys: Set<string>, k: number): Record<strin
  * heights are not used: a different aspect is the caller's to check. Returns
  * the same array when the factor is 1.
  */
-export function rescaleShapes(
-  shapes: DrawShape[],
+export function rescaleShapes<TShape extends BaseShape>(
+  shapes: readonly TShape[],
   from: ImageSize,
   to: ImageSize,
-): DrawShape[] {
+): readonly TShape[] {
   const k = to.width / from.width;
   if (!Number.isFinite(k) || k <= 0) {
     throw new Error("rescaleShapes: the sizes need a positive width");
   }
   if (k === 1) return shapes;
-  return shapes.map((shape) => scaleGeometry(shape, k) as DrawShape);
+  return shapes.map((shape) => scaleGeometry(shape, k) as TShape);
 }
 
 const isSize = (v: unknown): v is ImageSize =>
@@ -171,10 +172,11 @@ const isSize = (v: unknown): v is ImageSize =>
 /**
  * Save shapes (from `onShapesChange`, in the space `layout` describes) as a
  * doodl.state JSON document with the space recorded, so the file says what its
- * numbers are relative to and loads at any size.
+ * numbers are relative to and loads at any size. Shapes that are not to be saved
+ * (their behavior is not persisted) are left out.
  */
 export function toImageDocument(
-  shapes: DrawShape[],
+  shapes: PageSnapshot<AnnotationShape>,
   layout: ImageDocumentLayout,
 ): string {
   const space: ImageSpace = {
@@ -185,11 +187,11 @@ export function toImageDocument(
   if (isSize(layout.natural)) {
     space.natural = { width: layout.natural.width, height: layout.natural.height };
   }
-  return serializeState({
-    version: DRAWING_STATE_VERSION,
-    shapes,
-    space,
-  } as DrawingState);
+  const doc = createDocument({
+    schema: annotationSchema,
+    pages: [{ id: "main", size: { width: space.width, height: space.height }, shapes }],
+  });
+  return JSON.stringify(serializeState(doc, { metadata: { space } }));
 }
 
 /**
@@ -203,16 +205,16 @@ export function toImageDocument(
  * file saved in pixels loads in the relative space and back. A saved aspect more
  * than 1 % off the target's is reported as `aspectMismatch`, never stretched.
  *
- * Invalid shapes are left out, as `repairState` does. A file from a newer doodl
- * throws a `StateError`.
+ * Invalid shapes are left out. Throws for what is no saved drawing, or is from a newer doodl.
  */
 export function readImageDocument(
   json: string | unknown,
   target?: ImageSize,
 ): ImageDocument {
   const parsed: unknown = typeof json === "string" ? JSON.parse(json) : json;
-  const state = repairState(parsed) as DrawingState & { space?: unknown };
-  const raw = state.space;
+  const { state } = parseState(parsed, annotationSchema);
+  const shapes = state.pages.flatMap((page) => page.shapes);
+  const raw = state.metadata?.space ?? (parsed as { space?: unknown } | null)?.space;
   let space: ImageSpace | null = null;
   if (raw !== undefined) {
     const candidate = raw as {
@@ -239,14 +241,14 @@ export function readImageDocument(
     }
   }
   if (!space || !isSize(target)) {
-    return { shapes: state.shapes, space, rescaled: false, aspectMismatch: false };
+    return { shapes, space, rescaled: false, aspectMismatch: false };
   }
   const aspectMismatch =
     Math.abs(target.height / target.width / (space.height / space.width) - 1) > 0.01;
   const factor = target.width / space.width;
   const rescaled = Math.abs(factor - 1) > 1e-9;
   return {
-    shapes: rescaled ? rescaleShapes(state.shapes, space, target) : state.shapes,
+    shapes: rescaled ? rescaleShapes(shapes, space, target) : shapes,
     space,
     rescaled,
     aspectMismatch,

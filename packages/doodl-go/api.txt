@@ -5,6 +5,7 @@
 # `<- @n-uf/x` marks a re-export of another workspace package's own declaration.
 
 ## .
+value ArrangeBar
 value CanvasFrame
 value DoodleGo
 value Header
@@ -17,6 +18,7 @@ value SegmentedToggle
 value ShapeExplorer
 value ShortcutsList
 value StatusBar
+value StudioZoomControls
 value StyleBar
 value TOOL_DEFINITIONS
 value TOOL_KEYMAP
@@ -25,15 +27,16 @@ value ToolSidebarToggle
 value Toolbar
 value ToolbarButton
 value ToolbarDivider
-value ZoomControls
 value getAccentClasses
+value getToolStyle
 value isEditableKeyEvent
 value resolveToolShortcut
 value themes
 value useCanvasSize
 value useKeyboardShortcuts
-value usePdfAnnotations
+value usePdfAnnotations <- @n-uf/doodl-react-pdf
 value useTheme
+type ArrangeBarProps
 type CanvasFrameProps
 type CanvasSize
 type DoodleGoMode
@@ -41,22 +44,21 @@ type DoodleGoProps
 type DoodleGoRef
 type HeaderProps
 type ModeToggleProps
-type PageAnnotations <- @n-uf/doodl-react-pdf
-type PageAnnotationsMap
 type PanelProps
 type PdfContentProps
 type PdfSource <- @n-uf/doodl-react-pdf
-type PdfViewMode
+type PdfViewMode <- @n-uf/doodl-react-pdf
 type SegmentedToggleOption
 type SegmentedToggleProps
 type ShapeExplorerProps
 type ShortcutsListProps
 type StatusBarItem
 type StatusBarProps
+type StudioToolDef
+type StudioZoomControlsProps
 type StyleBarProps
 type Theme
 type ThemeTokens
-type ToolDef
 type ToolShortcutKeyEvent
 type ToolSidebarProps
 type ToolSidebarToggleProps
@@ -65,4 +67,3 @@ type ToolbarDividerProps
 type ToolbarProps
 type UseKeyboardShortcutsOptions
 type UseThemeReturn
-type ZoomControlsProps

@@ -3,7 +3,7 @@
 - url: `/blog/annotate-a-web-page-with-javascript`
 - main keyword: annotate web page javascript (supporting, in body and headings: javascript annotation library, draw on a web page javascript, highlight text on a web page javascript)
 - plan: `reports/2026-12-04/doodl-site-annotation-demand.md`, section 8, row T1 (topic article, written before any product page)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-23), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-24), FAQPage
 - title: Annotate a web page with JavaScript: keep marks in place [56]
 - description: Annotate a web page with JavaScript so marks survive scroll, reflow and edits: text-quote anchors, a canvas overlay, the Highlight API, JSON. [141]
 - h1: Annotate a web page with JavaScript
@@ -23,7 +23,7 @@ This article compares three anchors, gives two pieces of plain JavaScript (a can
 - A canvas overlay follows scroll if marks live in page coordinates or as a `Range`, and you redraw on `scroll`, `resize` and size changes.
 - The CSS Custom Highlight API paints a `Range` without touching the DOM, and the browser repaints it after reflow. It styles text only, with a handful of CSS properties. Shapes and freehand need a canvas.
 - Save the selectors and the note as JSON, never the rectangles. Rebuild the rectangles on load.
-- doodl draws shapes and text highlights on a canvas and saves them as JSON. In 26.12.0 a mark stays at the pixel position where it was drawn; doodl doesn't re-anchor it when the page changes.
+- doodl draws shapes and text highlights on a canvas and saves them as JSON. In 27.1.0 a mark stays at the pixel position where it was drawn; doodl doesn't re-anchor it when the page changes.
 
 ## Three ways to say where a mark belongs
 
@@ -330,9 +330,9 @@ Use a selector you control, such as an `id` or a `data-` attribute. Selectors bu
 
 ## Where doodl fits
 
-doodl is a JavaScript annotation library for the drawing half of this job. `@n-uf/doodl` draws rectangles, ellipses, polygons, freehand lines, text and highlights on a canvas you lay over your content, and saves the marks as JSON with `serializeState`. Since 26.11.0 its text highlight works on plain HTML: pass the element that holds the text as `textLayer`, select words with a mouse, a finger or a pen, and the mark stores its rectangles and the words under them. In React, `<Doodl withTextLayer textLayerContent={...} />` from `@n-uf/doodl-react` builds the same two layers; [Highlight text on a plain HTML page](/docs/react-pdf-highlight-text) shows how.
+doodl is a JavaScript annotation library for the drawing half of this job. `@n-uf/doodl` draws rectangles, ellipses, polygons, lines, arrows, freehand strokes and text on a canvas you lay over your content, and saves the marks as JSON with `serializeState`. It also marks text on plain HTML: tie the element that holds the text to the canvas with `bindTextLayer`, select words with a mouse or a pen, and the mark stores its rectangles and the words under them. A finger scrolls the page, unless you ask for marking by touch. In React, `<DoodlCanvas withTextLayer textLayerContent={...} />` from `@n-uf/doodl-react` builds the same two layers; [Highlight text on a plain HTML page](/docs/react-pdf-highlight-text) shows how.
 
-Here it is without React. It was checked on 4 December 2026 against the type definitions of the release before 26.12.0 and run once in headless Chromium: a real mouse drag across "within 30 days" created one `text-highlight` shape whose `text` was exactly those words, and the saved JSON, loaded with `setState` on a fresh page, put the mark back. The 26.12.0 changelog says every method, option, event and type of that release is still there, and that files saved by it open both ways.
+Here it is without React, with a text element and a canvas over it:
 
 ```html
 <div id="memo" style="position: relative; width: 640px; height: 120px">
@@ -344,37 +344,67 @@ Here it is without React. It was checked on 4 December 2026 against the type def
 ```
 
 ```ts
-import { createDoodl, createFromShapes, deserializeState, serializeState } from "@n-uf/doodl";
+import { createDoodl } from "@n-uf/doodl";
+import { textMarkupShape } from "@n-uf/doodl/shapes";
+import { parseState, serializeState } from "@n-uf/doodl/state";
+import { bindTextLayer, textEraseTool, textMarkupTool } from "@n-uf/doodl/text-layer";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#marks")!;
 const text = document.querySelector<HTMLElement>("#text")!;
 
-const doodl = createDoodl(canvas, { textLayer: text });
-doodl.setTool("text-highlight");
-doodl.setDimensions(640, 120); // size the canvas buffer
+export const memo = createDoodl(canvas, {
+  shapes: [textMarkupShape],
+  tools: [textMarkupTool(), textEraseTool()],
+  tool: "text-highlight",
+});
+memo.view.resize({ width: 640, height: 120 });
+// { touch: true } as a third argument: a finger marks too
+export const textLayer = bindTextLayer(memo.view, text);
+// to take it all down: textLayer.destroy() and memo.destroy()
 
-// after the user selects text with a mouse, a finger or a pen
-const json = serializeState(createFromShapes(doodl.getShapes(), "memo"));
+// after the user selects text with a mouse or a pen
+export const save = (): string => JSON.stringify(serializeState(memo.doc));
 
-// later, on a page with the same markup
-doodl.setState(deserializeState(json));
-```
-
-What doodl doesn't do: it keeps each mark at the canvas coordinates it was saved with. When the test page's text was narrowed, the words moved about 291 px (horizontal plus vertical shift) and the saved rectangles stayed put. doodl 26.12.0 doesn't anchor marks to text or elements and doesn't follow reflow. Its API and saved JSON are not final, and it is source-available under PolyForm Perimeter 1.0.1, not open source.
-
-To keep a text mark on its words, do the anchoring yourself with the code above and hand doodl the new rectangles. `createTextHighlightShape(rects, text)` builds the shape. Its `text` holds the same words as a quote's `exact`; the saved shape has no prefix or suffix, so store those yourself. On the test page this moved the mark onto the reflowed words and left the old spot empty:
-
-```ts
-import { createTextHighlightShape } from "@n-uf/doodl";
-
-function reanchor(range: Range): void {
-  const box = canvas.getBoundingClientRect();
-  const rects = [...range.getClientRects()].map((r) => ({
-    x: r.left - box.left, y: r.top - box.top, width: r.width, height: r.height,
-  }));
-  doodl.setShapes([createTextHighlightShape(rects, range.toString())]);
+// later, on a page with the same markup: the saved marks in place of what is there
+export function restore(json: string): void {
+  const { doc } = memo;
+  const { state } = parseState(json, doc.schema);
+  doc.transact(
+    "Load",
+    (tx) => {
+      for (const { id } of doc.getPageSnapshot("main")) tx.remove(id);
+      for (const page of state.pages) for (const shape of page.shapes) tx.add("main", shape);
+    },
+    { origin: "sync" }, // a load, not a change by the user: no step of undo
+  );
 }
 ```
+
+This ran against 27.1.0 in headless Chrome 159 on 24 December 2026, with real mouse input: a drag across "within 30 days" made one highlight whose `text` was exactly those words, and after a reload the saved JSON put the mark back.
+
+What doodl doesn't do: it keeps each mark at the canvas coordinates it was saved with. When the test page's text was narrowed, in a run of 4 December 2026 with an earlier release, the words moved about 291 px (horizontal plus vertical shift) and the saved rectangles stayed put. doodl 27.1.0 doesn't follow reflow by itself either. Its API and saved JSON are not final, and it is source-available under PolyForm Perimeter 1.0.1, not open source.
+
+To keep a text mark on its words, do the anchoring yourself with the code above and hand doodl the new rectangles. A mark's `text` holds the same words as a quote's `exact`; the shape has no prefix or suffix, so keep those in its `meta`, a field for your own data that is saved with it. With the `Range` that `locate` found:
+
+```ts
+import type { DoodlInstance } from "@n-uf/doodl";
+import type { TextMarkupShape } from "@n-uf/doodl/shapes";
+import { mergeHighlightRects } from "@n-uf/doodl/text-layer";
+
+export function reanchor({ doc, view }: DoodlInstance<TextMarkupShape>, id: string, range: Range): void {
+  const rects = [...range.getClientRects()].map(({ left, top, right, bottom }) => {
+    const from = view.toPage({ x: left, y: top });
+    const to = view.toPage({ x: right, y: bottom });
+    return { ...from, width: to.x - from.x, height: to.y - from.y };
+  });
+  // "sync": the mark follows the page, which is no step of undo
+  doc.transact("Re-anchor", (tx) => tx.update(id, { rects: mergeHighlightRects(rects) }), { origin: "sync" });
+}
+```
+
+In the same browser run this put the mark back on its words after the text had shifted, with the view at scale 1 and at 1.5.
+
+A mark the user made also has an `anchor`, the character offsets of its words in the text element. They have the weakness of every position selector: they hold after a reflow, and break when text is inserted before them.
 
 For the saved format field by field, see [Save a canvas drawing as JSON](/docs/drawing-json-format).
 
@@ -387,9 +417,9 @@ For the saved format field by field, see [Save a canvas drawing as JSON](/docs/d
 | Allowed properties, `background-image` ignored | MDN, `::highlight()`, `https://developer.mozilla.org/en-US/docs/Web/CSS/::highlight` | 2026-12-04 |
 | Chrome and Edge 105, Firefox 140, Safari 17.2 | MDN browser compatibility data, `api/Highlight.json` in `mdn/browser-compat-data` | 2026-12-04 |
 | Firefox `text-decoration` from 146, `text-shadow` from 149 | MDN browser compatibility data, `css/selectors/highlight.json` in `mdn/browser-compat-data` | 2026-12-04 |
-| doodl API, text highlight on plain HTML since 26.11.0, JSON with `serializeState` | `@n-uf/doodl` and `@n-uf/doodl-react`: README, CHANGELOG and `.d.ts` of the release before 26.12.0 (read 2026-12-04), and the README and CHANGELOG of 26.12.0 at the `v26.12.0` tag (read 2026-12-14) | 2026-12-04, 2026-12-14 |
+| doodl API, text highlight on plain HTML, JSON with `serializeState` | `@n-uf/doodl` and `@n-uf/doodl-react` 27.1.0: README, CHANGELOG and `.d.ts` | 2026-12-24 |
 
-All code on this page ran in headless Chromium 159 on a small HTML fixture: the overlay at device pixel ratios 1 and 2, the doodl example with a real mouse drag. The TypeScript snippets type-check in strict mode against the definitions of the release before 26.12.0.
+The plain JavaScript on this page ran in headless Chromium 159 on a small HTML fixture, the overlay at device pixel ratios 1 and 2. Both doodl examples ran in headless Chrome 159 on 24 December 2026 against 27.1.0, with real mouse input, and type-check in strict mode against the published package.
 
 ## FAQ
 
@@ -406,14 +436,14 @@ A (50 words): Chrome and Edge 105, Safari 17.2 and Firefox 140, according to MDN
 A (56 words): Store one record per note: an id, the note's body, the page URL, and a selector list. For text use a quote selector with exact, prefix and suffix. For drawings use a CSS selector for an element plus coordinates as fractions of its box. Wrap the records with a version number so you can migrate them.
 
 **Q: Is there a JavaScript annotation library for drawing on a page?**
-A (58 words): Yes. doodl draws rectangles, ellipses, polygons, freehand lines and highlights on a canvas you lay over your content, and saves the marks as JSON. A mouse, a finger or a pen draws. In 26.12.0 it keeps marks at the pixel positions where they were drawn, and doesn't re-anchor them when the page reflows. Its API is not final.
+A (59 words): Yes. doodl draws rectangles, ellipses, polygons, arrows, freehand lines and highlights on a canvas you lay over your content, and saves the marks as JSON. A mouse, a finger or a pen draws. In 27.1.0 it keeps marks at the pixel positions where they were drawn, and doesn't re-anchor them when the page reflows. Its API is not final.
 
 ## CTA
 
 Install the core and try the text highlight on your own page. Pin the version: the API and the saved JSON are not final. The [doodl documentation](/docs) has the rest.
 
 ```bash
-pnpm add @n-uf/doodl@26.12.1
+pnpm add @n-uf/doodl@27.1.0
 ```
 
 ## Related
@@ -422,4 +452,4 @@ pnpm add @n-uf/doodl@26.12.1
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [doodl documentation](/docs)
 
-updated: 2026-12-23
+updated: 2026-12-24

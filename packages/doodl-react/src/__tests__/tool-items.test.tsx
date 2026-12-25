@@ -1,7 +1,10 @@
-import { type DrawTool, TOOL_CONFIGS } from "@n-uf/doodl";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import {
+  createAnnotationTools,
+  type AnnotationToolId,
+} from "../annotation-document";
 import {
   ANNOTATION_TOOL_DEFINITIONS,
   type AnnotationToolDefinition,
@@ -14,19 +17,8 @@ import {
   toToolItems,
 } from "../tool-items";
 
-const ALL_TOOLS = Object.keys(TOOL_CONFIGS) as DrawTool[];
-
-/**
- * Core tools deliberately left out of ANNOTATION_TOOL_DEFINITIONS (the
- * default toolbar is a subset). Adding a tool to core means adding it to the
- * definitions or to this list.
- */
-const OMITTED_FROM_DEFAULT_TOOLBAR: readonly DrawTool[] = [
-  "ellipse",
-  "polygon",
-  "highlight",
-  "text",
-];
+const TOOLS = createAnnotationTools();
+const ALL_TOOLS = TOOLS.map(({ id }) => id) as AnnotationToolId[];
 
 function renderIcon(
   icon: ToolItemLike["icon"],
@@ -48,7 +40,7 @@ describe("toToolItems", () => {
       expect(item.shortcut).toBe(def.shortcut);
       expect(item.group).toBe(def.category);
       expect(item.tooltip).toBe(
-        def.description ? `${def.description} (${def.shortcut})` : undefined
+        def.shortcut ? `${def.description} (${def.shortcut})` : def.description
       );
       expect(item.icon).toBe(DRAW_TOOL_ICONS[def.id]);
       expect(item.disabled).toBeUndefined();
@@ -77,8 +69,8 @@ describe("toToolItems", () => {
   });
 
   it("keeps only the listed tools, in definition order", () => {
-    const items = toToolItems(undefined, { only: ["rect", "select"] });
-    expect(items.map((i) => i.id)).toEqual(["select", "rect"]);
+    const items = toToolItems(undefined, { only: ["eraser", "arrow", "text-underline", "select"] });
+    expect(items.map((i) => i.id)).toEqual(["select", "text-underline", "arrow", "eraser"]);
   });
 
   it("applies shortcut and icon overrides per tool", () => {
@@ -113,19 +105,19 @@ describe("toToolItems", () => {
 });
 
 describe("isDrawTool", () => {
-  it("accepts every doodl tool id", () => {
+  it("accepts every annotation tool id", () => {
     for (const tool of ALL_TOOLS) expect(isDrawTool(tool)).toBe(true);
   });
 
-  it("rejects other ids, including inherited object keys", () => {
-    for (const id of ["", "pen", "Select", "toString", "__proto__"]) {
+  it("rejects other ids, including inherited object keys and those of 26.x", () => {
+    for (const id of ["", "pen", "Select", "toString", "__proto__", "highlight", "text-unhighlight"]) {
       expect(isDrawTool(id)).toBe(false);
     }
   });
 });
 
 describe("DRAW_TOOL_ICONS", () => {
-  it("has exactly one icon per doodl tool", () => {
+  it("has exactly one icon per annotation tool", () => {
     expect(Object.keys(DRAW_TOOL_ICONS).sort()).toEqual([...ALL_TOOLS].sort());
   });
 
@@ -144,11 +136,11 @@ describe("DRAW_TOOL_ICONS", () => {
   });
 
   it("fills the highlighter icon only while active", () => {
-    const idle = renderIcon(DRAW_TOOL_ICONS.highlight, {
+    const idle = renderIcon(DRAW_TOOL_ICONS.highlighter, {
       active: false,
       size: 24,
     });
-    const active = renderIcon(DRAW_TOOL_ICONS.highlight, {
+    const active = renderIcon(DRAW_TOOL_ICONS.highlighter, {
       active: true,
       size: 24,
     });
@@ -158,27 +150,21 @@ describe("DRAW_TOOL_ICONS", () => {
 });
 
 describe("shortcut table", () => {
-  it("covers every core tool with a shortcut or lists it as omitted", () => {
-    const defined = new Set(ANNOTATION_TOOL_DEFINITIONS.map((d) => d.id));
-    for (const tool of ALL_TOOLS) {
-      if (!TOOL_CONFIGS[tool].shortcut) continue;
-      expect(
-        defined.has(tool) !== OMITTED_FROM_DEFAULT_TOOLBAR.includes(tool),
-        `${tool} must be in exactly one of ANNOTATION_TOOL_DEFINITIONS and OMITTED_FROM_DEFAULT_TOOLBAR`
-      ).toBe(true);
-    }
+  it("defines every annotation tool once", () => {
+    expect(ANNOTATION_TOOL_DEFINITIONS.map(({ id }) => id).sort()).toEqual([...ALL_TOOLS].sort());
   });
 
-  it("matches doodl core TOOL_CONFIGS for every defined tool", () => {
-    for (const def of ANNOTATION_TOOL_DEFINITIONS) {
-      expect(def.shortcut).toBe(TOOL_CONFIGS[def.id].shortcut);
+  it("has the core's keys where the core has one, and no key twice", () => {
+    for (const { id, shortcut } of TOOLS) {
+      if (shortcut) expect(ANNOTATION_TOOL_DEFINITIONS.find((def) => def.id === id)?.shortcut).toBe(shortcut.toUpperCase());
     }
+    const keys = ANNOTATION_TOOL_DEFINITIONS.flatMap(({ shortcut = [] }) => shortcut);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it("keeps the deprecated tooltip helper working", () => {
-    const freehand = ANNOTATION_TOOL_DEFINITIONS.find(
-      (d) => d.id === "freehand"
-    )!;
-    expect(getToolTooltip(freehand)).toBe("Pencil (F)");
+    const labelOf = (id: AnnotationToolId) => getToolTooltip(ANNOTATION_TOOL_DEFINITIONS.find((d) => d.id === id)!);
+    expect(labelOf("freehand")).toBe("Pencil (F)");
+    expect(labelOf("text-squiggly")).toBe("Squiggly");
   });
 });

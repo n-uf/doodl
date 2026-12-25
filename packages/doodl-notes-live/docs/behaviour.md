@@ -18,8 +18,27 @@ overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[
    Nothing connects before Join.
 3. What one person adds, types, moves or deletes shows on the others' pages, and so do their pointer, their clicks and
    whether they have the page in front of them. Someone who gives no name is "Guest 1", "Guest 2" and so on.
-4. The dock shows who is there: everyone who gets the notes, also a browser that does not say whose it is ("Someone"). A click on it opens the list: change your name, go to where someone points, copy the link
+4. The dock shows who is there: everyone who gets the notes, also a browser that does not say whose it is ("Someone"). A click on it opens the list: change your name, follow someone, copy the link
    again, or **Leave**. The notes stay on the page.
+
+**At this moment.** Gestures, typing and views are messages of their own (`gesture`, `draft`, `view` in `session.ts`), beside the
+notes and never saved. An older version leaves them out, and one that does not send them is shown as before.
+
+- A gesture goes out whole, 16 times a second at most, the last one always. Numbers have a tenth of a pixel and a stroke at most
+  300 points; the note itself has all of them. It is taken away when it ends (a mark that is done 120 ms later, when its note
+  is there), when the connection goes, and after 5 seconds without a word. A pointer held still says so every 2 seconds.
+- While someone's tool is at work it is their pointer, and their arrow is not drawn.
+- On a part of the page that is not to be seen here (not on the page, in a closed section or tab), no mark is drawn. A line at the
+  top of the window says who works on something else, with the first words of the place (80 characters at most) as plain text.
+- A view is the size of the window, the element in its middle, and which sections and tabs are open. It goes out when it changed, four
+  times a second at most, and less often on a page where looking it up takes long. "Different view" is a window 1.25 times as wide
+  or more, or another section open on either page.
+- Following scrolls to that element, and opens and closes what the other did since, only through `applySafeDisclosure`. A page may
+  take a moment to fill in what was opened, so it is looked at once more 200 ms later, before the card says that the place is not
+  shown here. The wheel, a finger, a press or a key ends it, and so does closing its card. Someone with an older version is
+  followed by their pointer.
+- Both cards say what of the page goes to the others: which sections and tabs are open, CSS selectors, and up to 80 characters of
+  the text at a mark or a comment.
 
 **Removing someone.** Whoever started the session sees **Remove** next to each of the others. The rest move to a new
 session with a new link, which takes a second or two, and the one who was removed is not told that link. Send the new one
@@ -61,6 +80,8 @@ browser is the same person, with what they shared.
 - **Pointers say where, not what.** A place goes as numbers that count elements from the top of the page, with no text and
   no id from it. They still show how the page is built, and a click on an on-screen keypad shows which key. On a page that
   is not the same for everyone (a banner only one of them has), a pointer can be off. Notes find their place another way.
+- **Gestures and views name elements.** Unlike pointers, they carry CSS selectors, as notes do: an id of the page can be in
+  them. What is drawn or typed is seen before it is saved, also when it is then taken back.
 - **Notes carry some of the page.** A note holds the words it is on and some text near it, also on a page
   behind a sign-in. Everyone in the session gets that.
 - **The people in a session see each other's IP addresses.** That is how a direct connection works.
@@ -104,9 +125,12 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (13.5 kB gzip as `doodl-notes-live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (19.8 kB gzip as `doodl-notes-live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
 | `src/pointers.ts` | where each one points, and the others' arrows | with it |
+| `src/activity.ts` | gestures and typing, out and in, and the line for what is not shown here | with it |
+| `src/views.ts`, `src/elements.ts` | what each has on the screen, compared and followed | with it |
+| `src/wire.ts` | what of a gesture, a draft or a view comes in, field by field: pure data | with it |
 | `src/people.ts` | names, colours, letters: pure data | with it |
 | `src/memory.ts` | the link, and what a browser keeps of a session | with it |
 | `src/sync.ts` | which version of a note wins: pure data | with it |

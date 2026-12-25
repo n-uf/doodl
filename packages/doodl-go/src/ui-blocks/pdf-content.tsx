@@ -4,24 +4,23 @@
  * PDF Content - Multi-page PDF rendering with annotation layer for DoodleGo
  *
  * Features:
- * - Per-page annotation storage
+ * - One document (`usePdfAnnotations`) for the annotations of all pages
  * - Page navigation (prev/next, page selector)
  * - Keyboard shortcuts for navigation
- * - Scale-aware coordinate transformation
- * - Exploded mode: scroll through all pages
+ * - Scroll mode: scroll through all pages
  *
  * Uses @n-uf/doodl-react-pdf for core annotation functionality,
  * adding themed UI styling for DoodleGo.
  */
 
-import type { DrawShape, DrawTool, ShapeStyle } from "@n-uf/doodl";
+import type { DoodlDocument, PageView } from "@n-uf/doodl";
+import type { AnnotationShape } from "@n-uf/doodl-react";
 import {
-  type PageAnnotations,
+  pdfPageId,
   type PdfAnnotationPageProps,
   type PdfSource,
-  usePdfAnnotations as usePdfAnnotationsCore,
+  type PdfViewMode,
 } from "@n-uf/doodl-react-pdf";
-import type { PageAnnotationController } from "@n-uf/doodl-react";
 import React, {
   lazy,
   Suspense,
@@ -33,8 +32,9 @@ import React, {
 import { isEditableKeyEvent } from "../hooks/use-keyboard-shortcuts";
 import type { ThemeTokens } from "../tokens/themes";
 
-// Re-export types from doodl-pdf-react
-export type { PageAnnotations, PdfSource };
+// What this block is used with
+export { usePdfAnnotations } from "@n-uf/doodl-react-pdf";
+export type { PdfSource, PdfViewMode } from "@n-uf/doodl-react-pdf";
 
 // Dynamically import Document and PdfAnnotationPage from doodl-pdf-react
 // IMPORTANT: Both must come from the same module to share React context
@@ -68,38 +68,28 @@ if (typeof window !== "undefined") {
  */
 const DOCUMENT_OWN_LOADING = { suspense: false };
 
-/** View mode for PDF display */
-export type PdfViewMode = "single" | "exploded";
-
 export interface PdfContentProps {
   /** PDF source - URL string or File object */
   pdfSource: PdfSource;
-  /** Current drawing tool */
-  tool: DrawTool;
-  /** Current style */
-  style: ShapeStyle;
+  /**
+   * The document of the annotations (`usePdfAnnotations().doc`): the tool, the
+   * styles, the undo and the shapes of all pages are in it
+   */
+  doc: DoodlDocument<AnnotationShape>;
   /** Current scale (controlled by parent) */
   scale: number;
   /** Theme tokens */
   tokens: ThemeTokens;
   /** Dark mode flag */
   isDark: boolean;
-  /** View mode: "single" (one page) or "exploded" (all pages scrollable) */
+  /** View mode: "single" (one page) or "scroll" (all pages) */
   viewMode?: PdfViewMode;
   /** Current page number (1-indexed, controlled by parent) - used in single mode */
   currentPage?: number;
   /** Callback when page changes */
   onPageChange?: (page: number) => void;
-  /** Per-page annotations (controlled by parent) */
-  annotations?: PageAnnotations;
-  /** Callback when annotations change for a page */
-  onAnnotationsChange?: (page: number, shapes: DrawShape[]) => void;
-  /** Legacy: Shapes change callback (all shapes flat) */
-  onShapesChange?: (shapes: DrawShape[]) => void;
-  /** History change callback */
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
-  /** Controller ref for external access (single mode only) */
-  controllerRef?: React.MutableRefObject<PageAnnotationController | null>;
+  /** The view of the page (single mode only) */
+  viewRef?: React.Ref<PageView<AnnotationShape>>;
   /** Callback when PDF dimensions are known */
   onDimensionsChange?: (
     dimensions: { width: number; height: number } | null,
@@ -110,54 +100,28 @@ export interface PdfContentProps {
   onTextLayerChange?: (element: HTMLElement | null) => void;
   /** Show inline page navigator above PDF (default: false) - single mode only */
   showInlineNavigator?: boolean;
-  /** Gap between pages in exploded mode (default: 8) */
+  /** Gap between pages in scroll mode (default: 8) */
   pageGap?: number;
-  /** Merge overlapping text highlight rects (default: true) */
+  /** Join a new text markup with those it touches (default: true) */
   mergeHighlights?: boolean;
-  /**
-   * Ephemeral overlay shapes for a page (e.g. find-in-document highlights),
-   * merged into that page's shapes for rendering only. Shapes with
-   * `behavior.persisted !== false` returned here would leak into saved
-   * annotations if the caller doesn't also filter incoming
-   * `onShapesChange`/`onAnnotationsChange` — callers should use a
-   * non-persisted behavior (e.g. `usePdfFind`'s highlight shapes already do).
-   */
-  getOverlayShapesForPage?: (page: number) => DrawShape[];
 }
 
 // =============================================================================
-// THEMED PAGE WRAPPER (EXPLODED MODE)
+// THEMED PAGE WRAPPER (SCROLL MODE)
 // =============================================================================
 
-interface ThemedPageProps {
-  pageNumber: number;
-  scale: number;
-  tool: DrawTool;
-  style: ShapeStyle;
-  shapes: DrawShape[];
-  onShapesChange: (shapes: DrawShape[]) => void;
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
-  onDimensionsChange?: (dims: { width: number; height: number }) => void;
+interface ThemedPageProps extends PdfAnnotationPageProps {
   tokens: ThemeTokens;
   isDark: boolean;
-  mergeHighlights?: boolean;
 }
 
 /**
  * Themed wrapper for PdfAnnotationPage with page number badge
  */
 function ThemedPage({
-  pageNumber,
-  scale,
-  tool,
-  style,
-  shapes,
-  onShapesChange,
-  onHistoryChange,
-  onDimensionsChange,
   tokens,
   isDark,
-  mergeHighlights = true,
+  ...page
 }: ThemedPageProps): React.ReactElement {
   return (
     <div className="relative flex flex-col items-center">
@@ -167,21 +131,10 @@ function ThemedPage({
           ${isDark ? "bg-zinc-800 text-zinc-400" : "bg-stone-200 text-stone-600"}
           border ${tokens.border} rounded-sm`}
       >
-        {pageNumber}
+        {page.pageNumber}
       </div>
 
-      <PdfAnnotationPage
-        pageNumber={pageNumber}
-        scale={scale}
-        tool={tool}
-        style={style}
-        shapes={shapes}
-        mergeHighlights={mergeHighlights}
-        onShapesChange={onShapesChange}
-        onHistoryChange={onHistoryChange}
-        onDimensionsChange={onDimensionsChange}
-        className="shadow-lg"
-      />
+      <PdfAnnotationPage {...page} />
     </div>
   );
 }
@@ -192,26 +145,20 @@ function ThemedPage({
 
 export function PdfContent({
   pdfSource,
-  tool,
-  style,
+  doc,
   scale,
   tokens,
   isDark,
   viewMode = "single",
   currentPage: controlledPage,
   onPageChange,
-  annotations: controlledAnnotations,
-  onAnnotationsChange,
-  onShapesChange,
-  onHistoryChange,
-  controllerRef,
+  viewRef,
   onDimensionsChange,
   onPdfLoad,
   onTextLayerChange,
   showInlineNavigator = false,
   pageGap = 8,
   mergeHighlights = true,
-  getOverlayShapesForPage,
 }: PdfContentProps): React.ReactElement {
   const [numPages, setNumPages] = useState(0);
 
@@ -219,23 +166,12 @@ export function PdfContent({
   const [internalPage, setInternalPage] = useState(1);
   const currentPage = controlledPage ?? internalPage;
 
-  // Internal annotations state (used if not controlled)
-  const [internalAnnotations, setInternalAnnotations] =
-    useState<PageAnnotations>(new Map());
-  const annotations = controlledAnnotations ?? internalAnnotations;
+  // Undo and the keys are for the page that is shown (a document knows a page once the PDF is loaded)
+  useEffect(() => {
+    if (viewMode === "single") doc.setActivePage(pdfPageId(currentPage));
+  }, [doc, viewMode, currentPage, numPages]);
 
-  const shapesForPage = useCallback(
-    (page: number): DrawShape[] => [
-      ...(annotations.get(page) ?? []),
-      ...(getOverlayShapesForPage?.(page) ?? []),
-    ],
-    [annotations, getOverlayShapesForPage],
-  );
-
-  // Get shapes for current page (single mode)
-  const currentPageShapes = shapesForPage(currentPage);
-
-  // Page numbers array for exploded mode
+  // Page numbers array for scroll mode
   const pageNumbers = useMemo(
     () => Array.from({ length: numPages }, (_, i) => i + 1),
     [numPages],
@@ -245,60 +181,20 @@ export function PdfContent({
   const handlePdfLoadSuccess = useCallback(
     ({ numPages: pages }: { numPages: number }) => {
       setNumPages(pages);
+      for (let page = 1; page <= pages; page++) {
+        const pageId = pdfPageId(page);
+        if (!doc.pageIds.includes(pageId)) doc.setPage(pageId);
+      }
       onPdfLoad?.(pages);
     },
-    [onPdfLoad],
-  );
-
-  // Handle shapes change for a specific page
-  const handleShapesChangeForPage = useCallback(
-    (pageNum: number, newShapes: DrawShape[]) => {
-      // Update annotations map
-      if (controlledAnnotations) {
-        onAnnotationsChange?.(pageNum, newShapes);
-      } else {
-        setInternalAnnotations((prev) => {
-          const next = new Map(prev);
-          next.set(pageNum, newShapes);
-          return next;
-        });
-      }
-
-      // Legacy callback with all shapes flat
-      if (onShapesChange) {
-        // Start with new shapes for current page (ensures first shape isn't lost)
-        const allShapes: DrawShape[] = [...newShapes];
-        const annotationsToUse = controlledAnnotations ?? internalAnnotations;
-        // Include shapes from OTHER pages
-        for (const [page, shapes] of annotationsToUse) {
-          if (page !== pageNum) {
-            allShapes.push(...shapes);
-          }
-        }
-        onShapesChange(allShapes);
-      }
-    },
-    [
-      controlledAnnotations,
-      internalAnnotations,
-      onAnnotationsChange,
-      onShapesChange,
-    ],
-  );
-
-  // Handle shapes change for current page (single mode)
-  const handleShapesChange = useCallback(
-    (newShapes: DrawShape[]) => {
-      handleShapesChangeForPage(currentPage, newShapes);
-    },
-    [currentPage, handleShapesChangeForPage],
+    [doc, onPdfLoad],
   );
 
   // Page navigation
   const goToPage = useCallback(
     (page: number) => {
       const clampedPage = Math.max(1, Math.min(page, numPages));
-      if (clampedPage === currentPage) return;
+      if (!Number.isInteger(clampedPage) || clampedPage === currentPage) return;
 
       if (onPageChange) {
         onPageChange(clampedPage);
@@ -322,8 +218,11 @@ export function PdfContent({
     if (viewMode !== "single") return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept while the user is typing in a field or contentEditable
-      if (isEditableKeyEvent(e)) return;
+      // Don't intercept while the user is typing in a field or contentEditable,
+      // or a key that has done something
+      if (e.defaultPrevented || isEditableKeyEvent(e)) return;
+      // With a shape selected the arrow keys move it
+      if (e.key.startsWith("Arrow") && doc.getSelection().ids.length) return;
 
       switch (e.key) {
         case "ArrowLeft":
@@ -349,7 +248,7 @@ export function PdfContent({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [viewMode, prevPage, nextPage, goToPage, numPages]);
+  }, [doc, viewMode, prevPage, nextPage, goToPage, numPages]);
 
   // No PDF loaded state
   if (!pdfSource) {
@@ -371,46 +270,43 @@ export function PdfContent({
     </div>
   );
 
-  // Exploded mode: show all pages in scrollable container
-  if (viewMode === "exploded") {
+  const pdfDocument = (pages: React.ReactNode) => (
+    <Suspense fallback={pdfLoadingFallback}>
+      <ReactPdfDocument
+        file={pdfSource}
+        onLoadSuccess={handlePdfLoadSuccess}
+        loading={pdfLoadingFallback}
+        error={
+          <div className="flex items-center justify-center p-8 text-red-500">
+            Failed to load PDF
+          </div>
+        }
+        {...DOCUMENT_OWN_LOADING}
+      >
+        {pages}
+      </ReactPdfDocument>
+    </Suspense>
+  );
+  const pageProps = { doc, scale, mergeHighlights, className: "shadow-lg" };
+
+  // Scroll mode: show all pages in scrollable container
+  if (viewMode === "scroll") {
     return (
       <div className="flex flex-col items-center py-4 px-4">
-        <Suspense fallback={pdfLoadingFallback}>
-          <ReactPdfDocument
-            file={pdfSource}
-            onLoadSuccess={handlePdfLoadSuccess}
-            loading={pdfLoadingFallback}
-            error={
-              <div className="flex items-center justify-center p-8 text-red-500">
-                Failed to load PDF
-              </div>
-            }
-            {...DOCUMENT_OWN_LOADING}
-          >
-            <div className="flex flex-col items-center" style={{ gap: pageGap }}>
-              {pageNumbers.map((pageNum) => (
-                <ThemedPage
-                  key={pageNum}
-                  pageNumber={pageNum}
-                  scale={scale}
-                  tool={tool}
-                  style={style}
-                  shapes={shapesForPage(pageNum)}
-                  onShapesChange={(shapes) =>
-                    handleShapesChangeForPage(pageNum, shapes)
-                  }
-                  onHistoryChange={onHistoryChange}
-                  onDimensionsChange={
-                    pageNum === 1 ? onDimensionsChange : undefined
-                  }
-                  tokens={tokens}
-                  isDark={isDark}
-                  mergeHighlights={mergeHighlights}
-                />
-              ))}
-            </div>
-          </ReactPdfDocument>
-        </Suspense>
+        {pdfDocument(
+          <div className="flex flex-col items-center" style={{ gap: pageGap }}>
+            {pageNumbers.map((page) => (
+              <ThemedPage
+                key={page}
+                {...pageProps}
+                pageNumber={page}
+                onDimensionsChange={page === 1 ? onDimensionsChange : undefined}
+                tokens={tokens}
+                isDark={isDark}
+              />
+            ))}
+          </div>,
+        )}
       </div>
     );
   }
@@ -447,7 +343,7 @@ export function PdfContent({
               max={numPages}
               value={currentPage}
               onChange={(e) => goToPage(parseInt(e.target.value, 10))}
-              className={`w-12 px-2 py-1 text-[10px] text-center ${tokens.input} border ${tokens.border} 
+              className={`w-12 px-2 py-1 text-[10px] text-center ${tokens.input} border ${tokens.border}
                 focus:outline-none focus:border-amber-500/50`}
             />
             <span className={`text-[10px] ${tokens.textDim}`}>
@@ -474,35 +370,16 @@ export function PdfContent({
 
       {/* PDF Document */}
       <div className="flex justify-center shrink-0">
-        <Suspense fallback={pdfLoadingFallback}>
-          <ReactPdfDocument
-            file={pdfSource}
-            onLoadSuccess={handlePdfLoadSuccess}
-            loading={pdfLoadingFallback}
-            error={
-              <div className="flex items-center justify-center p-8 text-red-500">
-                Failed to load PDF
-              </div>
-            }
-            {...DOCUMENT_OWN_LOADING}
-          >
-            <PdfAnnotationPage
-              key={`page-${currentPage}`}
-              pageNumber={currentPage}
-              scale={scale}
-              tool={tool}
-              style={style}
-              shapes={currentPageShapes}
-              mergeHighlights={mergeHighlights}
-              onShapesChange={handleShapesChange}
-              onHistoryChange={onHistoryChange}
-              onDimensionsChange={onDimensionsChange}
-              onTextLayerChange={onTextLayerChange}
-              controllerRef={controllerRef}
-              className="shadow-lg"
-            />
-          </ReactPdfDocument>
-        </Suspense>
+        {pdfDocument(
+          <PdfAnnotationPage
+            key={`page-${currentPage}`}
+            {...pageProps}
+            pageNumber={currentPage}
+            onDimensionsChange={onDimensionsChange}
+            onTextLayerChange={onTextLayerChange}
+            viewRef={viewRef}
+          />,
+        )}
       </div>
 
       {/* Page indicator (shows even for single-page when navigation bar hidden) */}
@@ -514,13 +391,3 @@ export function PdfContent({
     </div>
   );
 }
-
-// =============================================================================
-// HOOKS FOR EXTERNAL USE
-// =============================================================================
-
-/**
- * Hook for managing PDF annotations state
- * Re-exported from @n-uf/doodl-react-pdf
- */
-export const usePdfAnnotations = usePdfAnnotationsCore;

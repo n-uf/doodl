@@ -1,9 +1,9 @@
 /**
- * The core's `extractShapeText` over a scrolled page (stage 0 report, check 2).
+ * The core's `extractTextInShape` over a scrolled page (stage 0 report, check 2).
  *
- * The offset the core wants is the text layer's top-left in canvas coordinates:
- * `{ x: layerRect.left - canvasRect.left, y: layerRect.top - canvasRect.top }`.
- * The design wrote it the other way round, which returns an empty string
+ * The offset the core wants is the canvas's top-left in the text layer:
+ * `{ x: canvasRect.left - layerRect.left, y: canvasRect.top - layerRect.top }`.
+ * (Version 1 wanted the opposite.) The other sign returns an empty string
  * without an error. A `position: fixed` canvas at (0, 0) sits over the page, as
  * the overlay's does, so canvas coordinates are viewport coordinates.
  *
@@ -12,9 +12,10 @@
  * every combination must give the same, non-empty, words over the anchor.
  */
 
-import { extractShapeText } from "@n-uf/doodl";
-import type { DrawShape } from "@n-uf/doodl";
+import { createRect } from "@n-uf/doodl/shapes";
+import { createTextLayerIndex, extractTextInShape } from "@n-uf/doodl/text-layer";
 import { afterEach, describe, expect, inject, it } from "vitest";
+import { schema } from "../marks";
 import { boxOf, loadPage, type LoadedPage } from "./harness";
 import baseHtml from "./fixtures/fixture.html?raw";
 
@@ -57,32 +58,19 @@ for (const [width, height] of [
 
       // A rectangle drawn around the button, in canvas coordinates.
       const c = cta.getBoundingClientRect();
-      const shape = {
-        id: "s1",
-        type: "rect",
-        x: c.left - 6,
-        y: c.top - 6,
-        width: c.width + 12,
-        height: c.height + 12,
-        style: {},
-      } as unknown as DrawShape;
+      const shape = createRect({ x: c.left - 6, y: c.top - 6, width: c.width + 12, height: c.height + 12, style: {} });
 
-      // The anchor is the card; its top-left, in canvas coordinates, is the offset.
+      // The anchor is the card; the canvas's top-left, from the card's, is the offset.
       const layer = cta.closest(".plan") as HTMLElement;
       const layerRect = layer.getBoundingClientRect();
       const canvasRect = canvas.getBoundingClientRect();
-      const offset = { x: layerRect.left - canvasRect.left, y: layerRect.top - canvasRect.top };
+      const offset = { x: canvasRect.left - layerRect.left, y: canvasRect.top - layerRect.top };
 
-      const words = extractShapeText(shape, { textLayer: layer, scale: 1, offset }).content;
-      expect(words).toBe(WORDS);
+      const read = (at: { x: number; y: number }) => extractTextInShape(createTextLayerIndex(layer, { offset: at }), shape, schema);
+      expect(read(offset)).toBe(WORDS);
 
-      // The design's wording (the canvas's position relative to the layer) is the wrong way round.
-      const wrong = extractShapeText(shape, {
-        textLayer: layer,
-        scale: 1,
-        offset: { x: canvasRect.left - layerRect.left, y: canvasRect.top - layerRect.top },
-      }).content;
-      expect(wrong).not.toBe(WORDS);
+      // The other way round (the layer's place on the canvas) is the wrong one.
+      expect(read({ x: -offset.x, y: -offset.y })).not.toBe(WORDS);
     });
   });
 }

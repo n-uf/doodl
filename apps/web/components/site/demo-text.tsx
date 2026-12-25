@@ -1,6 +1,6 @@
 "use client";
 
-/** Live demo for the React drawing canvas page: a real <Doodl> over a short text, with its toolbar. */
+/** Live demo for the React drawing canvas page: a real <DoodlCanvas> over a short text, with its toolbar. */
 
 import type { ReactElement } from "react";
 import { DoodlBoard } from "./demo-parts";
@@ -10,7 +10,7 @@ export default function DemoText(): ReactElement {
     <div className="ds-demo ds-demo--text">
       <DoodlBoard />
       <p className="ds-demo-cap">
-        Draw with the tools above. This is a live <code>{"<Doodl />"}</code> instance.{" "}
+        Draw with the tools above. This is a live <code>{"<DoodlCanvas />"}</code>.{" "}
         <span className="ds-demo-note">Mouse, finger and pen all work.</span>
       </p>
     </div>

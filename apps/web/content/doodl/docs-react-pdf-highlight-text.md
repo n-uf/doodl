@@ -2,33 +2,35 @@
 
 - url: `/docs/react-pdf-highlight-text`
 - main keyword: react pdf highlight text (variants in body: react pdf highlight, highlight selected text react)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-23), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-24), FAQPage
 - title: React PDF highlight text: select, mark, export [46]
-- description: Highlight text in a PDF in React with doodl: select with a mouse, finger or pen, read the marked words back, erase, and save the highlights as JSON. [148]
+- description: Highlight text in a PDF in React with doodl: select it, highlight, underline or strike it out, read the words back, erase, and save as JSON. [140]
 - h1: React PDF highlight text: select, mark, export
 
-> Demo slot above the fold: studio in PDF mode on the sample PDF, tools MARK (text-highlight) and ERASE (text-unhighlight), with a live list of the words under each mark next to it. Snippet goes directly under the demo.
+> Demo slot above the fold: studio in PDF mode on the sample PDF, tools MARK (`text-highlight`), UNDERLINE, STRIKE OUT, SQUIGGLY and UNMARK (`text-erase`), with a live list of the marked words next to it. Snippet goes directly under the demo.
 
 ## Intro
 
-For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/doodl-react-pdf`: set `tool="text-highlight"`, select text with a mouse, a finger or a pen, and read the highlights back as JSON. Each highlight keeps its rectangles and the text it covers. They're saved per page in the page's own units, so zooming doesn't move them.
+doodl does React PDF highlight text with one component, `PdfAnnotationViewer` from `@n-uf/doodl-react-pdf`. Set `tool="text-highlight"`, select text with a mouse or a pen, and read the highlights back as JSON. Underline, strikeout and squiggly work the same way. Each mark keeps its rectangles and the text it covers. They're saved per page in the page's own units, so zooming doesn't move them.
 
 ## Key takeaways
 
-- Set `tool="text-highlight"` and select text: the viewer stores a `text-highlight` shape with `rects` and the highlighted `text`.
-- Area marks (rectangle, ellipse, polygon, freehand) over text store the whole words under them in `shape.text`.
-- Highlights are an overlay kept as JSON. doodl never modifies the PDF file.
-- Text highlight needs a text layer, so a PDF that is only scanned images has nothing to select.
+- Set `tool="text-highlight"` and select text: the page gets a `text-markup` shape with `kind: "highlight"`, its `rects` and the marked `text`.
+- `text-underline`, `text-strikeout` and `text-squiggly` are tools too, and `text-erase` takes any of them off again.
+- A finger scrolls the page. Set `textTouch` to mark text by finger.
+- For the words under a rectangle or another shape, call `extractTextInShape`.
+- Marks are an overlay kept as JSON. doodl never modifies the PDF file.
+- Marking text needs a text layer, so a PDF that is only scanned images has nothing to select.
 
 ## Highlight selected text in a PDF
 
 Install the PDF packages and call `configureDefaultPdfWorker()` once before you render. It points PDF.js at a version-pinned worker on the jsDelivr CDN, which means your page fetches from jsDelivr. To host the worker yourself, set `pdfjs.GlobalWorkerOptions.workerSrc` before the helper runs; it leaves a value you set alone.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@27.1.0 @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
-From 26.12.0, doodl works with two pairs: `react-pdf` 10 with `pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6. The command above installs the first pair with `pdfjs-dist` 5.4.296, the version `react-pdf` 10 pins. For the second pair, install `react-pdf@11` and `pdfjs-dist` 6.2.108 or newer, the same version your `react-pdf` pins (versions from 5.6.83 up to 6.2.107 have a pdf.js security advisory). Keep one `pdfjs-dist` copy, because the worker version has to match.
+The command installs `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438, the pair doodl is tested with. Don't use `react-pdf` 10 for text: it brings `pdfjs-dist` 5.4.296, which leaves out a size doodl reads, so highlights land beside the words. Without polyfills this `pdfjs-dist` needs Safari or iOS 26.2 or newer. Keep one `pdfjs-dist` copy, because the worker version has to match. To build your app, this pair needs Node 22.13 or newer.
 
 ```tsx
 import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
@@ -37,12 +39,11 @@ import { usePdfAnnotations } from "@n-uf/doodl-react-pdf/hooks";
 configureDefaultPdfWorker();
 
 export function Highlights() {
-  const { annotations, setPageAnnotations, exportAnnotations } = usePdfAnnotations();
-  // annotations is state (a Map of page number to shapes), so this list is current on every render
-  const quotes = [...annotations.values()]
-    .flat()
-    .filter((shape) => shape.type === "text-highlight")
-    .map((shape) => shape.text);
+  // doc holds the marks of the whole PDF; getAllShapesFlat is current on every render
+  const { doc, getAllShapesFlat, exportAnnotations } = usePdfAnnotations();
+  const highlights = getAllShapesFlat().filter(
+    (shape) => shape.type === "text-markup" && shape.kind === "highlight",
+  );
 
   return (
     <>
@@ -51,85 +52,210 @@ export function Highlights() {
         scale={1.25}
         viewMode="scroll"
         tool="text-highlight"
-        annotations={annotations}
-        onAnnotationsChange={setPageAnnotations}
+        doc={doc}
+        keyboard // undo, redo, Delete, Escape
       />
-      <ul>{quotes.map((q, i) => <li key={i}>{q}</li>)}</ul>
+      <ul>{highlights.map((shape) => <li key={shape.id}>{shape.text}</li>)}</ul>
       <button onClick={() => localStorage.setItem("highlights", exportAnnotations())}>Save</button>
     </>
   );
 }
 ```
 
-`source` takes a URL or a `File`. The viewer renders the text layer by default (`renderTextLayer` is `true`), which text highlighting requires. In Next.js, import this component with `next/dynamic` and `ssr: false`: the PDF components are browser-only.
+`source` takes a URL or a `File`. The viewer renders the text layer by default (`renderTextLayer` is `true`), which marking text requires. In Next.js, import this component with `next/dynamic` and `ssr: false`: the PDF components are browser-only.
 
-## What a highlight stores
+## Underline, strikeout and squiggly
 
-A text highlight is a shape with a list of rectangles, one per line it spans, and the text it covers. Overlapping highlights are merged by default (`mergeHighlights`). This is one page of the saved JSON:
+The four kinds of text markup are four tools. Change the `tool` prop, or call `doc.setTool`:
 
-```json
-{
-  "version": 1,
-  "pages": [
-    {
-      "pageNumber": 1,
-      "shapes": [
-        {
-          "id": "shape-1796379073331-e1yyr7",
-          "type": "text-highlight",
-          "rects": [{ "x": 72, "y": 120, "width": 96, "height": 14 }],
-          "text": "SOFTWARE DEVELOPMENT",
-          "style": {
-            "fill": "#FFEB3B",
-            "fillOpacity": 0.4,
-            "stroke": "none",
-            "strokeWidth": 0,
-            "blendMode": "multiply"
-          }
-        }
-      ]
-    }
-  ]
+| Tool | `kind` of the shape | Drawn as |
+|---|---|---|
+| `text-highlight` | `highlight` | a yellow box over the words |
+| `text-underline` | `underline` | a line under them |
+| `text-strikeout` | `strikeout` | a line through them |
+| `text-squiggly` | `squiggly` | a wavy line under them |
+
+Highlights are crisp boxes. For strokes that look drawn with a marker, as doodl's highlights did up to 26.x, give the viewer a `renderConfig`. Make it once, outside the component:
+
+```tsx
+import { organicMarker } from "@n-uf/doodl/shapes";
+import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
+
+configureDefaultPdfWorker(); // once in your app
+
+const MARKER = { markupRenderer: organicMarker() };
+
+export function MarkerViewer() {
+  return <PdfAnnotationViewer source="/your-file.pdf" scale={1.25} tool="text-highlight" renderConfig={MARKER} />;
 }
 ```
 
-Coordinates are in the page's native units (PDF points at 72 DPI), not screen pixels. `importAnnotations(json)` puts them back and returns `false` if the document is not `version: 1` with a `pages` array.
+## What a highlight stores
 
-## Get the highlighted words back
+A text markup is a shape with a list of rectangles, one per line it spans, and the text it covers. A new mark is joined with those of its kind it touches (`mergeHighlights`, on by default). This is a highlight in the saved JSON:
 
-For a text highlight, `shape.text` is the selected string. For the area tools (rectangle, ellipse, polygon, freehand), doodl stores the words under the mark in the same `text` field when a text layer is attached. Those marks take whole words:
+```json
+{
+  "id": "0my1qb6q90003h5hwv064",
+  "type": "text-markup",
+  "kind": "highlight",
+  "rects": [{ "x": 72, "y": 120, "width": 96, "height": 14 }],
+  "text": "SOFTWARE DEVELOPMENT",
+  "anchor": { "startOffset": 41, "endOffset": 61 },
+  "style": {
+    "fill": "#FFEB3B",
+    "fillOpacity": 0.3,
+    "stroke": "none",
+    "strokeWidth": 0,
+    "blendMode": "multiply"
+  }
+}
+```
 
-- A word is taken whole when at least half of its width lies inside the mark. Otherwise it is left out. "FTWARE DEVELOPMENT" became "SOFTWARE DEVELOPMENT".
-- If no word qualifies, the mark takes the words it touches on the one line it covers, provided it covers at least half the line height or its centre is on the line. A mark that only grazes a line takes nothing.
+Coordinates are in the page's native units (PDF points at 72 DPI), not screen pixels. `anchor` is where the words are in the text of the page's text layer, as character offsets. `importAnnotations(json)` puts a saved file back and returns `false` if the text is no saved file of PDF annotations. Files from 26.x, with the older type `text-highlight`, open too. [Save a canvas drawing as JSON](/docs/drawing-json-format) shows the whole document.
+
+## Ask before a mark is made
+
+By default a selection becomes a mark at once. With `selectionMode="host"` it waits for you, for a popover with a note or a choice of kinds. `onPendingSelection` gets the selection, with `commit` and `cancel`:
+
+```tsx
+import { useRef, useState } from "react";
+import type { PendingTextSelection } from "@n-uf/doodl/text-layer";
+import { useDocumentKeyboard } from "@n-uf/doodl-react";
+import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
+import { usePdfAnnotations } from "@n-uf/doodl-react-pdf/hooks";
+
+configureDefaultPdfWorker(); // once in your app
+
+export function HighlightWithNote() {
+  const { doc } = usePdfAnnotations();
+  const rootRef = useRef<HTMLDivElement>(null);
+  useDocumentKeyboard(doc, () => rootRef.current); // undo, redo, Delete, Escape
+  const [pending, setPending] = useState<PendingTextSelection | null>(null);
+  const [note, setNote] = useState("");
+
+  const finish = () => {
+    setPending(null);
+    setNote("");
+  };
+
+  return (
+    <div ref={rootRef}>
+      <PdfAnnotationViewer
+        source="/your-file.pdf"
+        scale={1.25}
+        tool="text-highlight"
+        doc={doc}
+        selectionMode="host"
+        onPendingSelection={setPending}
+      />
+      {pending && (
+        <div>
+          <q>{pending.text}</q>
+          <input value={note} onChange={(event) => setNote(event.target.value)} aria-label="Note" />
+          <button onClick={() => { pending.commit({ meta: { note } }); finish(); }}>Highlight</button>
+          <button onClick={() => { pending.commit({ kind: "underline", meta: { note } }); finish(); }}>Underline</button>
+          <button onClick={() => { pending.cancel(); finish(); }}>Cancel</button>
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+The keys are attached to the element around the viewer and the popover, so Ctrl+Z also works right after a press on a popover button. Leave `keyboard` off the viewer here: a document needs its keys bound only once. The sample shows the popover below the PDF; in your app, place it where the reader is looking.
+
+`meta` is your own data on the shape, and it is saved with it. With `interceptErase` erasing waits for you too.
+
+## Get the words back
+
+For a text markup, `shape.text` is the marked string: select half a word and you get half a word. Rectangles, ellipses, polygons and freehand marks don't store the words under them. Ask for them when you need them, while the page is on screen:
+
+```ts
+import { createTextLayerIndex, extractTextInShape } from "@n-uf/doodl/text-layer";
+import { annotationSchema, type AnnotationShape } from "@n-uf/doodl-react";
+import { getAnnotationTextLayerForPage } from "@n-uf/doodl-react-pdf";
+
+export function textUnder(shape: AnnotationShape, page: number, scale: number): string {
+  const layer = getAnnotationTextLayerForPage(page);
+  if (!layer) return ""; // the page is not rendered
+  const index = createTextLayerIndex(layer, { scale, measureGaps: true });
+  return extractTextInShape(index, shape, annotationSchema, { snap: "word" });
+}
+```
+
+`scale` is the viewer's. `measureGaps` reads a visible gap as a space, which keeps the cells of a table apart. With `snap: "word"` a mark takes whole words:
+
+- A word is taken whole when at least half of its width lies inside the mark. Otherwise it is left out. A mark that starts inside a word gives "SOFTWARE DEVELOPMENT", not "FTWARE DEVELOPMENT".
+- If no word qualifies, the mark takes the words it touches on the one line it covers, provided it covers at least half the line height or its center is on the line. A mark that only grazes a line takes nothing.
 - Leading and trailing spaces and punctuation such as `: ; , . ! ?`, dashes and bullets are trimmed. A single leading `-`, `−` or `.` before a digit or letter stays, so "−1,250.00" and ".NET" survive.
-- Rotated and slanted text reads in text order.
 
-Text highlights keep character-precise extraction: select half a word and you get half a word.
+Without `snap` you get each character whose center is inside. For a plain box instead of a shape there is `extractTextInBounds`.
 
-If you want the text without writing code, the doodl studio does the same read for you: draw or select a mark on a PDF page and the "Text under the mark" card shows the words under it, with a Copy button.
+If you want the text without writing code, the studio on this site does the same read for you: draw or select a mark on a PDF page and the "Text under the mark" card shows the words under it, with a Copy button.
 
 ## Mark text with a finger or a pen
 
-Since 26.12.0 a finger or a pen drag across the text makes the same highlight a mouse drag makes, and the eraser works the same way. Only the primary pointer counts, so a second finger does nothing. While a text tool is active the text layer takes the touch, so the drag does not scroll the page; with Select or any other tool the page scrolls over the text as before. On a PDF page the mark keeps the last character of a line, even a narrow one such as a full stop.
+A mouse and a pen mark text by dragging over it. A finger scrolls the page. Set `textTouch` on the viewer, and with a text tool one finger marks and erases while two scroll and zoom. Offer it as a switch if people read and mark on the same screen.
 
 ## Erase part of a highlight
 
-The `text-unhighlight` tool (ERASE in the studio, key U) is a highlighter in reverse. Drag over highlighted text and the highlight goes away under your drag: a fully covered highlight is deleted, a partly covered one is trimmed, and erasing the middle of one splits it in two. Undo brings it back.
+The `text-erase` tool (UNMARK in the studio, key U) is the marker in reverse. Drag over marked text and the mark goes away under your drag: a fully covered one is deleted, a partly covered one is trimmed, and erasing the middle of one splits it in two. A partly erased word goes as a whole. Undo brings it back.
 
-## Find text and highlight it
+## Find text in the PDF
 
-`usePdfFind` and `findTextInTextLayer` search the rendered text layer. Both normalise the layer text and your query the same way: ligatures, non-breaking spaces, runs of whitespace, soft hyphens and zero-width joiners no longer cause a miss. Word mode uses Unicode letters, so "Whit" does not match inside "Whitéman". Matches come back with rectangles you can turn into highlights.
+`usePdfFind` searches the text layers of the pages you name. Give it the `doc`, and the matches show on the pages, on top of the marks but not among them: they are in no saved file and no undo.
+
+```tsx
+import { useState } from "react";
+import { getAnnotationTextLayerForPage } from "@n-uf/doodl-react-pdf";
+import { FindBar, PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
+import { usePdfAnnotations, usePdfFind } from "@n-uf/doodl-react-pdf/hooks";
+
+configureDefaultPdfWorker(); // once in your app
+
+const SCALE = 1.25;
+
+export function Searchable() {
+  const { doc } = usePdfAnnotations();
+  const [pages, setPages] = useState<number[]>([]);
+  const find = usePdfFind({
+    doc,
+    pages,
+    getTextLayer: (page) => getAnnotationTextLayerForPage(page),
+    getScale: () => SCALE,
+  });
+
+  return (
+    <>
+      <FindBar find={find} />
+      <PdfAnnotationViewer
+        source="/your-file.pdf"
+        scale={SCALE}
+        viewMode="scroll"
+        doc={doc}
+        keyboard
+        onPdfLoad={(count) => setPages(Array.from({ length: count }, (_, i) => i + 1))}
+      />
+    </>
+  );
+}
+```
+
+`FindBar` is styled with Tailwind classes: without Tailwind it works, but as plain, unstyled controls. With Tailwind 4, let it scan the package, or the classes are missing: `@source "../node_modules/@n-uf/doodl-react-pdf/dist/**/*.{js,mjs,cjs}";` in your CSS file. For a bar of your own, use `find.query`, `find.setQuery`, `find.next` and `find.prev`.
+
+The active match flashes. Scrolling to it is yours: watch `find.locateToken` and scroll to `find.activeMatch`. The text and your query are normalized the same way, so ligatures, non-breaking spaces, runs of whitespace, soft hyphens and zero-width joiners don't cause a miss. Whole-word search uses Unicode letters, so "Whit" does not match inside "Whitéman". For a rule of your own, pass `accept(text, start, end)`.
 
 ## Highlight selected text on a plain HTML page
 
-The same tool works without a PDF. Since 26.11.0, `<Doodl />` from `@n-uf/doodl-react` accepts your own markup as the text layer:
+The same tools work without a PDF. `<DoodlCanvas />` from `@n-uf/doodl-react` accepts your own markup as the text layer:
 
 ```tsx
-import { Doodl } from "@n-uf/doodl-react";
+import { DoodlCanvas } from "@n-uf/doodl-react";
 
 export function Memo() {
   return (
-    <Doodl
+    <DoodlCanvas
       width={640}
       height={360}
       initialTool="text-highlight"
@@ -141,41 +267,43 @@ export function Memo() {
 }
 ```
 
-The studio's TEXT mode is built this way. For PDF-style text layers doodl checks each selection against the text spans (`validateAgainstSpans: "auto"`, detected per gesture); on plain HTML it skips that check.
+The studio's TEXT mode marks plain HTML in the same way. Without React, `bindTextLayer(view, element)` from `@n-uf/doodl/text-layer` ties a text element to a view; [Annotate a web page with JavaScript](/blog/annotate-a-web-page-with-javascript) has that example.
 
 ## Limits
 
 - Highlights are shapes drawn over the page and saved as JSON. doodl does not write them into the PDF file: `@n-uf/doodl-react-pdf` only reads and renders it.
 - A PDF with no text layer (a scan without OCR) has no text to select.
+- The words under a shape can be read only while the page's text layer is in the DOM.
 - The saved JSON is not final. A new release may need old files converted: pin an exact version.
-- Using the core with plain PDF.js, without React, is not documented yet.
+- There is no guide yet for the core with plain PDF.js, without React.
 
 ## FAQ
 
 **Q: How do I highlight selected text in React?**
-A (51 words): Render `PdfAnnotationViewer` with `tool="text-highlight"` for a PDF, or `<Doodl withTextLayer />` with your own content for plain HTML. Select text with a mouse, a finger or a pen and doodl stores a highlight with the covered text and its rectangles. Read them from `onAnnotationsChange` or `onShapesChange`, and export them as JSON.
+A (49 words): Render `PdfAnnotationViewer` with `tool="text-highlight"` for a PDF, or `<DoodlCanvas withTextLayer />` with your own content for plain HTML. Select text with a mouse or a pen and doodl stores a highlight with the covered text and its rectangles. Read them from `usePdfAnnotations` or `onShapesChange`, and export them as JSON.
 
 **Q: Can I get the highlighted text as a string?**
-A (49 words): Yes. A text highlight stores the selected string in its `text` field. Rectangle, ellipse, polygon and freehand marks store the whole words under them in the same field when a text layer is attached. Read it with `getAllShapesFlat()` from `usePdfAnnotations`, or from the shapes passed to your change callback.
+A (50 words): Yes. A highlight, underline, strikeout or squiggly stores the marked string in its `text` field. Read it with `getAllShapesFlat()` from `usePdfAnnotations`, or from the shapes passed to your change callback. Rectangles and other shapes don't store words: call `extractTextInShape` with the page's text layer to get the words under one.
 
 **Q: Do highlights survive zoom and page resize?**
-A (49 words): Yes. Highlights are stored in the page's native units, PDF points at 72 DPI, and the viewer converts them to screen pixels at the current scale. Changing `scale` redraws them in place, and the saved JSON does not change. Only a new release of doodl can change the format.
+A (55 words): Yes. Highlights are stored in the page's native units, PDF points at 72 DPI, and the viewer converts them to screen pixels at the current scale. Changing `scale` redraws them in place, keeps the selection and the undo, and does not change the saved JSON. Only a new release of doodl can change the format.
 
 **Q: Does it work on scanned PDFs?**
-A (51 words): Only if the scan has a text layer. Text highlighting selects text from PDF.js's text layer, so an image-only scan offers nothing to select. Run OCR first and the highlight tool works on the recognised text. The area tools (rectangle, ellipse) still draw on a scan, but they store no words.
+A (54 words): Only if the scan has a text layer. Text markup selects text from PDF.js's text layer, so an image-only scan offers nothing to select. Run OCR first and the highlight tool works on the recognized text. Rectangles, ellipses and the freehand highlighter still draw on a scan, but there are no words to read.
 
 ## CTA
 
 Install the PDF packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@27.1.0 @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
 ## Related
 
 - [Annotate a PDF in React](/docs/react-pdf-annotation)
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
+- [Upgrade doodl from 26.x to 27](/docs/upgrade-from-26)
 - [doodl documentation](/docs)
 
-updated: 2026-12-23
+updated: 2026-12-24

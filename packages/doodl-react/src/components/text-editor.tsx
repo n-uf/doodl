@@ -4,15 +4,16 @@
  * TextEditor - Inline text editing component for Figma-like text insertion
  *
  * Features:
- * - Contenteditable div positioned at click point
- * - Matches font/style from current drawing settings
+ * - Contenteditable div laid out as the canvas lays out a `TextShape`: its lines, the width its words wrap at,
+ *   its line height, alignment, turn and the box behind it, so nothing moves on commit
  * - Commits on blur, Enter (without Shift), or explicit commit
  * - Cancels on Escape
- * - Supports multiline with Shift+Enter
+ * - Shift+Enter starts a new line
  * - Home, End, PageUp and PageDown move the caret and never scroll the page
  */
 
 import type { Point, ShapeStyle } from "@n-uf/doodl";
+import type { TextShape } from "@n-uf/doodl/shapes";
 import React, {
   useCallback,
   useEffect,
@@ -26,28 +27,36 @@ import React, {
 // =============================================================================
 
 export interface TextEditorProps {
-  /** Position to place the editor (canvas coordinates) */
+  /**
+   * Where the text is, in page units: the `x` and `y` of a text shape. For the
+   * alignments "center" and "right" the lines are around it or before it.
+   */
   position: Point;
-  /** Current shape style (for color) */
+  /** The text's style: its fill and fill opacity are what the letters have */
   style: ShapeStyle;
-  /** Font size in pixels */
+  /** Font size in page units, as every length here */
   fontSize: number;
   /** Font family */
   fontFamily: string;
   /** Font weight */
-  fontWeight?: "normal" | "bold" | number;
+  fontWeight?: TextShape["fontWeight"];
   /** Font style */
-  fontStyle?: "normal" | "italic";
-  /**
-   * Text alignment. The editor sits at `position`, which is the text's anchor:
-   * for "center" and "right" the box grows around it as the shape's text does.
-   */
-  textAlign?: "left" | "center" | "right";
-  /** Text opacity, 0 to 1 (default 1) */
-  opacity?: number;
-  /** Initial text (for editing existing text shapes) */
+  fontStyle?: TextShape["fontStyle"];
+  /** Text alignment */
+  textAlign?: TextShape["textAlign"];
+  /** Which part of the text `position.y` is (default "top", the first line's letters) */
+  textBaseline?: TextShape["textBaseline"];
+  /** A multiple of the font size (default 1.25, as for a text shape) */
+  lineHeight?: number;
+  /** The width the words wrap at. Left out: a line is as long as it is typed. */
+  maxWidth?: number;
+  /** Radians, about `position` */
+  rotation?: number;
+  /** The box behind the text */
+  box?: TextShape["box"];
+  /** The text it opens with, all of it selected. `\n` is a new line. */
   initialText?: string;
-  /** Scale factor (for coordinate transformation) */
+  /** CSS pixels per page unit (default 1) */
   scale?: number;
   /** Callback when text is committed */
   onCommit: (text: string) => void;
@@ -66,14 +75,13 @@ export interface TextEditorProps {
   commitRef?: React.MutableRefObject<(() => void) | null>;
 }
 
-export interface TextEditorState {
-  /** Position where editor should appear */
-  position: Point;
-  /** ID of shape being edited (undefined for new text) */
-  editingShapeId?: string;
-  /** Initial text content (for editing existing) */
-  initialText?: string;
-}
+/** What a text shape without a `lineHeight` has. */
+const LINE_HEIGHT = 1.25;
+
+const isPainted = (color: string | undefined): color is string => !!color && color !== "none";
+
+/** What is typed, with `\n` for its line breaks. (A document without a layout has no `innerText`.) */
+const readText = (editor: HTMLElement): string => (editor.innerText as string | undefined) ?? editor.textContent ?? "";
 
 // =============================================================================
 // CARET KEYS
@@ -173,7 +181,11 @@ export function TextEditor({
   fontWeight = "normal",
   fontStyle = "normal",
   textAlign = "left",
-  opacity = 1,
+  textBaseline = "top",
+  lineHeight = LINE_HEIGHT,
+  maxWidth,
+  rotation = 0,
+  box,
   initialText = "",
   scale = 1,
   onCommit,
@@ -212,7 +224,7 @@ export function TextEditor({
     if (!editor) return;
 
     // Scroll into view if needed, but gently
-    editor.scrollIntoView({ block: "nearest", inline: "nearest" });
+    editor.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, []);
 
   // Commit handler
@@ -222,7 +234,7 @@ export function TextEditor({
     // From the DOM; when it is already gone (the surface was removed in the
     // same commit that flushes this) what was last typed
     const live = editorRef.current;
-    const text = (live ? live.innerText : lastTextRef.current)?.trim() ?? "";
+    const text = (live ? readText(live) : lastTextRef.current).trim();
     // Either way this is the end of the session: a later blur commit must not
     // run it again (it would restore edited text twice)
     committedRef.current = true;
@@ -308,17 +320,19 @@ export function TextEditor({
     setIsComposing(false);
   }, []);
 
-  // Calculate scaled position
-  const scaledX = position.x * scale;
-  const scaledY = position.y * scale;
+  const color = isPainted(style.fill) ? style.fill : "#000000";
+  const opacity = style.fillOpacity ?? 1;
 
-  // Determine text color from style
-  const textColor =
-    style.fill && style.fill !== "none" ? style.fill : "#000000";
-
-  // Build font weight string
-  const fontWeightValue =
-    typeof fontWeight === "number" ? fontWeight : fontWeight;
+  // The element's own place is the text's point, and it is moved from there: first to where its lines are,
+  // then it is turned about that point, as the canvas does with the shape.
+  const padding = (box?.padding ?? 0) * scale;
+  /** The line height's space above the first line's letters, and below the last one's. */
+  const lead = ((lineHeight - 1) / 2) * fontSize * scale;
+  const moveX = textAlign === "center" ? "-50%" : textAlign === "right" ? `calc(-100% + ${padding}px)` : `${-padding}px`;
+  const moveY =
+    textBaseline === "middle" ? "-50%" : textBaseline === "bottom" ? `calc(-100% + ${lead + padding}px)` : `${-lead - padding}px`;
+  /** Half of the box's stroke is inside its edge and half outside. */
+  const halfStroke = isPainted(box?.stroke) ? ((box.strokeWidth ?? 1) * scale) / 2 : 0;
 
   return (
     <div
@@ -327,57 +341,51 @@ export function TextEditor({
       suppressContentEditableWarning
       onBlur={handleBlur}
       onInput={(e) => {
-        lastTextRef.current = e.currentTarget.innerText;
+        lastTextRef.current = readText(e.currentTarget);
       }}
       onKeyDown={handleKeyDown}
       onCompositionStart={handleCompositionStart}
       onCompositionEnd={handleCompositionEnd}
-      className={`outline-none ${className}`}
+      className={className || undefined}
       style={{
         position: "absolute",
-        left: scaledX,
-        top: scaledY,
-        // Centred and right-aligned text grows around the anchor, so the box
-        // is as wide as its longest line: an absolutely positioned box is
-        // otherwise only as wide as the room right of `left`, wraps there, and
-        // the translate below is applied after the wrapping (the text jumps on
-        // commit, when the canvas draws one line). Left text keeps its width.
-        width: textAlign === "left" ? undefined : "max-content",
-        minWidth: 20,
-        minHeight: fontSize * 1.2 * scale,
-        padding: "2px 4px",
-        margin: "-2px -4px", // Offset padding so text aligns with click point
-        // The editor's own line height, 1.2 em. The canvas draws a text shape
-        // as a single `fillText` line, so this does not match anything there.
-        lineHeight: 1.2,
+        left: position.x * scale,
+        top: position.y * scale,
+        transform: `${rotation ? `rotate(${rotation}rad) ` : ""}translate(${moveX}, ${moveY})`,
+        transformOrigin: "0 0",
+        boxSizing: "content-box",
+        // As wide as its longest line, or as the words may be: left to itself an absolutely positioned box is
+        // only as wide as the room right of it, and wraps where the canvas does not.
+        width: maxWidth ? maxWidth * scale : "max-content",
+        minWidth: maxWidth ? undefined : 20,
+        minHeight: fontSize * lineHeight * scale,
+        margin: 0,
+        padding,
+        lineHeight,
         fontSize: fontSize * scale,
         fontFamily,
-        fontWeight: fontWeightValue,
+        fontWeight,
         fontStyle,
+        letterSpacing: "normal",
         textAlign,
-        // The box is 4 px wider than the text on each side (padding), and the
-        // margin only moves its left edge. A percentage is taken of the padded
-        // box, so add back the 4 px (centre) or 8 px (right) of padding that
-        // would otherwise put the typed text left of where the canvas draws it.
-        transform:
-          textAlign === "center"
-            ? "translateX(calc(-50% + 4px))"
-            : textAlign === "right"
-              ? "translateX(calc(-100% + 8px))"
-              : undefined,
         // Opacity goes on the colour, not the box, so the edit outline stays visible
         color:
           opacity < 1
-            ? `color-mix(in srgb, ${textColor} ${Math.max(0, opacity) * 100}%, transparent)`
-            : textColor,
-        background: "transparent",
-        whiteSpace: "pre-wrap",
-        wordBreak: "break-word",
+            ? `color-mix(in srgb, ${color} ${Math.max(0, opacity) * 100}%, transparent)`
+            : color,
+        background: isPainted(box?.fill) ? box.fill : "transparent",
+        borderRadius: (box?.cornerRadius ?? 0) * scale,
+        boxShadow: halfStroke ? `0 0 0 ${halfStroke}px ${box!.stroke}, inset 0 0 0 ${halfStroke}px ${box!.stroke}` : "none",
+        // Words wrap where the canvas wraps them, and a word that is too long alone is broken
+        whiteSpace: maxWidth ? "pre-wrap" : "pre",
+        overflowWrap: maxWidth ? "anywhere" : "normal",
         cursor: "text",
+        // (the layer it is in leaves the pointer to its children)
+        pointerEvents: "auto",
         zIndex,
-        // Visual feedback that we're in edit mode
-        boxShadow: "0 0 0 1px rgba(59, 130, 246, 0.5)",
-        borderRadius: 2,
+        // Shows that this is being edited, outside of the text's own box
+        outline: "1px solid rgba(59, 130, 246, 0.6)",
+        outlineOffset: 3 + halfStroke,
       }}
       // Prevent default drag behavior
       onDragStart={(e) => e.preventDefault()}

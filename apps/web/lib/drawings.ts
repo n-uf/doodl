@@ -8,7 +8,10 @@
  * the first studio rewrites it whole. What the visitor does to an old drawing (a new name, deleting it) is kept here.
  */
 
-import { migrateShapes, SHAPE_VERSION, validateShapes, type DrawShape } from "@n-uf/doodl";
+import { createSchema } from "@n-uf/doodl";
+import type { AnnotationShape } from "@n-uf/doodl-react";
+import { standardShapes } from "@n-uf/doodl/shapes";
+import { migrateV1Shapes, STATE_VERSION, validateShapes } from "@n-uf/doodl/state";
 import type { StudioStorage } from "./preview-frame";
 
 export const DRAWINGS_KEY = "doodl-studio-drawings";
@@ -16,6 +19,8 @@ export const OLD_DRAWINGS_KEY = "doodl-app-drawings";
 /** The text of a store that was not valid JSON, when a new drawing had to replace it. */
 export const DAMAGED_KEY = `${DRAWINGS_KEY}-damaged`;
 const RECORD_VERSION = 2;
+/** The shapes of the studio's documents. */
+const SCHEMA = createSchema(standardShapes);
 
 /** What the marks were drawn on. A visitor's own PDF is never stored, only its name and a fingerprint of its content. */
 export type DrawingDocument =
@@ -25,7 +30,7 @@ export type DrawingDocument =
 
 /** A mark and its PDF page (1-indexed; none on the web document). */
 export interface PlacedShape {
-  shape: DrawShape;
+  shape: AnnotationShape;
   page?: number;
 }
 
@@ -80,13 +85,20 @@ function isDocument(value: unknown): value is DrawingDocument {
   return value.kind === "file" && typeof value.name === "string" && typeof value.fingerprint === "string";
 }
 
-/** The marks in the current shape format, or `null` when one of them cannot be read. */
-function readShapes(shapes: unknown[], version: unknown): DrawShape[] | null {
+/**
+ * The marks in the current shape format, or `null` when one of them cannot be read. A record says which version of the
+ * shapes it holds (`STATE_VERSION` of doodl); 1, or none, is of doodl 26.x and is converted.
+ */
+function readShapes(shapes: unknown[], version: unknown): AnnotationShape[] | null {
+  const of = version === undefined ? 1 : version;
+  if (of !== 1 && of !== STATE_VERSION) return null; // from a newer doodl
   try {
-    const read = validateShapes(migrateShapes(shapes, version === undefined ? 1 : Number(version)));
-    return read.dropped ? null : read.shapes;
+    const converted = of === 1 ? migrateV1Shapes(shapes) : shapes;
+    if (converted.length !== shapes.length) return null; // the converter leaves out what is no shape at all
+    const read = validateShapes(converted, SCHEMA);
+    return read.dropped.length ? null : [...read.shapes];
   } catch {
-    return null; // from a newer doodl
+    return null;
   }
 }
 
@@ -247,7 +259,7 @@ export interface DrawingContent {
   shapes: readonly PlacedShape[];
 }
 
-const content = ({ document, shapes }: DrawingContent) => ({ version: RECORD_VERSION, shapeVersion: SHAPE_VERSION, document, shapes });
+const content = ({ document, shapes }: DrawingContent) => ({ version: RECORD_VERSION, shapeVersion: STATE_VERSION, document, shapes });
 
 /** Adds a drawing. `damagedKept`: the store could not be read, so it was put aside (`DAMAGED_KEY`) and begun again. */
 export function createDrawing(

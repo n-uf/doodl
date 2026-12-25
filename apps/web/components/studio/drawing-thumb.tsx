@@ -1,6 +1,6 @@
 /** The small picture of a saved drawing: its marks without the document, as they lie to each other. */
 
-import { getShapeBounds, type DrawShape } from "@n-uf/doodl";
+import { annotationSchema, type AnnotationShape } from "@n-uf/doodl-react";
 import { memo, type ReactElement } from "react";
 import type { PlacedShape } from "@/lib/drawings";
 
@@ -14,7 +14,7 @@ const AIR = 1.24;
 export interface ThumbView {
   /** the page of the marks it shows (none on the web page) */
   page: number | undefined;
-  shapes: DrawShape[];
+  shapes: AnnotationShape[];
   x: number;
   y: number;
   w: number;
@@ -25,7 +25,7 @@ export interface ThumbView {
 export function thumbView(marks: readonly PlacedShape[]): ThumbView | null {
   const page = marks[0]?.page;
   const shapes = marks.filter((mark) => mark.page === page).map((mark) => mark.shape);
-  const boxes = shapes.map((shape) => getShapeBounds(shape)).filter((b) => [b.x, b.y, b.width, b.height].every(Number.isFinite));
+  const boxes = shapes.map((shape) => annotationSchema.bounds(shape)).filter((b) => [b.x, b.y, b.width, b.height].every(Number.isFinite));
   if (!boxes.length) return null;
   const left = Math.min(...boxes.map((b) => b.x));
   const top = Math.min(...boxes.map((b) => b.y));
@@ -46,6 +46,9 @@ interface Geometry {
   rx: number;
   ry: number;
   points: { x: number; y: number }[];
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  control?: { x: number; y: number };
   closed: boolean;
   rects: { x: number; y: number; width: number; height: number }[];
   text: string;
@@ -54,7 +57,7 @@ interface Geometry {
 
 const colour = (value: string | undefined) => (value && value !== "none" ? value : null);
 
-function mark(shape: DrawShape, line: number): ReactElement | null {
+function mark(shape: AnnotationShape, line: number): ReactElement | null {
   const g = shape as unknown as Geometry;
   const { fill, fillOpacity, stroke } = shape.style ?? {};
   const inside = colour(fill);
@@ -69,13 +72,19 @@ function mark(shape: DrawShape, line: number): ReactElement | null {
       return <path {...paint} key={shape.id} d={`${path()}Z`} />;
     case "freehand":
       return <path {...paint} key={shape.id} fill="none" strokeWidth={line * 1.2} d={path() + (g.closed ? "Z" : "")} />;
+    // (an arrow's head is too small for the picture)
+    case "line": {
+      const bend = g.control ? `Q${g.control.x} ${g.control.y} ` : "L";
+      return <path {...paint} key={shape.id} fill="none" d={`M${g.start.x} ${g.start.y}${bend}${g.end.x} ${g.end.y}`} />;
+    }
     case "text":
       return (
         <text key={shape.id} x={g.x} y={g.y} dominantBaseline="hanging" fontSize={g.fontSize} fontWeight={600} fill={inside ?? "currentColor"} stroke="none">
           {g.text}
         </text>
       );
-    case "text-highlight":
+    // a line under or through words is too thin for the picture: every markup is shown by its boxes
+    case "text-markup":
       return (
         <g key={shape.id} fill={inside ?? "#ffc400"} fillOpacity={0.5} stroke="none">
           {g.rects.map((r, i) => (
