@@ -69,13 +69,13 @@ describe("size budgets (gzip, minified)", () => {
     const { embed } = (await script.measure()) as { embed: { files: { file: string; bytes: number }[] } };
     const files = embed.files.map(({ file }) => file);
     // The list tells the files of the core apart, or the check below would pass on anything.
-    expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "text-layer/extract.ts", "notes/overlay.ts"]));
-    for (const file of ["shapes/polygon.ts", "shapes/text.ts", "shapes/text-markup.ts", "shapes/organic-marker.ts", "history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "text-layer/search.ts", "text-layer/bind.ts", "text-layer/caret.ts", "state/parse.ts", "export/to-svg.ts"]) {
+    expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "notes/overlay.ts"]));
+    for (const file of ["shapes/presets/standard.ts", "shapes/presets/standard-shapes.ts", "shapes/presets/standard-tools.ts", "text-layer/extract.ts", "text-layer/text-layer-index.ts","shapes/polygon.ts", "shapes/text.ts", "shapes/text-markup.ts", "shapes/organic-marker.ts", "history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "text-layer/search.ts", "text-layer/bind.ts", "text-layer/caret.ts", "state/parse.ts", "export/to-svg.ts"]) {
       expect(script.UNUSED_CORE.test(file), file).toBe(true);
     }
     expect(files.filter((file) => script.UNUSED_CORE.test(file))).toEqual([]);
     // The names of what is there prove the point from the other side: what only those parts say is nowhere in the file.
-    expect(files.filter((file) => /polygon|text-markup|organic|history\/|keyboard|effects|search|bind/.test(file))).toEqual([]);
+    expect(files.filter((file) => /polygon|text-markup|text-layer|organic|history\/|keyboard|effects|search|bind/.test(file))).toEqual([]);
   }, 120_000);
 
   // A production build of an app that uses `<DoodlNotes />` keeps only the wrapper: the `import()` of the overlay is
@@ -175,7 +175,8 @@ describe("the core is reached by its package name only", () => {
   it("has none in the package source, and the built package code and /format entry import only what they may", async () => {
     expect(await script.findStrayCoreImports()).toEqual([]);
     const sizes = await script.measure();
-    expect(script.strayBundleImports(sizes.lib.code, [core, `${core}/shapes`, `${core}/text-layer`])).toEqual([]);
+    expect(script.CORE_ENTRIES).toEqual([core, `${core}/shapes`]);
+    expect(script.strayBundleImports(sizes.lib.code, script.CORE_ENTRIES)).toEqual([]);
     expect(script.strayBundleImports(sizes.format.code, [])).toEqual([]);
     // The React entry (as a production build leaves it) imports react, and nothing else: no core, no deep path.
     expect(script.strayBundleImports(sizes.react.code, ["react"])).toEqual([]);
