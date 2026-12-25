@@ -5,7 +5,7 @@ import { $, NOBODY, story } from "./show.js";
 import { createGif, indexer, paletteOf } from "./gif.js";
 
 /** The picture's side in pixels, the card around it as in greeting.css, and the desk around the card. */
-const S = 440, EDGE = S * 0.04, BAND = S * 0.19, DESK = 18, WIDTH = Math.round(S + 2 * EDGE + 2 * DESK), HEIGHT = Math.round(S + EDGE + BAND + 2 * DESK);
+const S = 540, EDGE = S * 0.04, BAND = S * 0.19, DESK = 22, WIDTH = Math.round(S + 2 * EDGE + 2 * DESK), HEIGHT = Math.round(S + EDGE + BAND + 2 * DESK);
 /** Milliseconds from picture to picture; how long the finished card stands at first (a chat shows the first picture where it plays none) and at last. */
 const STEP = 80, FIRST = 1300, LAST = 2600;
 const COAL = "#23264d", SCRIPT = 'Marck, "Snell Roundhand", cursive';
