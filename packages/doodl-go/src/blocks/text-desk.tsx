@@ -173,7 +173,7 @@ export function TextDesk({
 
   return (
     <div className={className ? `dg-desk ${className}` : "dg-desk"}>
-      <div ref={scrollRef} className="dg-scroll" data-dg-open={isOpen}>
+      <div ref={scrollRef} className="dg-scroll" data-dg-open={isOpen} role="region" aria-label="Sheet" tabIndex={0}>
         <div className="dg-sheet-frame">
           <div
             ref={sheetRef}

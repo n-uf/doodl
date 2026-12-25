@@ -114,7 +114,7 @@ export function MarginRail({
     const at = tabs.indexOf(active);
     const last = tabs.length - 1;
     const next = { ArrowLeft: at ? at - 1 : last, ArrowRight: at < last ? at + 1 : 0, Home: 0, End: last }[event.key];
-    if (next === undefined || (event.target as Element).getAttribute("role") !== "tab") return;
+    if (next === undefined) return;
     event.preventDefault();
     setMarginsTab(tabs[next]!.id);
     tabElements.current?.querySelectorAll<HTMLElement>("[role=tab]")[next]?.focus();
@@ -159,22 +159,25 @@ export function MarginRail({
             onPointerUp={endSwipe}
             onPointerCancel={(event) => endSwipe(event, true)}
           />
-          <div ref={tabElements} className="dg-tabs" role="tablist" aria-label="Margins" onKeyDown={onTabKey}>
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className="dg-tab"
-                role="tab"
-                id={`${id}-${tab.id}`}
-                aria-selected={tab === active}
-                aria-controls={tab === active ? `${id}-panel` : undefined}
-                tabIndex={tab === active ? 0 : -1}
-                onClick={() => setMarginsTab(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="dg-tabs">
+            {/* (a list of tabs has tabs alone, so the button is beside it) */}
+            <div ref={tabElements} className="dg-set" role="tablist" aria-label="Margins" style={{ alignItems: "stretch", gap: 4 }} onKeyDown={onTabKey}>
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className="dg-tab"
+                  role="tab"
+                  id={`${id}-${tab.id}`}
+                  aria-selected={tab === active}
+                  aria-controls={tab === active ? `${id}-panel` : undefined}
+                  tabIndex={tab === active ? 0 : -1}
+                  onClick={() => setMarginsTab(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <button type="button" className="dg-btn dg-btn-icon" title="Close margins" aria-label="Close margins" onClick={() => setMarginsOpen(false)}>
               <CloseIcon />
             </button>

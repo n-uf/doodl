@@ -390,7 +390,7 @@ describe("StudioBar", () => {
     writeText.mockRejectedValueOnce(new Error("denied"));
     openExport();
     await act(async () => item("Copy JSON").click());
-    expect(onNotify).toHaveBeenLastCalledWith("Could not copy the JSON");
+    expect(onNotify).toHaveBeenLastCalledWith("Could not copy the JSON", "error");
   });
 
   it("has the rest in a menu, the host's items last", () => {

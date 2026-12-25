@@ -506,7 +506,7 @@ describe("MarginRail", () => {
     onWidthChange.mockReset();
     onResizingChange.mockReset();
   });
-  const tabs = (): HTMLElement[] => all('.dg-tabs[role="tablist"] > [role="tab"]');
+  const tabs = (): HTMLElement[] => all('.dg-tabs > [role="tablist"] > [role="tab"]');
   const selected = (): string[] => tabs().filter((tab) => tab.getAttribute("aria-selected") === "true").map((tab) => tab.textContent!);
 
   it("puts the resizer beside the margins, both in the grid", () => {
@@ -536,6 +536,9 @@ describe("MarginRail", () => {
     expect(selected()).toEqual(["Margins"]);
     expect(tabs().filter((tab) => tab.tabIndex === 0)).toHaveLength(1);
     expect(one('[role="tabpanel"]').getAttribute("aria-labelledby")).toBe(tabs()[0]!.id);
+    // A list of tabs has nothing else in it: the button is beside it, in the same row
+    expect([...one('[role="tablist"]').children].every((child) => child.getAttribute("role") === "tab")).toBe(true);
+    expect(named("Close margins").parentElement).toBe(one(".dg-tabs"));
     click(named("Close margins"));
     expect(studio.marginsOpen).toBe(false);
   });

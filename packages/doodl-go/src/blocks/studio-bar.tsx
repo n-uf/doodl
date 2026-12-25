@@ -1,7 +1,7 @@
 "use client";
 
 import { useDocument } from "@n-uf/doodl-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
 import { downloadBlob } from "../headless/export-page";
 import { guardAriaDisabled } from "../headless/shortcuts";
 import type { DoodleGoMode, StudioController, StudioMenuItem, StudioPdfSlice, StudioTheme } from "../headless/types";
@@ -22,11 +22,15 @@ export interface StudioBarProps {
   readonly pdfControls?: ReactNode;
   /** Whether the margins are shown now (`controller.marginsOpen` can be `null`). */
   readonly isMarginsOpen: boolean;
+  /** Default `true`. `false`: there are none, and no button for them. */
+  readonly hasMargins?: boolean;
+  /** The button of the margins, which takes the focus back when they close. */
+  readonly marginsButtonRef?: Ref<HTMLButtonElement>;
   readonly markCount: number;
   /** The host's own items at the end of the menu. With some, the menu is there at every width. */
   readonly overflowMenuItems?: readonly StudioMenuItem[];
-  /** Says what came of a copy or an export: for a toast. */
-  readonly onNotify?: (message: string) => void;
+  /** Says what came of a copy or an export: for a toast. `tone` is there when it failed. */
+  readonly onNotify?: (message: string, tone?: "error") => void;
   readonly className?: string;
 }
 
@@ -167,6 +171,8 @@ export function StudioBar({
   endSlot,
   pdfControls,
   isMarginsOpen,
+  hasMargins = true,
+  marginsButtonRef,
   markCount,
   overflowMenuItems = [],
   onNotify,
@@ -190,7 +196,7 @@ export function StudioBar({
       onNotify?.(done);
     } catch (error) {
       console.warn(`[doodl-go] ${failed}:`, error);
-      onNotify?.(failed);
+      onNotify?.(failed, "error");
     }
   };
   const exportAs = (format: "svg" | "png") => (): void =>
@@ -256,11 +262,13 @@ export function StudioBar({
           <button type="button" className="dg-btn dg-btn-icon dg-hide-sm" aria-label={themeLabel} title={themeLabel} onClick={themeItem.onSelect}>
             <ThemeIcon />
           </button>
-          <button type="button" className="dg-btn dg-btn-outline" aria-label={`Margins, ${markCount}`} title="Margins" aria-pressed={isMarginsOpen} onClick={() => controller.setMarginsOpen(!isMarginsOpen)}>
-            <MarginsIcon />
-            <span className="dg-hide-sm">Margins</span>
-            <span className="dg-count">{markCount}</span>
-          </button>
+          {hasMargins && (
+            <button ref={marginsButtonRef} type="button" className="dg-btn dg-btn-outline" aria-label={`Margins, ${markCount}`} title="Margins" aria-pressed={isMarginsOpen} onClick={() => controller.setMarginsOpen(!isMarginsOpen)}>
+              <MarginsIcon />
+              <span className="dg-hide-sm">Margins</span>
+              <span className="dg-count">{markCount}</span>
+            </button>
+          )}
           {endSlot}
           {/* `dg-only-lg`, as Clear and Export leave the bar at `lg`: with `dg-only-md` they would be nowhere in between. */}
           <button

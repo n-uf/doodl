@@ -350,6 +350,9 @@ describe("ShortcutsPanel", () => {
     expect(panel.textContent).toContain("Document");
     expect(panel.textContent).toContain("Find in PDF");
     expect(panel.textContent).toContain("Ctrl+F");
+    // Each letter is said once: M is the text highlighter's, and nothing else has it
+    const letters = [...panel.querySelectorAll("kbd")].map((key) => key.textContent!).filter((key) => /^[A-Z]$/.test(key));
+    expect(letters.length).toBe(new Set(letters).size);
   });
 });
 

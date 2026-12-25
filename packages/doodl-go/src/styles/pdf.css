@@ -2,6 +2,8 @@
 
 /* PDF mode only, beside styles.css: buttons, .dg-scroll, .dg-paper, .dg-float and dg-in are there. */
 @layer doodl-go.pdf {
+  /* react-pdf warns without it */
+  :root { --react-pdf-text-layer: 1; }
   .dg-pdf-pages { display: grid; justify-items: center; gap: 22px; width: max-content; min-width: 100%; padding: 24px 28px 40px; }
   .dg-pdf-pages[data-dg-view="single"] { min-height: 100%; align-content: center; }
   .dg-pdf-page-number { margin-top: 7px; text-align: center; color: var(--dg-ink3); font-size: 12px; font-variant-numeric: tabular-nums; }

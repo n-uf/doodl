@@ -1,0 +1,272 @@
+/**
+ * What a host pays for each subpath, and what never comes with it.
+ *
+ * Sizes are pako's level-9 gzip, as in scripts/api-report.mjs: of a minified bundle of this package's own sources, without
+ * React, react-pdf, pdf.js and the other `@n-uf` packages. What must not be in a bundle is looked for twice, in the files
+ * esbuild read and in the imports it left in the output, as a package that is not bundled is only in the latter. The
+ * built files are also loaded in Node, where an import has to do nothing.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build as tsup, type Options } from "tsup";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { options, STYLESHEETS } from "../../tsup.config";
+
+/** What is used here of esbuild, whose types only tsup can see. */
+type EsbuildOptions = Parameters<NonNullable<Options["esbuildOptions"]>>[0];
+interface EsbuildResult {
+  readonly outputFiles: readonly { readonly contents: Uint8Array; readonly text: string }[];
+  readonly metafile: {
+    readonly inputs: Readonly<Record<string, unknown>>;
+    readonly outputs: Readonly<Record<string, { readonly inputs: Readonly<Record<string, { readonly bytesInOutput: number }>>; readonly imports: readonly { readonly path: string }[] }>>;
+  };
+}
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const own = createRequire(join(ROOT, "package.json"));
+// (neither is a dependency of this package: esbuild is tsup's, and pako is the workspace's, the same on every machine)
+const { build } = createRequire(own.resolve("tsup/package.json"))("esbuild") as { build: (options: EsbuildOptions) => Promise<EsbuildResult> };
+const { gzip } = createRequire(join(ROOT, "../../package.json"))("pako") as { gzip: (data: Uint8Array, options: { level: number }) => Uint8Array };
+const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { exports: Record<string, Record<string, string>>; sideEffects: string[] };
+
+const EXTERNAL = ["react", "react-dom", "react-pdf", "pdfjs-dist", "@n-uf/*"];
+const ENTRIES = { ".": "index.ts", "./headless": "src/headless/index.ts", "./blocks": "src/blocks/index.ts", "./pdf": "src/pdf/index.ts" } as const;
+type Subpath = keyof typeof ENTRIES;
+
+interface Bundle {
+  readonly gzip: number;
+  readonly code: string;
+  /** Every file esbuild read. */
+  readonly read: readonly string[];
+  /** The files some code of which is in the bundle. */
+  readonly held: readonly string[];
+  /** What the bundle still imports. */
+  readonly imports: readonly string[];
+}
+
+/** `names`: left out, all that the subpath exports. `without`: also not bundled. */
+async function bundle(subpath: Subpath, names?: readonly string[], without: readonly string[] = []): Promise<Bundle> {
+  const result = await build({
+    stdin: { contents: `export ${names ? `{ ${names.join(", ")} }` : "*"} from "./${ENTRIES[subpath]}";`, resolveDir: ROOT, sourcefile: "entry.ts", loader: "ts" },
+    absWorkingDir: ROOT,
+    bundle: true,
+    minify: true,
+    treeShaking: true,
+    metafile: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    jsx: "automatic",
+    external: [...EXTERNAL, ...without],
+    write: false,
+    logLevel: "silent",
+  });
+  const outputs = Object.values(result.metafile.outputs);
+  return {
+    gzip: gzip(result.outputFiles[0]!.contents, { level: 9 }).length,
+    code: result.outputFiles[0]!.text,
+    read: Object.keys(result.metafile.inputs),
+    held: outputs.flatMap(({ inputs }) => Object.entries(inputs).filter(([, { bytesInOutput }]) => bytesInOutput > 0).map(([file]) => file)),
+    imports: outputs.flatMap(({ imports }) => imports.map(({ path }) => path)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Sizes
+// ---------------------------------------------------------------------------
+
+/**
+ * `estimate` is what the design council wrote down before there was any code, `ceiling` what is enforced. They are one
+ * where the code came in under it. Where it did not, the ceiling is about 3 % above what the code weighed on 2026-12-25:
+ *
+ *   headless-full      9,613 B   (the 11 modules are all the hooks: none is there by mistake)
+ *   blocks-stream      8,315 B   (the rail has the Data and Keys tabs in it)
+ *   studio-no-pdf     29,935 B   (every block, their icons and all of the hooks)
+ *   studio-pdf-addon   7,573 B   (6,773 B beside the studio, whose hooks it shares)
+ *
+ * These four wait for the council's word: lower a ceiling when the code gets smaller, and never raise one without a reason.
+ */
+const PROFILES = {
+  "headless-mark-index": { subpath: "./headless", names: ["createMarkIndex", "useMarkIndex"], estimate: 2_500, ceiling: 2_500 },
+  "headless-full": { subpath: "./headless", names: undefined, estimate: 6_200, ceiling: 9_900 },
+  "blocks-tool-rail": { subpath: "./blocks", names: ["ToolRail"], estimate: 2_400, ceiling: 2_400 },
+  "blocks-stream": { subpath: "./blocks", names: ["MarginRail", "MarginStream", "MarginCard"], estimate: 6_000, ceiling: 8_550 },
+  "studio-no-pdf": { subpath: ".", names: ["DoodleGo"], estimate: 16_000, ceiling: 30_800 },
+  "studio-pdf-addon": { subpath: "./pdf", names: ["pdfMode", "PdfDesk", "PdfControls", "PdfFindBar"], estimate: 5_500, ceiling: 7_800 },
+} as const satisfies Record<string, { subpath: Subpath; names: readonly string[] | undefined; estimate: number; ceiling: number }>;
+const SHEETS = { "styles.css": 7_500, "tokens.css": 1_400, "pdf.css": 1_800 } as const satisfies Record<(typeof STYLESHEETS)[number], number>;
+
+const rows: string[][] = [];
+const note = (name: string, bytes: number, estimate: number, ceiling: number | null): void => {
+  const diff = `${bytes > estimate ? "+" : "−"}${Math.abs(bytes - estimate)}`;
+  rows.push([name, `${bytes}`, `${estimate}`, diff, ceiling === null ? "(not enforced)" : `${ceiling}`]);
+};
+
+afterAll(() => {
+  const all = [["profile", "bytes", "estimate", "against it", "ceiling"], ...rows];
+  const widths = all[0]!.map((_, column) => Math.max(...all.map((row) => row[column]!.length)));
+  console.log(`Sizes, pako level 9:\n${all.map((row) => row.map((cell, column) => (column ? cell.padStart(widths[column]!) : cell.padEnd(widths[0]!))).join("  ")).join("\n")}`);
+});
+
+describe("sizes", () => {
+  it.each(Object.entries(PROFILES))("%s", async (name, { subpath, names, estimate, ceiling }) => {
+    const { gzip: bytes } = await bundle(subpath, names);
+    note(name, bytes, estimate, ceiling);
+    expect(bytes).toBeLessThanOrEqual(ceiling);
+    // Well under it, the ceiling guards nothing any more
+    expect(bytes).toBeGreaterThan(ceiling * 0.8);
+  });
+
+  it("the PDF part shares the hooks with the studio, so it adds less than it weighs alone", async () => {
+    const { names, estimate, ceiling } = PROFILES["studio-pdf-addon"];
+    const { gzip: bytes } = await bundle("./pdf", names, ["../headless/*"]);
+    note("  (beside the studio)", bytes, estimate, null);
+    expect(bytes).toBeLessThan(ceiling);
+  });
+
+  it.each(Object.entries(SHEETS))("%s", (name, ceiling) => {
+    const bytes = gzip(readFileSync(join(ROOT, "src/styles", name)), { level: 9 }).length;
+    note(name, bytes, ceiling, ceiling);
+    expect(bytes).toBeLessThanOrEqual(ceiling);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What must not come along
+// ---------------------------------------------------------------------------
+
+const PDF = [/doodl-react-pdf/, /(^|\/)react-pdf(\/|$)/, /pdfjs-dist/, /(^|\/)src\/pdf\//];
+const CSS = /\.css$/;
+
+/** Those of the files read and of the imports left that one of the patterns names. */
+const leaks = ({ read, imports }: Bundle, banned: readonly RegExp[]): string[] => [...read, ...imports].filter((path) => banned.some((pattern) => pattern.test(path)));
+
+describe("what a subpath brings", () => {
+  it.each([".", "./headless", "./blocks"] as const)("%s: nothing of a PDF, and no stylesheet", async (subpath) => {
+    const found = await bundle(subpath);
+    expect(found.read.length).toBeGreaterThan(5);
+    expect(found.imports).toContain("@n-uf/doodl-react");
+    expect(leaks(found, [...PDF, CSS])).toEqual([]);
+  });
+
+  it("./headless: no block, no JSX and no marker", async () => {
+    const found = await bundle("./headless");
+    expect(leaks(found, [/src\/blocks\//, /\.tsx$/, /^@n-uf\/doodl\/shapes$/, /^react\/jsx/])).toEqual([]);
+    expect(found.code).not.toContain("organicMarker");
+  });
+
+  it("./headless, the marks alone: nothing else of the studio", async () => {
+    const found = await bundle("./headless", ["createMarkIndex", "useMarkIndex"]);
+    expect(found.held.filter((file) => file !== "entry.ts").sort()).toEqual(["src/headless/mark-index.ts", "src/internal/shape-kind.ts"]);
+  });
+
+  it("./blocks, one block alone: no other part of the studio", async () => {
+    const found = await bundle("./blocks", ["ToolRail"]);
+    // (the entry names every block, so all of them are read; what counts is whose code is there)
+    const banned = [/doodle-go/, /blocks\/margin/, /data-panel/, /export-page/, /leader-line/, /marker-look/, /pdf\//, ...PDF, CSS];
+    expect(leaks({ ...found, read: found.held }, banned)).toEqual([]);
+    expect(found.held).toContain("src/blocks/tool-rail.tsx");
+    // The names are those of files that are there: one that was renamed would let its file through
+    for (const pattern of banned.slice(0, 6)) expect((await bundle(".")).held.some((file) => pattern.test(file)), `${pattern}`).toBe(true);
+  });
+
+  it("./blocks, the margins alone: not the studio around them", async () => {
+    const found = await bundle("./blocks", PROFILES["blocks-stream"].names);
+    expect(leaks({ ...found, read: found.held }, [/doodle-go/, ...PDF, CSS])).toEqual([]);
+  });
+
+  it("./pdf: neither the parts of doodl-react-pdf that import a stylesheet, nor one of its own", async () => {
+    const found = await bundle("./pdf");
+    expect(found.imports).toEqual(expect.arrayContaining(["react-pdf", "@n-uf/doodl-react-pdf/hooks"]));
+    expect(leaks(found, [/doodl-react-pdf\/components/, CSS])).toEqual([]);
+    expect(leaks(found, [/doodle-go/, /src\/blocks\//])).toEqual([]);
+  });
+
+  it("the check sees a leak in the files, and one in the imports", async () => {
+    const found = await bundle("./pdf");
+    expect(leaks({ ...found, imports: [] }, PDF)).toContain("src/pdf/pdf-mode.tsx");
+    expect(leaks({ ...found, read: [] }, PDF)).toContain("react-pdf");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The built files
+// ---------------------------------------------------------------------------
+
+/** Loads a file as a host would, and says what that did. */
+const PROBE = `
+const [file, format] = process.argv.slice(2);
+globalThis.__did = [];
+globalThis.fetch = () => (__did.push("fetch"), new Promise(() => {}));
+globalThis.Worker = class { constructor() { __did.push("Worker"); } };
+const { createRequire } = await import("node:module");
+const { pathToFileURL } = await import("node:url");
+const loaded = format === "cjs" ? createRequire(file)(file) : await import(pathToFileURL(file).href);
+console.log(JSON.stringify({ did: __did, names: Object.keys(loaded).sort() }));
+`;
+/** In place of the peers: they say that they were loaded, and who sets a worker. */
+const PEERS = {
+  "react-pdf": `
+__did.push("react-pdf");
+exports.pdfjs = { version: "0", GlobalWorkerOptions: new Proxy({}, { set: (target, name, value) => (__did.push("GlobalWorkerOptions." + name), Reflect.set(target, name, value)) }) };
+exports.Document = exports.Page = () => null;`,
+  "pdfjs-dist": `__did.push("pdfjs-dist");`,
+};
+
+describe("the built files", () => {
+  let dist: string;
+  /** (in a folder of the package, so that they find its dependencies) */
+  beforeAll(async () => {
+    mkdirSync(join(ROOT, "temp"), { recursive: true });
+    dist = mkdtempSync(join(ROOT, "temp/purity-"));
+    await tsup({ ...options, config: false, entry: Object.fromEntries(Object.entries(options.entry).map(([name, file]) => [name, join(ROOT, file)])), outDir: dist, dts: false, onSuccess: undefined, silent: true });
+    for (const [name, code] of Object.entries(PEERS)) {
+      mkdirSync(join(dist, "node_modules", name), { recursive: true });
+      writeFileSync(join(dist, "node_modules", name, "package.json"), JSON.stringify({ name, main: "index.cjs" }));
+      writeFileSync(join(dist, "node_modules", name, "index.cjs"), code);
+    }
+    writeFileSync(join(dist, "probe.mjs"), PROBE);
+  }, 60_000);
+  afterAll(() => {
+    if (dist) rmSync(dist, { recursive: true, force: true });
+    if (existsSync(join(ROOT, "temp")) && !readdirSync(join(ROOT, "temp")).length) rmSync(join(ROOT, "temp"), { recursive: true });
+  });
+  const load = (name: string, format: "mjs" | "cjs"): { did: string[]; names: string[] } =>
+    JSON.parse(execFileSync(process.execPath, [join(dist, "probe.mjs"), join(dist, `${name}.${format}`), format], { encoding: "utf8" })) as { did: string[]; names: string[] };
+
+  it("are those that package.json names, and only the stylesheets have an effect of their own", () => {
+    expect(manifest.sideEffects).toEqual(["**/*.css"]);
+    expect(Object.keys(manifest.exports)).toEqual([...Object.keys(ENTRIES), "./styles.css", "./tokens.css", "./pdf.css"]);
+    for (const [subpath, source] of Object.entries(ENTRIES)) {
+      const name = subpath === "." ? "index" : subpath.slice(2);
+      expect(options.entry[name as keyof typeof options.entry]).toBe(source);
+      expect(manifest.exports[subpath]).toEqual({ "@n-uf/source": `./${source}`, types: `./dist/${name}.d.ts`, import: `./dist/${name}.mjs`, require: `./dist/${name}.cjs` });
+      for (const format of ["mjs", "cjs"]) expect(existsSync(join(dist, `${name}.${format}`)), `${name}.${format}`).toBe(true);
+    }
+    for (const name of STYLESHEETS) {
+      expect(manifest.exports[`./${name}`]).toEqual({ "@n-uf/source": `./src/styles/${name}`, default: `./dist/${name}` });
+      expect(existsSync(join(ROOT, "src/styles", name))).toBe(true);
+    }
+  });
+
+  it("have one context, whichever subpath the provider comes from", () => {
+    const holders = readdirSync(dist).filter((file) => /\.mjs$/.test(file) && readFileSync(join(dist, file), "utf8").includes("useStudioContext needs a <StudioProvider>"));
+    expect(holders).toHaveLength(1);
+  });
+
+  it.each(["index", "headless", "blocks", "pdf"])("%s: importing it asks for nothing, in both formats", { timeout: 30_000 }, (name) => {
+    const [esm, cjs] = [load(name, "mjs"), load(name, "cjs")];
+    // (what the peer says of itself: only the PDF part loads one)
+    expect([esm.did, cjs.did]).toEqual(name === "pdf" ? [["react-pdf"], ["react-pdf"]] : [[], []]);
+    expect(esm.names.length).toBeGreaterThan(3);
+    expect(cjs.names).toEqual(esm.names);
+  });
+
+  it("the probe sees what an import does", () => {
+    writeFileSync(join(dist, "bad.mjs"), `import { pdfjs } from "react-pdf"; pdfjs.GlobalWorkerOptions.workerSrc = "x"; void fetch("x"); new Worker("x"); export const a = 1;`);
+    expect(load("bad", "mjs")).toEqual({ did: ["react-pdf", "GlobalWorkerOptions.workerSrc", "fetch", "Worker"], names: ["a"] });
+  });
+});

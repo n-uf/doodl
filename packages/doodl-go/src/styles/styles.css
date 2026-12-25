@@ -369,13 +369,13 @@
     .dg-hide-sm, .dg-context, .dg-corner { display: none !important; }
     .dg-grid {
       --dg-hit: 44px; --dg-tool-h: 44px; --dg-bar-h: 48px; --dg-strip-h: 48px; --dg-mar: 100cqw;
-      grid-template: "bar" var(--dg-bar-h) "desk" minmax(0, 1fr) "peek" 50px "strip" var(--dg-strip-h) "tools" auto / minmax(0, 1fr);
+      grid-template: "bar" var(--dg-bar-h) "desk" minmax(0, 1fr) "peek" auto "strip" var(--dg-strip-h) "tools" auto / minmax(0, 1fr);
     }
     .dg-bar { gap: 2px; padding: 0 4px 0 8px; }
     .dg-bar-end { gap: 0; }
     .dg-strip { padding: 0 8px; border-bottom: 0; }
     .dg-group { padding: 0 6px 0 4px; border-left: 0; }
-    .dg-peek { display: flex; }
+    .dg-peek { display: flex; height: 50px; }
     .dg-tools { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 4px 6px max(4px, env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--dg-hair); }
     .dg-tool-section { display: contents; }
     .dg-tool { padding: 0; justify-content: center; }

@@ -49,10 +49,11 @@ export function ShortcutsPanel({ mode = "text", isMac, className }: ShortcutsPan
       ],
     },
     {
-      title: "Margins & View",
+      title: "In the margins",
       rows: [
-        { label: "Search margins", keys: ["/"] },
-        { label: "Toggle margins", keys: ["M"] },
+        { label: "Previous / next mark", keys: ["↑", "↓"] },
+        { label: "Go to the mark", keys: ["Enter"] },
+        { label: "Copy its text", keys: ["C"] },
       ],
     },
   ];
@@ -62,9 +63,8 @@ export function ShortcutsPanel({ mode = "text", isMac, className }: ShortcutsPan
       title: "Document",
       rows: [
         { label: "Find in PDF", keys: [mac ? "⌘F" : "Ctrl+F"] },
-        { label: "Prev / Next page", keys: ["←", "→", "PgUp", "PgDn"] },
-        { label: "Zoom", keys: ["+", "-", "0"] },
-        { label: "Cycle fit", keys: ["F"] },
+        { label: "Previous / next page (single)", keys: ["←", "→"] },
+        { label: "First / last page (single)", keys: ["Home", "End"] },
       ],
     });
   }
