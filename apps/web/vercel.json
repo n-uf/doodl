@@ -4,5 +4,6 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm build:packages && pnpm --filter doodl-web build",
   "outputDirectory": ".next",
-  "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in main|develop|promote/*|release/*) exit 1 ;; *) exit 0 ;; esac"
+  "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in main|develop|promote/*|release/*) exit 1 ;; *) exit 0 ;; esac",
+  "git": { "deploymentEnabled": { "**": false, "main": true, "develop": true, "promote/*": true, "release/*": true } }
 }
