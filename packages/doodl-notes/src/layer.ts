@@ -837,7 +837,7 @@ export function createNotesLayer(
 
     // Clip the notes' width to the page's own scroll width, measured without them: a note
     // scaled up past the right edge after a reflow must not add a scrollbar. Only the width:
-    // the container's height stays 0 (see overlay-css.ts), so the notes add no scroll height
+    // the container's height stays 0 (see overlay.css), so the notes add no scroll height
     // of their own and no stale height can outlive a page that got shorter.
     container.hidden = true;
     const pageWidth = document.documentElement.scrollWidth;
