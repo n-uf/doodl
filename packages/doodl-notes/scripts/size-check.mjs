@@ -8,6 +8,9 @@
 //   (gzip sizes come from pako, not node:zlib, so they are the same on every machine; the Brotli size is printed beside them);
 // - `doodl-notes.js` with the core (`src/doodl-notes.ts`, an IIFE): at most 92 kB gzip (92,000 bytes, by the follow-up ruling of the
 //   doodl council of 2026-12-24; its hard cap stays 100,000), and nothing in it of the parts of the core that the notes do not use (`UNUSED_CORE`, read from esbuild's metafile);
+// - `doodl-notes.loader.js` (`src/doodl-notes-loader.ts`, an IIFE): at most 7,500 bytes gzip (the doodl council's Wave 2 ruling of 2026-12-25), with not
+//   a byte of the core in it, and the integrity hash of the `doodl-notes.js` built just before it;
+// - both script files hold nothing but ASCII;
 // - the React entry (`src/react.ts`) as a production build leaves it, with `process.env.NODE_ENV` set to
 //   "production" and react external: at most 300 bytes gzip (184 measured), and none of the overlay in it (the dynamic import is
 //   dead code there, so the wrapper is all that is left);
@@ -15,7 +18,7 @@
 // and that the core is reached only by its package name or one of its public subpaths (no deep path, no relative path out
 // of the package; the built package code imports nothing else, and the `/format` entry nothing at all).
 // `src/__tests__/size.test.ts` runs the same checks. Exits 1 when a rule fails.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +58,7 @@ export const BUDGETS = {
   packageWithoutCore: 100_000,
   // (the `doodl · Council` follow-up ruling of 2026-12-24; 100_000 is the hard cap, which does not move)
   embedWithCore: 92_000,
+  loaderEmbed: 7_500,
   reactWrapperInProduction: 300,
 };
 
@@ -75,7 +79,16 @@ export function bundledFiles(metafile) {
     .sort((a, b) => b.bytes - a.bytes);
 }
 
-async function bundle(outDir, name, entry, { format, external, production }) {
+/** Of the files of a bundle (`bundledFiles`), those that are not this package's own: the core's. */
+export const coreFiles = (files) => files.filter(({ file }) => !file.startsWith("notes/"));
+
+/** The characters of a script that a page of another charset would read wrongly. */
+export const nonAscii = (code) => [...code].filter((ch) => ch.codePointAt(0) > 0x7f);
+
+/** What a browser compares a script with (`integrity` on its tag). */
+export const integrityOf = (code) => `sha384-${createHash("sha384").update(code).digest("base64")}`;
+
+async function bundle(outDir, name, entry, { format, external, production, define = {} }) {
   await build({
     entry: { [name]: join(root, entry) },
     outDir,
@@ -90,6 +103,7 @@ async function bundle(outDir, name, entry, { format, external, production }) {
     dts: false,
     silent: true,
     config: false,
+    define,
     // (doodl-notes.js with its first line, as it ships.)
     ...(external ? { external: production ? ["@n-uf/doodl", "react"] : ["@n-uf/doodl"] } : { noExternal: [/.*/], metafile: true, esbuildPlugins: [minifyAgain(), signScripts(manifest)] }),
     esbuildOptions(options) {
@@ -113,8 +127,10 @@ export async function measure() {
     const lib = await bundle(dir, "lib", "index.ts", { format: "esm", external: true });
     const format = await bundle(dir, "format", "src/format.ts", { format: "esm", external: true });
     const embed = await bundle(dir, "embed", "src/doodl-notes.ts", { format: "iife", external: false });
+    // (After doodl-notes.js, whose hash it has in it, as in `pnpm build`.)
+    const loader = await bundle(dir, "loader", "src/doodl-notes-loader.ts", { format: "iife", external: false, define: { __DOODL_NOTES_INTEGRITY__: JSON.stringify(integrityOf(embed.code)) } });
     const react = await bundle(dir, "react", "src/react.ts", { format: "esm", external: true, production: true });
-    return { lib, format, embed, react };
+    return { lib, format, embed, loader, react };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -136,7 +152,7 @@ export async function* walk(dir) {
     // (Dot folders hold generated files, such as the Next fixture app's `.next`.)
     if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) continue;
     // (tsup writes its config out as this next to it, for as long as it takes to load it.)
-    if (/^tsup\.config\.bundled_.*\.mjs$/.test(entry.name)) continue;
+    if (/^tsup\.(?:loader\.)?config\.bundled_.*\.mjs$/.test(entry.name)) continue;
     const file = join(dir, entry.name);
     if (entry.isDirectory()) yield* walk(file);
     else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) {
@@ -238,6 +254,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const rows = [
     ["package without the core (index)", sizes.lib, BUDGETS.packageWithoutCore],
     ["doodl-notes.js with the core", sizes.embed, BUDGETS.embedWithCore],
+    ["doodl-notes.loader.js", sizes.loader, BUDGETS.loaderEmbed],
     ["./react wrapper in a production build", sizes.react, BUDGETS.reactWrapperInProduction],
   ];
   /** The two sizes, to the byte. */
@@ -257,10 +274,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else {
     console.log("ok   nothing of the core's unused parts in doodl-notes.js");
   }
-  // `--files`: what is in doodl-notes.js, by file.
+  /** A rule that is kept when `found` is empty. */
+  const none = (found, rule) => {
+    if (found.length > 0) failed = true;
+    console.log(`${found.length > 0 ? "FAIL" : "ok  "} ${rule}${found.map((line) => `\n  ${line}`).join("")}`);
+  };
+  none(coreFiles(sizes.loader.files).map(({ file, bytes }) => `${file}: ${bytes} bytes`), "nothing of the core in doodl-notes.loader.js");
+  for (const [name, { code }] of [["doodl-notes.js", sizes.embed], ["doodl-notes.loader.js", sizes.loader]]) none([...new Set(nonAscii(code))], `only ASCII in ${name}`);
+  none(sizes.loader.code.includes(integrityOf(sizes.embed.code)) ? [] : [integrityOf(sizes.embed.code)], "the hash of doodl-notes.js in doodl-notes.loader.js");
+  // `--files`: what is in the two scripts, by file.
   if (process.argv.includes("--files")) {
-    console.log(`     doodl-notes.js: ${sizes.embed.raw} bytes minified`);
-    for (const { file, bytes } of sizes.embed.files) console.log(`${String(bytes).padStart(8)}  ${file}`);
+    for (const [name, { raw, files }] of [["doodl-notes.js", sizes.embed], ["doodl-notes.loader.js", sizes.loader]]) {
+      console.log(`     ${name}: ${raw} bytes minified`);
+      for (const { file, bytes } of files) console.log(`${String(bytes).padStart(8)}  ${file}`);
+    }
   }
   if (namespaces.length > 0) {
     failed = true;

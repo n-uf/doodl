@@ -42,17 +42,35 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.embed.code.split("\n").slice(0, 2)).toEqual([`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`, "Required Notice: Copyright (c) 2026 n-uf */"]);
   }, 120_000);
 
-  // (A page that names no charset may be read as Windows-1252: a raw "⌥" would show as "âŒ¥" there.)
-  it("has nothing but ASCII in doodl-notes.js, so it reads the same in a page of any charset", async () => {
-    const { embed } = (await script.measure()) as { embed: { code: string } };
-    expect([...embed.code].filter((ch) => ch.codePointAt(0)! > 0x7f)).toEqual([]);
-    // (The characters are there, escaped.)
-    expect(embed.code).toContain("\\u2325");
+  // (The doodl council's Wave 2 ruling, 2026-12-25: what a page with no notes loads.)
+  it("keeps doodl-notes.loader.js within 7.5 kB, with no byte of the core in it", async () => {
+    expect(script.BUDGETS.loaderEmbed).toBe(7_500);
+    const { loader, embed } = await script.measure();
+    expect(loader.gzip, `doodl-notes.loader.js: ${loader.gzip} bytes gzip`).toBeLessThanOrEqual(7_500);
+    expect(loader.code.split("\n")[0]).toBe(`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`);
+    expect(script.coreFiles(loader.files)).toEqual([]);
+    // Nor of the parts of this package that need the core, or read the notes. (The check sees the files at all.)
+    const files = loader.files.map(({ file }: { file: string }) => file);
+    expect(files).toEqual(expect.arrayContaining(["notes/lazy-core.ts", "notes/fragment.ts", "notes/storage-key.ts", "notes/editable-guard.ts", "notes/runtime-url.ts"]));
+    expect(files.filter((file: string) => /overlay\.ts|share|storage\.ts|sync|text-flow|dock|layer|anchor/.test(file))).toEqual([]);
+    expect(script.coreFiles(embed.files).length).toBeGreaterThan(10);
   }, 120_000);
 
-  it("signs both script files, and nothing else", () => {
+  // (A page that names no charset may be read as Windows-1252: a raw "⌥" would show as "âŒ¥" there.)
+  it("has nothing but ASCII in the script files, so they read the same in a page of any charset", async () => {
+    const { embed, loader } = await script.measure();
+    for (const { code } of [embed, loader]) {
+      expect(script.nonAscii(code)).toEqual([]);
+      // (The characters are there, escaped.)
+      expect(code).toContain("\\u2325");
+    }
+  }, 120_000);
+
+  it("signs the script files, and nothing else", () => {
     const signed = (config as Options[]).filter((each) => each.esbuildPlugins?.some((plugin) => plugin.name === "sign-scripts"));
     expect(signed.map((each) => Object.keys(each.entry as object))).toEqual([["doodl-notes-anywhere"], ["doodl-notes"]]);
+    // (The loader has a build of its own, after these: it has the hash of doodl-notes.js in it.)
+    expect(manifest.scripts.build).toMatch(/&& tsup && tsup --config tsup\.loader\.config\.ts$/);
   });
 
   // (What is in a file by name is what the source calls it: a page, an add-on or a debugger can rely on it.)
