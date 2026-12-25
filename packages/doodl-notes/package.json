@@ -68,7 +68,19 @@
         "default": "./dist/react.cjs"
       }
     },
+    "./lazy": {
+      "@n-uf/source": "./src/lazy.ts",
+      "import": {
+        "types": "./dist/lazy.d.ts",
+        "default": "./dist/lazy.mjs"
+      },
+      "require": {
+        "types": "./dist/lazy.d.cts",
+        "default": "./dist/lazy.cjs"
+      }
+    },
     "./doodl-notes.js": "./dist/doodl-notes.js",
+    "./doodl-notes.loader.js": "./dist/doodl-notes.loader.js",
     "./doodl-notes-anywhere.js": "./dist/doodl-notes-anywhere.js"
   },
   "files": [
@@ -77,10 +89,11 @@
   ],
   "sideEffects": [
     "./dist/doodl-notes.js",
+    "./dist/doodl-notes.loader.js",
     "./dist/doodl-notes-anywhere.js"
   ],
   "scripts": {
-    "build": "node scripts/minify-css.mjs && rm -rf dist && tsup",
+    "build": "node scripts/minify-css.mjs && rm -rf dist && tsup && tsup --config tsup.loader.config.ts",
     "size": "node scripts/size-check.mjs",
     "brief": "node scripts/print-brief.mjs",
     "check": "pnpm typecheck && pnpm test",
