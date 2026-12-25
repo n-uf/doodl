@@ -32,7 +32,8 @@ export const MAX_WORDS = 60;
 const FORMAT = 1;
 /** How far a line may be off when the link gets too long: at first by nothing that is seen, at most by a pixel of a phone. */
 const LOOSER = [1.2, 2, 3];
-const KEY = /^#card=([a-z]+)\.([\w-]*)$/;
+/** (What a chat put behind the link, a full stop or a bracket, is not a part of it.) */
+const KEY = /^#card=([a-z]+)\.([\w-]*)/;
 
 /**
  * @typedef {{ ink: number, size: number, points: readonly { x: number, y: number }[], pressures?: readonly number[] }} Stroke
@@ -46,12 +47,13 @@ function pack({ words, strokes }, off) {
   const step = (n) => put(n < 0 ? -2 * n - 1 : 2 * n);
   const text = new TextEncoder().encode(words);
   put(text.length); out.push(...text); put(strokes.length);
-  for (const { ink, size, points, pressures } of strokes) {
-    // (A pen that was pressed keeps its points: each one has its own width.)
+  for (const { ink, size, points, pressures: pressed } of strokes) {
+    // (A pen that was pressed more here and less there keeps its points: each one has its own width.)
+    const pressures = pressed?.some((pressure) => pressure !== pressed[0]) ? pressed : undefined;
     const kept = (pressures ? points : simplifyPath(points, off)).map(({ x, y }) => [Math.round(x), Math.round(y)]);
     out.push(ink | (size << 3) | (pressures ? 32 : 0)); put(kept.length);
     let last = [0, 0];
-    kept.forEach(([x, y], i) => { step(x - last[0]); step(y - last[1]); last = [x, y]; if (pressures) out.push(Math.round(pressures[i] * 100)); });
+    kept.forEach(([x, y], i) => { step(x - last[0]); step(y - last[1]); last = [x, y]; if (pressures) out.push(Math.round(Math.min(Math.max(pressures[i], 0), 1) * 100)); });
   }
   let binary = ""; for (const byte of out) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -77,7 +79,9 @@ export function readLink(hash) {
   /** @type {Stroke[]} */ const strokes = [];
   let words = "", at = 0;
   try {
-    const bytes = Uint8Array.from(atob(payload.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    // (Four characters are three bytes. One that is left over is none, and `atob` would refuse all of them for it.)
+    const base64 = payload.length % 4 === 1 ? payload.slice(0, -1) : payload;
+    const bytes = Uint8Array.from(atob(base64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const byte = () => { if (at >= bytes.length) throw new RangeError("the link ends here"); return bytes[at++]; };
     const take = () => { let n = 0, by = 0, b; do { b = byte(); n |= (b & 127) << by; by += 7; } while (b & 128 && by < 28); return n; };
     const step = () => { const n = take(); return n & 1 ? -(n + 1) / 2 : n / 2; };
@@ -88,7 +92,7 @@ export function readLink(hash) {
       const pen = byte(), ink = pen & 7, size = (pen >> 3) & 3, pressed = !!(pen & 32), points = [], pressures = [];
       if (!INKS[ink] || !SIZES[size]) throw new RangeError("a pen of a newer card");
       let x = 0, y = 0;
-      try { for (let n = take(); n > 0; n--) { x += step(); y += step(); const pressure = pressed ? byte() / 100 : 0; points.push({ x, y }); if (pressed) pressures.push(pressure); } }
+      try { for (let n = take(); n > 0; n--) { x += step(); y += step(); const pressure = pressed ? Math.min(byte() / 100, 1) : 0; points.push({ x, y }); if (pressed) pressures.push(pressure); } }
       finally { if (points.length) strokes.push({ ink, size, points, ...(pressed && { pressures }) }); }
     }
     return { card, words, strokes, whole: true };
