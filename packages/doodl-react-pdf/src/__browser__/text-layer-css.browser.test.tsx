@@ -103,6 +103,44 @@ describe.each<PdfJs>(["5.4.296", "6.5.438"])("text layer as pdfjs-dist %s writes
     expect(Math.abs(box.height - PLACE.size * SCALE)).toBeLessThan(1);
   });
 
+  // (pdf.js 6 measures the browser's minimum font size and sets it on the layer. react-pdf's rules make the words that much
+  // larger and then smaller again; ours must not do only one of the two.)
+  it.runIf(pdfjs === "6.5.438").each([
+    ["a span of the layer", false],
+    ["a span in marked content (a tagged PDF)", true],
+  ])("%s is as large with a minimum font size of 10 px", (_, tagged) => {
+    const { layer, span } = mountLayer(pdfjs, tagged);
+    const before = span.getBoundingClientRect();
+    layer.style.setProperty("--min-font-size", "10");
+    expect(getComputedStyle(span).getPropertyValue("--min-font-size").trim()).toBe("10");
+
+    expect(parseFloat(getComputedStyle(span).fontSize)).toBeCloseTo(PLACE.size * SCALE, 1);
+    const after = span.getBoundingClientRect();
+    for (const side of ["left", "top", "width", "height"] as const) expect(after[side], side).toBeCloseTo(before[side], 1);
+  });
+
+  // (pdf.js 5 writes the whole transform in the span's own style: our rule for every span must not replace it.)
+  it.runIf(pdfjs === "5.4.296").each([
+    ["a span of the layer", false],
+    ["a span in marked content (a tagged PDF)", true],
+  ])("%s that is turned keeps the turn and the stretch pdf.js wrote", (_, tagged) => {
+    const { span } = mountLayer(pdfjs, tagged);
+    const stretch = stretchOf();
+    span.style.transform = `rotate(90deg) scaleX(${stretch})`;
+
+    // a quarter turn clockwise, and the stretch along the words: x goes to (0, stretch), y to (-1, 0)
+    const { a, b, c, d, e, f } = new DOMMatrix(getComputedStyle(span).transform);
+    [a, b, c, d, e, f].forEach((value, at) => expect(value, "abcdef"[at]).toBeCloseTo([0, stretch, -1, 0, 0, 0][at]!, 3));
+
+    // about the top left corner of the words: they go down from it, and the height of a line lies to its left
+    const page = host!.getBoundingClientRect();
+    const box = span.getBoundingClientRect();
+    expect(Math.abs(box.right - page.left - PLACE.left * SCALE)).toBeLessThan(0.5);
+    expect(Math.abs(box.top - page.top - PLACE.top * SCALE)).toBeLessThan(0.5);
+    expect(Math.abs(box.height - PLACE.width * SCALE)).toBeLessThan(2);
+    expect(Math.abs(box.width - PLACE.size * SCALE)).toBeLessThan(1);
+  });
+
   it("the words follow the zoom", () => {
     const { span } = mountLayer(pdfjs, false);
     const before = span.getBoundingClientRect();
