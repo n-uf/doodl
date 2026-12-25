@@ -28,27 +28,30 @@ const isSeen = (one) => one.offsetParent !== null;
 const hush = () => { said.removeAttribute("data-wrong"); said.replaceChildren(...unsaid); };
 
 /* ---------- a card as a GIF: made here in the browser (film.js), of the card that is shown ---------- */
+/** `toFilm`: gives the card that is on the page. */
 let toFilm, filmed, isFilming = false;
-$("film").addEventListener("click", async () => {
-  if (isFilming || !toFilm) return; const card = toFilm, tell = (text) => { $("filming").textContent = text; };
+/** `label`: the words that were pressed. They say how far it is. */
+async function saveFilm(card, label) {
+  if (isFilming || !card) return; const words = (label.dataset.words ??= label.textContent), tell = (text) => { label.textContent = text; }, key = writeLink(card, "").url;
   isFilming = true;
   try {
-    // (Kept until another card is shown. A browser that no longer takes the press for this one, as it was too long ago, asks for a second one, and that finds it made.)
-    if (filmed?.card !== card) { tell("0%"); filmed = { card, blob: await film(card, (part) => tell(`${Math.round(part * 100)}%`)) }; }
+    // (Kept until another card is saved. A browser that no longer takes the press for this one, as it was too long ago, asks for a second one, and that finds it made.)
+    if (filmed?.key !== key) { tell("0%"); filmed = { key, blob: await film(card, (part) => tell(`${Math.round(part * 100)}%`)) }; }
     const file = new File([filmed.blob], `${root.querySelector(".christmas") ? "christmas" : "new-year"}-card.gif`, { type: "image/gif" });
     if (finger && navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file] }); } catch (error) { if (error?.name === "NotAllowedError") return tell("It is ready. Save it"); if (error?.name !== "AbortError") throw error; }
-    } else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }
-    tell("Save as GIF");
-  } catch { tell("Save as GIF"); say("The GIF could not be made in this browser.", { wrong: true }); } finally { isFilming = false; }
-});
+      try { await navigator.share({ files: [file] }); } catch (error) { if (error?.name === "NotAllowedError") return tell("Ready"); if (error?.name !== "AbortError") throw error; }
+    } else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); if (!root.matches(".got:not(.preview)")) say("The GIF is saved. It plays how you drew the card."); }
+    tell(words);
+  } catch { tell(words); say("The GIF could not be made in this browser.", { wrong: true }); } finally { isFilming = false; }
+}
+for (const button of all("[data-film]")) button.addEventListener("click", () => saveFilm(toFilm?.(), button.querySelector("span")));
 
 /* ---------- a card that was sent ---------- */
 async function receive(card) {
   document.title = card.name ? `A card from ${card.name}` : "A card for you";
   const input = cards.find(({ value }) => value === card.card) ?? cards[0]; root.classList.toggle("warm", "south" in input.dataset);
   if (!card.whole) say("A part of this card is missing: its link was cut. Ask for all of it.", { wrong: true });
-  await lettersFor(card.things); toFilm = { ...card, card: input.value };
+  await lettersFor(card.things); toFilm = () => ({ ...card, card: input.value });
   const shown = show(card, input, fall);
   $("again").addEventListener("click", () => shown.play(150)); shown.play(900);
 }
@@ -313,7 +316,7 @@ async function make() {
   // (The browser takes a picture of the page first, and changes it a moment later: by then a second press may have done so.)
   $("preview").addEventListener("click", () => {
     fold(); doc.clearSelection(); const now = current();
-    swap(() => { if (root.classList.contains("got")) return; root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); toFilm = now; shown = show({ ...now, whole: true }, card, fall); shown.play(700); $("back").focus({ preventScroll: true }); });
+    swap(() => { if (root.classList.contains("got")) return; root.classList.replace("make", "got"); root.classList.add("preview"); scrollTo(0, 0); shown = show({ ...now, whole: true }, card, fall); shown.play(700); $("back").focus({ preventScroll: true }); });
   });
   $("back").addEventListener("click", () => swap(() => { if (!root.classList.contains("preview")) return; shown.stop(); shown = undefined; root.classList.remove("preview"); root.classList.replace("got", "make"); put(card, papers.get(card.value)); signed(); view.setTransform({ scale: scaled() }); view.resize(measured()); $("preview").focus({ preventScroll: true }); }));
   $("again").addEventListener("click", () => shown?.play(150));
@@ -333,6 +336,7 @@ async function make() {
     say(fits === "well" ? "The link is copied. Paste it to somebody." : "Copied. Some chat apps cut links this long.", { link: url });
   }
   for (const button of all("[data-send]")) button.addEventListener("click", () => send(button));
+  toFilm = current;
 
   open(card); wrote(); signed(); document.fonts.ready.then(() => { fit(words, words.value); signed(); });
   if (card !== cards[0]) card.closest(".pick").scrollIntoView({ block: "nearest", inline: "center" });

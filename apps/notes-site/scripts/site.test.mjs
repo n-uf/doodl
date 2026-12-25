@@ -13,6 +13,8 @@ import { GREETINGS } from "../src/data/greetings.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
 import { INKS, MAX_WORDS, PAPERS, SIZES, readLink, writeLink } from "../src/design/greetings/link.js";
+import { createGif, indexer, paletteOf } from "../src/design/greetings/gif.js";
+import { READY } from "../src/design/greetings/ready.js";
 import { STICKERS } from "../src/design/greetings/stickers.js";
 import { HINT_SEEN, edit, homePage, installPage } from "../src/design/port.ts";
 import { SAMPLES } from "./greeting-samples.mjs";
@@ -78,8 +80,11 @@ test("the greeting pages are cards to send: their own head and share card, and n
     assert.equal(meta(html, "twitter:image"), page.image.url);
     const png = await readFile(join(dist, new URL(page.image.url).pathname));
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [page.image.width, page.image.height]);
-    for (const wish of page.wishes) assert.ok(words(html).includes(wish) && wish.length <= MAX_WORDS, wish);
-    for (const { id, name, pen } of page.cards) {
+    for (const wish of [...page.wishes, ...page.south.wishes]) assert.ok(words(html).includes(wish) && wish.length <= 60 && wish.length <= MAX_WORDS, wish);
+    // In the south each card has a twin, but for the plain one, which stays; and there are as many wishes and stickers.
+    assert.deepEqual([page.south.cards.length, page.south.wishes.length, page.south.stickers.length, new Set(page.south.stickers).size], [page.cards.length - 1, page.wishes.length, 10, 10]);
+    assert.deepEqual(page.cards.map(({ paper }) => !!paper), page.cards.map((_, i) => i === page.cards.length - 1));
+    for (const { id, name, pen } of [...page.cards, ...page.south.cards]) {
       assert.match(id, /^[a-z]+$/, "an id that a link can carry");
       assert.ok(html.includes(`<symbol id="card-${id}"`) && html.includes(`<symbol id="hint-${id}"`) && words(html).includes(name), id);
       assert.ok(INKS.some((ink) => ink.name === pen), `${id}: there is no pen "${pen}"`);
@@ -87,7 +92,7 @@ test("the greeting pages are cards to send: their own head and share card, and n
     assert.equal(page.stickers.length, 10); assert.equal(new Set(page.stickers).size, 10);
     // The ways into the site stay in sight (the card pages are what people pass on).
     for (const way of ["/", "/install/", page.path === "/christmas/" ? "/new-year/" : "/christmas/"]) assert.ok(addresses(html).includes(way), `${page.path} has no link to ${way}`);
-    assert.doesNotMatch([page.title, page.description, ...page.wishes].join(" "), /\b20\d\d\b/, "nothing to change next year");
+    assert.doesNotMatch([page.title, page.description, ...page.wishes, ...page.south.wishes].join(" "), /\b20\d\d\b/, "nothing to change next year");
   }
   // (robots.txt has to let them be read, or a crawler would never see the noindex, nor a network the card.)
   assert.doesNotMatch(await read("robots.txt"), /Disallow/);
@@ -128,7 +133,55 @@ test("a card's link that was sent on the first day is read for good", () => {
   assert.deepEqual(INKS.slice(0, 7).map(({ name }) => name), ["White", "Yellow", "Orange", "Red", "Green", "Blue", "Coal"]);
   assert.deepEqual(SIZES.slice(0, 3).map(({ name }) => name), ["Fine", "Medium", "Broad"]);
   assert.deepEqual(PAPERS.slice(1, 9).map(({ name }) => name), ["Pine", "Berry", "Night", "Violet", "Teal", "Gold", "Rose", "Snow"]);
-  assert.deepEqual(STICKERS.slice(0, 16).map(({ id }) => id), ["eyes", "moustache", "santa", "carrot", "star", "heart", "gift", "cane", "holly", "flake", "party", "bow", "shades", "balloon", "cheers", "spark"]);
+  assert.deepEqual(STICKERS.slice(0, 20).map(({ id }) => id), ["eyes", "moustache", "santa", "carrot", "star", "heart", "gift", "cane", "holly", "flake", "party", "bow", "shades", "balloon", "cheers", "spark", "cowboy", "sun", "drink", "crab"]);
+  // And the cards that were sent have to be there: their ids are in the links.
+  const ids = ({ cards, south }) => [...cards, ...south.cards].map(({ id }) => id);
+  assert.deepEqual(GREETINGS.map(ids), [["tree", "snowman", "deer", "socks", "snow", "green", "cactus", "melted", "lei", "boots", "sand"], ["year", "sky", "clock", "list", "cat", "violet", "neon", "miami", "never", "towel", "rodeo"]]);
+});
+
+test("every card has four drawings that are ready, and each of them fits in a link", () => {
+  const cards = GREETINGS.flatMap(({ cards, south }) => [...cards, ...south.cards]); assert.deepEqual(Object.keys(READY).sort(), cards.map(({ id }) => id).sort());
+  for (const [card, ideas] of Object.entries(READY)) {
+    assert.equal(ideas.length, 4, card); assert.equal(new Set(ideas.map(({ name }) => name)).size, 4, card);
+    for (const { name, things } of ideas) {
+      const { url, fits } = writeLink({ card, things }, ""), came = readLink(url), what = `${card}: ${name}`; assert.deepEqual([fits, came.things.length, came.whole], ["well", things.length, true], what); assert.ok(things.length > 0 && name.length <= 20, what);
+      for (const thing of things) if ("art" in thing) assert.ok(STICKERS[thing.art], `${what}: a sticker that is not there`); else assert.ok(INKS[thing.ink], what);
+    }
+    assert.equal(writeLink({ card, things: ideas.flatMap(({ things }) => things) }, "").fits, "well", `${card}: all four together`);
+  }
+});
+
+/** What a GIF shows, read as any program would: its pictures as places in the palette, and how long each stands. */
+function readGif(bytes) {
+  const short = (at) => bytes[at] | (bytes[at + 1] << 8), [width, height] = [short(6), short(8)], pictures = [], shown = new Uint8Array(width * height), loops = Buffer.from(bytes).includes("NETSCAPE2.0"); let at = 13 + 3 * 2 ** ((bytes[10] & 7) + 1), clock = 0, clear = -1;
+  while (bytes[at] !== 0x3b) {
+    if (bytes[at] === 0x21) { if (bytes[at + 1] === 0xf9) { clock = short(at + 4) * 10; clear = bytes[at + 3] & 1 ? bytes[at + 6] : -1; } at += 2; while (bytes[at]) at += bytes[at] + 1; at++; continue; }
+    assert.equal(bytes[at], 0x2c, `a picture at ${at}`); const [left, top, w, h] = [1, 3, 5, 7].map((by) => short(at + by)), least = bytes[at + 10], data = []; at += 11; while (bytes[at]) { data.push(...bytes.subarray(at + 1, at + 1 + bytes[at])); at += bytes[at] + 1; } at++;
+    const CLEAR = 1 << least, out = []; let list = [], size = least + 1, bits = 0, held = 0, before;
+    for (const byte of data) {
+      held |= byte << bits; bits += 8;
+      while (bits >= size) {
+        const code = held & ((1 << size) - 1); held >>>= size; bits -= size;
+        if (code === CLEAR) { list = Array.from({ length: CLEAR + 2 }, (_, i) => [i]); size = least + 1; before = undefined; continue; }
+        if (code === CLEAR + 1) break;
+        const entry = list[code] ?? [...before, before[0]]; out.push(...entry); if (before && list.length < 4096) list.push([...before, entry[0]]); if (list.length === 1 << size && size < 12) size++; before = entry;
+      }
+    }
+    assert.equal(out.length, w * h); out.forEach((color, i) => { if (color !== clear) shown[(top + Math.floor(i / w)) * width + left + (i % w)] = color; }); pictures.push({ pixels: shown.slice(), clock });
+  }
+  return { width, height, loops, pictures };
+}
+
+test("the GIF of a card holds each picture point for point, and stands as long as it should", () => {
+  let seed = 7; const random = (n) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000) * n), [width, height] = [97, 61];
+  const colors = Array.from({ length: 300 }, () => [random(256), random(256), random(256), 255]), picture = (colorOf) => Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => colorOf(Math.floor(i / 4))[i % 4]);
+  const flat = picture((i) => colors[Math.floor(i / 50) % 9]), patch = flat.slice(); for (let y = 20; y < 40; y++) for (let x = 30; x < 60; x++) patch.set(colors[(x * y) % 300], (y * width + x) * 4);
+  const noise = picture(() => colors[random(300)]), all = [flat, patch, patch, noise, flat], palette = paletteOf(all), placed = indexer(palette), gif = createGif(width, height, palette); assert.ok(palette.length <= 255 * 3);
+  all.forEach((one, i) => gif.frame(placed(one), 100 + 10 * i)); const read = readGif(gif.done());
+  assert.deepEqual([read.width, read.height, read.loops, read.pictures.map(({ clock }) => clock)], [width, height, true, [100, 230, 130, 140]], "the same picture twice stands longer");
+  [flat, patch, noise, flat].forEach((one, i) => assert.deepEqual(read.pictures[i].pixels, placed(one), `picture ${i}`));
+  // Few colours come back as they were.
+  const few = paletteOf([flat]), at = indexer(few)(flat); for (let i = 0; i < at.length; i += 37) assert.deepEqual([...few.subarray(at[i] * 3, at[i] * 3 + 3)], [...flat.subarray(i * 4, i * 4 + 3)]);
 });
 
 test("a card's link that is no card, was cut off, or holds too much", () => {

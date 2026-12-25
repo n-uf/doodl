@@ -2,12 +2,14 @@
 // The promise of these pages is a card that somebody finishes by hand and that travels in a link, so that is what is
 // tried here, with a mouse and with a finger.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, test as run } from "node:test";
 import * as playwright from "playwright";
 import { SAMPLES } from "../scripts/greeting-samples.mjs";
 import { serveDist } from "../scripts/serve-dist.mjs";
 import { GREETINGS } from "../src/data/greetings.ts";
 import { INKS, MAX_WORDS, PAPERS, readLink, writeLink } from "../src/design/greetings/link.js";
+import { READY } from "../src/design/greetings/ready.js";
 
 // NOTES_BROWSER as in site.e2e.test.mjs. (NOTES_PART chooses a part of that file: these pages are not in one.)
 const ENGINE = process.env.NOTES_BROWSER || "chromium", FIREFOX = ENGINE === "firefox";
@@ -69,10 +71,10 @@ async function copy(page) {
 /** What the card on the desk has, as its link says it. */
 const cardOf = async (page) => readLink(new URL(await copy(page)).hash);
 /** Where the controls stand on the page, however far it is scrolled. */
-const BOXES = () => [...document.querySelectorAll("h1, .pick, .pen, .size, .tool, .do, .tag button, #sign, .card, .picture, .said")].filter((e) => e.getClientRects().length).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [`${e.tagName}.${e.className}`, x + scrollX, y + scrollY, width, height]; });
+const BOXES = () => [...document.querySelectorAll("h1, #south, .pick, .pen, .size, .tile, .tool, .do, .tag button, #sign, .card, .picture, .said")].filter((e) => e.getClientRects().length).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [`${e.tagName}.${e.className}`, x + scrollX, y + scrollY, width, height]; });
 
-for (const { path, wishes, cards, other } of GREETINGS) {
-  const [first, second] = cards;
+for (const greeting of GREETINGS) {
+  const { path, wishes, cards, other } = greeting, [first, second] = cards;
 
   test(`${path}: nothing is wider than the window, from 320 to 1920`, async () => {
     const sent = writeLink(SAMPLES[path][0], path).url;
@@ -116,6 +118,8 @@ for (const { path, wishes, cards, other } of GREETINGS) {
       await page.click("#sign"); await same("the signature's field"); await page.fill("#name", "Mia"); await page.click("#signing .go"); await same("a signature");
       await copy(page); await same("the link");
       await page.click("#undo"); await same("undo");
+      await take(page, "Move and change"); await same("the hand"); await page.click("#idle"); await same("the ideas"); await page.locator(".idea").first().click(); await same("an idea"); await page.keyboard.press("Escape");
+      await page.click("#reset"); await same("a reset"); await page.locator("#said button").click(); await same("the way back from it");
       await context.close();
     }
   });
@@ -162,7 +166,7 @@ for (const { path, wishes, cards, other } of GREETINGS) {
       for (const [x, y] of [[450, 300], [600, 420], [450, 640]]) assert.ok(near(await ink(card, x, y), rgb("Red")), `the ink is at ${x} ${y}`);
       assert.equal((await ink(card, 450, 420))[3], 0, "and nowhere else");
       // The card is all there is, but for one line under it and one at the foot.
-      assert.deepEqual(await card.evaluate(() => [...document.querySelectorAll("button, a, textarea, input, header, p")].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1).map((e) => e.id || e.className || e.textContent)), ["again", "read", "reply if-came", "if-came", "doodl", "doodl-notes"]);
+      assert.deepEqual(await card.evaluate(() => [...document.querySelectorAll("button, a, textarea, input, header, p")].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1).map((e) => e.id || e.className || e.textContent)), ["again", "read", "reply", "film", "if-came", "doodl", "doodl-notes"]);
       assert.equal(card.url(), link, "the address is still the whole card, to be passed on");
       // The way to answer is the page as it is for everybody.
       await card.getByRole("link", { name: "Draw one back" }).click();
@@ -178,7 +182,7 @@ for (const { path, wishes, cards, other } of GREETINGS) {
     const sample = SAMPLES[path][2], { context, page, errors } = await open(writeLink(sample, path).url, { reducedMotion: "no-preference" });
     const amount = () => page.evaluate(() => { const c = document.getElementById("ink"), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); let n = 0; for (let i = 3; i < data.length; i += 16) if (data[i]) n++; return n; });
     const over = () => page.waitForFunction(() => document.documentElement.classList.contains("done"), null, { timeout: 20_000 });
-    const ways = () => page.locator("#again, .reply").evaluateAll((all) => all.map((e) => e.checkVisibility({ visibilityProperty: true })));
+    const ways = () => page.locator("#again, a.reply").evaluateAll((all) => all.map((e) => e.checkVisibility({ visibilityProperty: true })));
     await page.locator("#read[data-wait]").waitFor({ state: "attached" }); assert.equal(await page.locator("#by[data-wait]").count(), 1, "the wish waits for the drawing, the signature for the wish");
     await page.waitForTimeout(2400);
     const early = await amount(); assert.deepEqual(await ways(), [false, false], "nothing asks for anything while it is drawn");
@@ -462,6 +466,93 @@ for (const { path, wishes, cards, other } of GREETINGS) {
     }
     assert.deepEqual(errors, []);
     await context.close();
+  });
+
+  test(`${path}: a ready drawing is drawn on the card with one press, and goes with another`, async () => {
+    const { context, page, errors } = await open(path), idea = (i) => page.locator(".idea").nth(i), pressed = () => page.locator(".idea").evaluateAll((all) => all.map((e) => e.getAttribute("aria-pressed") === "true")), count = async () => (await cardOf(page)).things.length;
+    const [a, b] = READY[first.id].map(({ things }) => things.length), painted = (i) => idea(i).locator("canvas").evaluate((c) => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v) => v > 0));
+    await page.click("#idle"); await settle(page); assert.deepEqual(await page.locator(".idea .name").allTextContents(), READY[first.id].map(({ name }) => name)); assert.deepEqual([await painted(0), await painted(3)], [true, true]);
+    // The list stays open, so that two of them can be tried together.
+    await idea(0).click(); await settle(page); assert.deepEqual(await pressed(), [true, false, false, false]); await idea(1).click(); await settle(page); assert.deepEqual(await pressed(), [true, true, false, false]); assert.equal(await count(), a + b);
+    await page.click("#idle"); await idea(0).click(); await settle(page); assert.deepEqual(await pressed(), [false, true, false, false]); assert.equal(await count(), b);
+    await page.click("#undo"); assert.equal(await count(), a + b); await page.click("#clear"); await page.click("#idle"); assert.deepEqual(await pressed(), [false, false, false, false]);
+    // On light paper white ink would not be seen.
+    const plain = cards.at(-1), white = READY[plain.id].findIndex(({ things }) => things.some(({ ink: one }) => one === 0)); await pick(page, plain.id); await page.locator('.paper[title="Snow"]').click(); await page.click("#idle"); await idea(white).click(); await settle(page);
+    const { things } = await cardOf(page); assert.ok(things.length > 0 && things.every((thing) => thing.ink !== 0));
+    assert.deepEqual(errors, []); await context.close();
+
+    // Drawn before one's eyes; whoever does not wait for it has all of it.
+    const live = await open(path, { reducedMotion: "no-preference" }); await ready(live.page); await live.page.click("#idle"); await live.page.locator(".idea").nth(0).click(); assert.equal(await live.page.locator("canvas.leaving").count(), 1); assert.equal((await cardOf(live.page)).things.length, a); assert.equal(await live.page.locator("canvas.leaving").count(), 0);
+    await live.page.click("#idle"); await live.page.locator(".idea").nth(1).click(); await pick(live.page, second.id); assert.equal((await cardOf(live.page)).things.length, 0, "it belongs to the card it was meant for"); await pick(live.page, first.id); assert.equal((await cardOf(live.page)).things.length, a + b);
+    assert.deepEqual(live.errors, []); await live.context.close();
+  });
+
+  test(`${path}: what is on the card is taken in hand, and changed with a tap`, async () => {
+    for (const options of [{}, { viewport: { width: 375, height: 812 } }]) {
+      const { context, page, errors } = await open(path, options), bar = page.locator("#handy"), things = async () => (await cardOf(page)).things, at = async (id) => { const { x, y } = await page.locator(`#${id}`).boundingBox(); return [x, y]; };
+      assert.equal(await bar.isVisible(), false); await stick(page, "Heart"); await bar.waitFor(); const [heart] = await things();
+      // Larger, larger, smaller: the next press finds the button where it was.
+      const place = await at("larger"); await page.click("#larger"); await page.click("#larger"); assert.deepEqual(await at("larger"), place); let [now] = await things(); assert.ok(Math.abs(now.width - heart.width * 1.18 ** 2) < 3 && Math.hypot(now.x - heart.x, now.y - heart.y) < 3, JSON.stringify([heart, now]));
+      await page.click("#smaller"); [now] = await things(); assert.ok(Math.abs(now.width - heart.width * 1.18) < 3); assert.equal(await page.locator("#change").isVisible(), false, "there is no text to change");
+      for (let i = 0; i < 16; i++) await page.click("#larger"); assert.ok((await things())[0].width < 1600); for (let i = 0; i < 30; i++) await page.click("#smaller"); assert.ok((await things())[0].width >= 36); await page.click("#undo"); await settle(page);
+      // One more of it, and that one is in hand; the arrows move it, and a key takes it away.
+      await page.click("#copy"); assert.deepEqual(await at("larger"), place); let [one, two] = await things(); assert.deepEqual([two.art, two.width], [one.art, one.width]); assert.ok(Math.hypot(two.x - one.x, two.y - one.y) > 40);
+      await page.keyboard.press("ArrowRight"); await page.keyboard.press("Shift+ArrowDown"); const [, moved] = await things(); assert.deepEqual([moved.x - two.x, moved.y - two.y], [8, 40]);
+      await page.keyboard.press("ControlOrMeta+d"); assert.equal((await things()).length, 3); await page.click("#drop"); assert.equal((await things()).length, 2); assert.equal(await bar.isVisible(), false);
+      // The hand takes hold of a stroke too, moves it, and a pen that is taken then gives it its colour.
+      await page.click("#clear"); await take(page, "Red"); await draw(page, [200, 300], [600, 300]); await letter(page, "Hey"); await page.keyboard.press("Escape"); await take(page, "Move and change"); await draw(page, [400, 300], [400, 700]);
+      [one] = await things(); assert.ok(one.points.every(({ y }) => Math.abs(y - 700) < 6), JSON.stringify(one.points)); await bar.waitFor(); await take(page, "Blue"); await page.locator('.size[title="Broad"]').click(); [one] = await things(); assert.deepEqual([INKS[one.ink].name, one.size], ["Blue", 2]);
+      await take(page, "Move and change"); await page.click("#front"); assert.deepEqual((await things()).map((thing) => "text" in thing), [true, false]);
+      // An empty place lets it go, and nothing is drawn there.
+      await draw(page, [900, 60]); assert.equal(await bar.isVisible(), false); assert.equal((await things()).length, 2);
+      // The bar stays in the picture, wherever the thing is.
+      const picture = await page.locator("#picture").boundingBox(); await stick(page, "Heart"); let [x, y] = (([thing]) => [thing.x, thing.y])((await things()).slice(-1));
+      for (const to of [[60, 60], [950, 60], [950, 950], [60, 950]]) { await draw(page, [x, y], to); [x, y] = to; const box = await bar.boundingBox(); assert.ok(box.x >= picture.x && box.y >= picture.y && box.x + box.width <= picture.x + picture.width && box.y + box.height <= picture.y + picture.height, `at ${to}: ${JSON.stringify([box, picture])}`); }
+      // A text is opened by the bar.
+      await letter(page, "Hello"); await page.click("#change"); assert.equal(await page.inputValue("#type"), "Hello"); await page.fill("#type", "Bye"); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.getElementById("typing").inert); await settle(page); assert.equal((await things()).at(-1).text, "Bye");
+      assert.deepEqual(errors, []); await context.close();
+    }
+  });
+
+  test(`${path}: a card is reset to what it was on the shelf, and that can be taken back`, async () => {
+    const { context, page, errors } = await open(path), reset = page.getByRole("button", { name: "Reset the card" }), plain = cards.at(-1); assert.equal(await reset.isDisabled(), true, "there is nothing to reset yet");
+    await pick(page, plain.id); await page.locator('.paper[title="Snow"]').click(); assert.equal(await reset.isDisabled(), false); await take(page, "Red"); await draw(page, [200, 200], [500, 200]); await stick(page, "Star"); await page.fill("#words", "Mine"); await page.click("#sign"); await page.fill("#name", "Mia"); await page.click("#signing .go");
+    const before = await cardOf(page); await reset.click(); await settle(page); let now = await cardOf(page); assert.deepEqual([now.things, now.paper, now.words, now.name], [[], 0, wishes[0], "Mia"], "the signature stays"); assert.equal(await reset.isDisabled(), true);
+    await page.getByRole("button", { name: "Undo" }).click(); await page.click("#clear"); await page.fill("#words", "Mine"); await reset.click(); await page.getByRole("button", { name: "Bring mine back" }).waitFor();
+    await pick(page, first.id); assert.equal(await page.getByRole("button", { name: "Bring mine back" }).count(), 0, "the offer was for that card"); await pick(page, plain.id);
+    await page.locator('.paper[title="Snow"]').click(); await draw(page, [200, 200], [500, 200]); await stick(page, "Star"); await page.fill("#words", "Mine"); const again = await cardOf(page); assert.equal(again.things.length, before.things.length);
+    await reset.click(); await page.getByRole("button", { name: "Bring mine back" }).click(); await settle(page); now = await cardOf(page); assert.deepEqual(now, again);
+    assert.deepEqual(errors, []); await context.close();
+  });
+
+  test(`${path}: the shelf goes south and back, each card keeps its drawing, and a card from there travels`, async () => {
+    const { context, page, errors } = await open(path), south = page.getByRole("switch"), names = () => page.locator(".pick:visible .name").allTextContents(), value = () => page.inputValue("#words");
+    const wide = [...greeting.south.cards.map(({ name }) => name), cards.at(-1).name]; assert.deepEqual(await names(), cards.map(({ name }) => name)); assert.equal(await south.getAttribute("aria-checked"), "false");
+    await take(page, "White"); await draw(page, [200, 150], [500, 150]); await south.click(); await settle(page);
+    assert.deepEqual([await south.getAttribute("aria-checked"), await names(), await value()], ["true", wide, greeting.south.wishes[0]]); let card = await cardOf(page); assert.deepEqual([card.card, card.things.length], [greeting.south.cards[0].id, 0]);
+    for (const [i, { id, picture }] of greeting.south.cards.entries()) { await pick(page, id); assert.equal(await page.locator("#scene").getAttribute("aria-label"), picture); await page.click("#idle"); assert.deepEqual(await page.locator(".idea .name").allTextContents(), READY[id].map(({ name }) => name), `${i}`); }
+    await page.click("#pick"); assert.deepEqual(await page.locator(".wish:visible").allTextContents(), greeting.south.wishes); await page.keyboard.press("Escape"); await page.getByRole("button", { name: "Stickers" }).click(); assert.equal(await page.locator("#stickers button:visible").count(), 10); await page.keyboard.press("Escape");
+    // It is there after a reload, and the drawing up north is where it was. A wish of one's own goes along.
+    await draw(page, [200, 750], [500, 750]); await page.fill("#words", "Ours"); const link = await copy(page); await page.waitForTimeout(400); await page.reload(); await ready(page); await settle(page); assert.deepEqual([await south.getAttribute("aria-checked"), (await cardOf(page)).things.length], ["true", 1]);
+    await south.click(); await pick(page, first.id); await settle(page); card = await cardOf(page); assert.deepEqual([card.words, card.things.length, await names()], ["Ours", 1, cards.map(({ name }) => name)]);
+    // The plain card is at home in both.
+    await pick(page, cards.at(-1).id); await south.click(); assert.equal((await cardOf(page)).card, cards.at(-1).id); await page.waitForTimeout(400); await page.reload(); await ready(page); assert.equal(await south.getAttribute("aria-checked"), "true");
+    const there = await open(link.slice(site.url.length)); await settle(there.page); assert.equal(await there.page.locator("#scene use").getAttribute("href"), `#card-${greeting.south.cards.at(-1).id}`); assert.ok((await ink(there.page, 350, 750))[3] > 200);
+    assert.deepEqual([...errors, ...there.errors], []); await there.context.close(); await context.close();
+  });
+
+  test(`${path}: a finished card is saved as a GIF that shows how it was made`, async () => {
+    const { context, page, errors } = await open(writeLink(SAMPLES[path][2], path).url, { acceptDownloads: true }), film = page.locator("#film"), kind = path.replaceAll("/", ""), was = await film.boundingBox();
+    const save = async () => { const [file] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), film.click()]); return [file.suggestedFilename(), await readFile(await file.path())]; };
+    const [name, gif] = await save(); assert.equal(name, `${kind}-card.gif`); assert.deepEqual([gif.toString("latin1", 0, 6), gif.at(-1)], ["GIF89a", 0x3b]); assert.ok(gif.length > 20_000 && gif.length < 1_500_000, `${gif.length} bytes`);
+    const frames = gif.toString("latin1").split("\x21\xf9\x04").length - 1; assert.ok(frames > 20, `${frames} pictures`);
+    await page.waitForFunction(() => document.getElementById("film").textContent === "Save as GIF"); const now = await film.boundingBox(); assert.deepEqual([now.x, now.width], [was.x, was.width]);
+    const [, again] = await save(); assert.ok(gif.equals(again));
+    assert.deepEqual(errors, []); await context.close();
+    // From the desk and from the preview too: the same card, and the same file. With more on the card it is another one.
+    const desk = await open(path, { acceptDownloads: true }), from = async (where) => { const button = desk.page.locator(`${where} [data-film]`), at = await button.boundingBox(), [file] = await Promise.all([desk.page.waitForEvent("download", { timeout: 60_000 }), button.click()]), bytes = await readFile(await file.path()); await desk.page.getByText("The GIF is saved").waitFor(); assert.deepEqual([await button.innerText(), await button.boundingBox()], ["GIF", at]); return bytes; };
+    await draw(desk.page, [200, 150], [500, 150]); const one = await from(".acts.if-make"); await desk.page.click("#preview"); await desk.page.waitForFunction(() => document.documentElement.matches(".preview.done")); assert.ok(one.equals(await from(".acts.if-preview")));
+    await desk.page.click("#back"); await settle(desk.page); await draw(desk.page, [200, 250], [500, 250]); assert.ok(!one.equals(await from(".acts.if-make"))); assert.deepEqual(desk.errors, []); await desk.context.close();
   });
 
   test(`${path}: without script the card stands complete, and offers no button that would do nothing`, async () => {
