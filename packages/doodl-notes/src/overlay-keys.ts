@@ -13,43 +13,13 @@ import { ADD_TOOLS } from "./dock";
 import type { AddTool } from "./dock";
 import { escapeDrag, nudgeKey } from "./drag";
 import type { Hold } from "./hold";
+import { matches } from "./key-combo";
+import type { KeyCombo } from "./key-combo";
 import { colorIndexOf, deepActive, focusIsOurs, isBareKey, isEditable } from "./keys";
 import type { NoteLabels } from "./note-label";
 import type { OverlayState } from "./overlay-state";
 import { COLORS } from "./palette";
 import { isApple } from "./ui";
-
-// ── The toggle key ──
-
-export interface KeyCombo {
-  alt: boolean;
-  shift: boolean;
-  ctrl: boolean;
-  meta: boolean;
-  key: string;
-}
-
-export function parseCombo(spec: string): KeyCombo {
-  const combo: KeyCombo = { alt: false, shift: false, ctrl: false, meta: false, key: "" };
-  for (const part of spec.split("+")) {
-    const name = part.trim().toLowerCase();
-    if (name === "alt" || name === "option") combo.alt = true;
-    else if (name === "shift") combo.shift = true;
-    else if (name === "ctrl" || name === "control") combo.ctrl = true;
-    else if (name === "meta" || name === "cmd" || name === "command") combo.meta = true;
-    else if (name) combo.key = name;
-  }
-  return combo;
-}
-
-/** Letters and digits match by physical key (Alt changes `key` on a Mac); anything else by `key`. */
-function matches(event: KeyboardEvent, combo: KeyCombo): boolean {
-  if (event.altKey !== combo.alt || event.shiftKey !== combo.shift) return false;
-  if (event.ctrlKey !== combo.ctrl || event.metaKey !== combo.meta) return false;
-  if (/^[a-z]$/.test(combo.key)) return event.code === `Key${combo.key.toUpperCase()}`;
-  if (/^[0-9]$/.test(combo.key)) return event.code === `Digit${combo.key}`;
-  return event.key.toLowerCase() === combo.key;
-}
 
 // ── What a key is ──
 

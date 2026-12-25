@@ -63,11 +63,14 @@ import { dragOn, viewportSize } from "./drag";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession, LiveGesture, SessionTool } from "./draw-session";
 import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
+import { HANDOFF } from "./handoff";
+import type { WithHandoff } from "./handoff";
 import { createHistory, inOrder } from "./history";
 import type { Step } from "./history";
 import { watchHold } from "./hold";
 import type { IconName } from "./icons";
 import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes, openImportPanel } from "./import";
+import { DEFAULT_TOGGLE_KEY, parseCombo } from "./key-combo";
 import { deepActive, isEditable } from "./keys";
 import { createNotesLayer } from "./layer";
 import type { NoteState, NotesLayer } from "./layer";
@@ -81,10 +84,10 @@ import { parseNotes, serializeNotes } from "./notes";
 import type { Note, NoteBox, TextQuoteSelector } from "./notes";
 import { createBoxes } from "./overlay-boxes";
 import { OVERLAY_CSS } from "./overlay-css";
-import { createKeys, parseCombo } from "./overlay-keys";
+import { createKeys } from "./overlay-keys";
 import { createLive } from "./overlay-live";
 import { insideWindow, isDrawing, marksFor, newNote, noteIdOf, noteOf, reanchored, withColor } from "./overlay-notes";
-import { clearCurrent, currentOverlay, setCurrent } from "./overlay-state";
+import { checkDocument, clearCurrent, currentOverlay, setCurrent } from "./overlay-state";
 import type { ImportResult, MountOptions, NotesOverlay, OverlayState } from "./overlay-state";
 import { createNotesStore } from "./overlay-sync";
 import { DEFAULT_COLOR, YELLOW, colorOf } from "./palette";
@@ -103,7 +106,7 @@ import type { Span } from "./ui";
 
 export type { ImportResult, MountOptions, NotesOverlay, OverlayState } from "./overlay-state";
 
-export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
+export { DEFAULT_TOGGLE_KEY } from "./key-combo";
 
 /** What a person should know before sending a share link (the button's tooltip, and said again when it is copied). */
 const SHARE_NOTE =
@@ -125,9 +128,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     return existing;
   }
   // (From here on the page's document is the global one, and so is its window: no part of the overlay is handed either.)
-  if ((options.document ?? document).defaultView !== window) {
-    throw new Error("doodl-notes: mount({ document }) needs a document of the current window (the draw session listens on it), not an iframe's.");
-  }
+  checkDocument(options);
+  /** What the idle loader found before this code was there (see `handoff.ts`). */
+  const handed = (options as WithHandoff)[HANDOFF];
   const toggleKey = options.toggleKey === undefined ? DEFAULT_TOGGLE_KEY : options.toggleKey;
   const combo = toggleKey === false ? undefined : parseCombo(toggleKey);
   // The shortcuts: off for everyone when the site says so (`keys: false`), otherwise off when the person turned them off.
@@ -157,6 +160,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (to !== root) return () => {};
       // No constructable stylesheets: fall back to a style element.
       const style = document.createElement("style");
+      if (handed?.nonce) style.setAttribute("nonce", handed.nonce);
       style.textContent = css;
       root.append(style);
       return () => style.remove();
@@ -189,9 +193,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   systemDark?.addEventListener?.("change", onSystemTheme, { signal: lifetime.signal });
 
   // ── A share link's notes: the fragment is taken off the address first, before anything reads the path ──
-  const fragment = takeFragment();
+  // (One that is there now goes before the one the idle loader took: it is the newer.)
+  const fragment = takeFragment() ?? handed?.fragment;
   // (And a link an add-on made: read now, before a router changes the address, and taken off it by the add-on.)
-  const addonFragment = readAddonFragment();
+  const addonFragment = readAddonFragment() ?? handed?.addonFragment;
 
   // ── The notes of the current path, restored from storage ──
   const store = createNotesStore({
