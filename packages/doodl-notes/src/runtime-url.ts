@@ -46,7 +46,13 @@ export function runtimeScript(request: RuntimeRequest): RuntimeScript {
   const { data, baked } = request;
   const src = resolveRuntimeUrl(request);
   // (The hash is of the file that was built with the loader: it is for the one beside it, and no other.)
-  const integrity = data.integrity || (src === resolveRuntimeUrl({ ...request, data: { ...data, runtime: undefined } }) ? baked : "");
+  let sibling: string | undefined;
+  try {
+    sibling = new URL(FILE, request.selfSrc || request.baseURI).href;
+  } catch {
+    // (When there is no sibling URL — e.g. an opaque base — an explicit `data-runtime` gets no baked hash.)
+  }
+  const integrity = data.integrity || (src === sibling ? baked : "");
   // (A script of another origin than the page's can be checked only if it is asked for with CORS.)
   const crossOrigin = data.crossorigin ?? (integrity && new URL(src).origin !== request.origin ? "anonymous" : undefined);
   return { src, ...(integrity ? { integrity } : {}), ...(crossOrigin !== undefined ? { crossOrigin } : {}) };
