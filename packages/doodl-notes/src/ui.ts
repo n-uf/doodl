@@ -1,18 +1,19 @@
 /** Small pieces of the overlay's interface that more than one panel uses: action buttons with a shortcut hint, and key labels. */
 
 import { el } from "./dom";
+import { viewportSize } from "./drag";
 
 /** True on a Mac or an iPhone or iPad, where the shortcut modifier is ⌘ and keys are drawn as symbols. */
-export function isApple(win: Window): boolean {
-  return /Mac|iPhone|iPad/.test(win.navigator.platform);
+export function isApple(): boolean {
+  return /Mac|iPhone|iPad/.test(window.navigator.platform);
 }
 
 /** A device with a finger and nothing finer (a phone, a tablet). A laptop with a touch screen has a mouse or a trackpad too, and is not one. It changes when a tablet gets a mouse. */
-export const touchQuery = (win: Window): MediaQueryList | undefined => win.matchMedia?.("(hover: none) and (pointer: coarse)");
-export const touchOnly = (win: Window): boolean => touchQuery(win)?.matches === true;
+export const touchQuery = (): MediaQueryList | undefined => window.matchMedia?.("(hover: none) and (pointer: coarse)");
+export const touchOnly = (): boolean => touchQuery()?.matches === true;
 
 /** The window is phone-sized (the style sheet's narrow width), or the device has touch only: what is shown keeps to the little room there is. */
-export const smallScreen = (win: Window): boolean => touchOnly(win) || win.matchMedia?.("(max-width: 600px)").matches === true;
+export const smallScreen = (): boolean => touchOnly() || window.matchMedia?.("(max-width: 600px)").matches === true;
 
 const SYMBOLS: Record<string, string> = { alt: "⌥", option: "⌥", shift: "⇧", ctrl: "⌃", control: "⌃", meta: "⌘", cmd: "⌘", command: "⌘" };
 
@@ -46,13 +47,13 @@ export interface ActionOptions {
 }
 
 /** A button of the overlay (Delete, Close, the dock's, the lists'): its label, and the shortcut it has, if any. */
-export function action(doc: Document, label: string, { kind, hint, keys, type = "button", name, onclick }: ActionOptions = {}): HTMLButtonElement {
+export function action(label: string, { kind, hint, keys, type = "button", name, onclick }: ActionOptions = {}): HTMLButtonElement {
   const className = [kind, name].filter(Boolean).join(" ");
-  const button = el<HTMLButtonElement>(doc, "button", { type, className, textContent: label });
+  const button = el<HTMLButtonElement>("button", { type, className, textContent: label });
   if (onclick) button.onclick = onclick;
   if (keys) button.setAttribute("aria-keyshortcuts", keys);
   if (hint) {
-    const key = el<HTMLElement>(doc, "kbd", { textContent: hint });
+    const key = el<HTMLElement>("kbd", { textContent: hint });
     key.setAttribute("aria-hidden", "true");
     button.append(key);
   }
@@ -68,11 +69,11 @@ export interface PeerDraft {
 }
 
 /** A line in a note's box for what someone else is typing in that note. With nothing to show it takes no room, and it opens and closes smoothly. */
-export function draftLine(doc: Document): { readonly element: HTMLElement; show(draft: PeerDraft | undefined): void } {
-  const name = el<HTMLElement>(doc, "b");
-  const words = el<HTMLElement>(doc, "span");
+export function draftLine(): { readonly element: HTMLElement; show(draft: PeerDraft | undefined): void } {
+  const name = el<HTMLElement>("b");
+  const words = el<HTMLElement>("span");
   name.dir = words.dir = "auto";
-  const element = el<HTMLDivElement>(doc, "div", { className: "peer-draft" }, el(doc, "p", {}, name, words));
+  const element = el<HTMLDivElement>("div", { className: "peer-draft" }, el("p", {}, name, words));
   return {
     element,
     show(draft) {
@@ -93,10 +94,9 @@ const GAP = 8;
  * cover, to the side where it fits inside the window (the nearer one when both do); it stays where it is when it does
  * not touch `rect`, or when neither side has room.
  */
-export function clearOf(doc: Document, box: HTMLElement, rect: DOMRect | undefined): void {
+export function clearOf(box: HTMLElement, rect: DOMRect | undefined): void {
   if (!rect || !rect.width) return;
-  const win = doc.defaultView as Window;
-  const vw = doc.documentElement.clientWidth || win.innerWidth;
+  const { width: vw } = viewportSize();
   const b = box.getBoundingClientRect();
   if (!(b.left < rect.right && b.right > rect.left && b.top < rect.bottom && b.bottom > rect.top)) return;
   const ways = [rect.right + GAP, rect.left - GAP - b.width].filter((left) => left >= GAP && left + b.width <= vw - GAP);
@@ -110,10 +110,8 @@ export function clearOf(doc: Document, box: HTMLElement, rect: DOMRect | undefin
  * corner (a hidden badge), the box goes in the middle of the upper half of the window instead of the top-left.
  * `span`: the part of the window's height to keep to (all of it, unless said).
  */
-export function placeNear(doc: Document, box: HTMLElement, rect: { x: number; y: number; width: number; height: number } | undefined, width: number, span?: Span): void {
-  const win = doc.defaultView as Window;
-  const vw = doc.documentElement.clientWidth || win.innerWidth;
-  const vh = doc.documentElement.clientHeight || win.innerHeight;
+export function placeNear(box: HTMLElement, rect: { x: number; y: number; width: number; height: number } | undefined, width: number, span?: Span): void {
+  const { width: vw, height: vh } = viewportSize();
   const height = box.offsetHeight;
   const [from, to] = span ?? [0, vh];
   const at = rect?.width ? rect : { x: (vw - width) / 2, y: vh / 3 - height / 2, width: 0, height: 0 };

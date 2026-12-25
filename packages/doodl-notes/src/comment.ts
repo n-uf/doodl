@@ -57,7 +57,6 @@ export function guardKeys(element: HTMLElement): void {
 }
 
 export interface CommentFormOptions {
-  doc: Document;
   /** What the field starts with (an edit); empty for a new note. */
   value?: string;
   /**
@@ -133,18 +132,18 @@ const PAST_TEXTS = 50;
 export const TYPING_REST_MS = 2000;
 
 /** Tells of what is typed in a field, and once that it ended: when the typing rests, and when the field goes (`end`). */
-export function typingTeller(win: Window, tell: (text: string | undefined) => void): { typed(text: string): void; end(): void } {
+export function typingTeller(tell: (text: string | undefined) => void): { typed(text: string): void; end(): void } {
   let rest: number | undefined;
   const end = (): void => {
     if (rest === undefined) return;
-    win.clearTimeout(rest);
+    window.clearTimeout(rest);
     rest = undefined;
     tell(undefined);
   };
   return {
     typed(text) {
-      win.clearTimeout(rest);
-      rest = win.setTimeout(end, TYPING_REST_MS);
+      window.clearTimeout(rest);
+      rest = window.setTimeout(end, TYPING_REST_MS);
       tell(text);
     },
     end,
@@ -155,10 +154,8 @@ let described = 0;
 
 /** A form with the field, saved as it is typed. Not on the page yet. */
 export function commentForm(options: CommentFormOptions): CommentField {
-  const { doc } = options;
-  const win = doc.defaultView as Window;
   const { inline } = options;
-  const field = el<HTMLTextAreaElement>(doc, "textarea", {
+  const field = el<HTMLTextAreaElement>("textarea", {
     rows: options.inline ? 1 : 3,
     maxLength: MAX_COMMENT_CHARS,
     placeholder: "What should change here?",
@@ -170,8 +167,8 @@ export function commentForm(options: CommentFormOptions): CommentField {
   // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
   guardKeys(field);
   // There is no button to say how to leave: the keys are the field's description, and what is typed is kept.
-  const control = isApple(win) ? "Command" : "Control";
-  const note = el<HTMLSpanElement>(doc, "span", {
+  const control = isApple() ? "Command" : "Control";
+  const note = el<HTMLSpanElement>("span", {
     className: "sr",
     id: `doodl-notes-keys-${++described}`,
     textContent: `${inline ? "Escape stops editing" : "Escape closes this box"}, and so does ${control}+Enter. What you type is saved as you type.`,
@@ -189,7 +186,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
   /** What came from elsewhere during a composition (see `take`). */
   let held: { comment: string; more: boolean } | undefined;
   const flush = (leaving = false): void => {
-    if (timer !== undefined) win.clearTimeout(timer);
+    if (timer !== undefined) window.clearTimeout(timer);
     timer = undefined;
     const now = value();
     if (now === saved && !leaving) return;
@@ -205,11 +202,11 @@ export function commentForm(options: CommentFormOptions): CommentField {
   };
   // The page is left: nothing typed is lost. (Capturing, so it runs before the overlay's own save for the same event.)
   const onHide = (): void => flush(true);
-  win.addEventListener("pagehide", onHide, true);
+  window.addEventListener("pagehide", onHide, true);
   const later = (): void => {
-    if (timer !== undefined) win.clearTimeout(timer);
+    if (timer !== undefined) window.clearTimeout(timer);
     // (An IME composition is saved when it ends.)
-    timer = composing ? undefined : win.setTimeout(flush, COMMENT_SAVE_DELAY_MS);
+    timer = composing ? undefined : window.setTimeout(flush, COMMENT_SAVE_DELAY_MS);
   };
   // The field is as tall as its text when it is an edit in place.
   const grow = (): void => {
@@ -242,7 +239,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
     held = undefined;
     if (came) took(came.comment, came.more);
   }
-  const typing = options.onTyping && typingTeller(win, options.onTyping);
+  const typing = options.onTyping && typingTeller(options.onTyping);
   field.addEventListener("input", () => {
     typed = true;
     if (inline) grow();
@@ -255,7 +252,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
     settle();
     later();
   });
-  const form = el<HTMLFormElement>(doc, "form", { onsubmit: (event) => event.preventDefault() }, field, note);
+  const form = el<HTMLFormElement>("form", { onsubmit: (event) => event.preventDefault() }, field, note);
   return {
     form,
     // (Asked for from outside: the document is read, a note is deleted. An IME composition that is not ended is not text yet.)
@@ -279,7 +276,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
       flush();
       // (Last: what was typed is saved first, so the others have the text when they hear that the typing ended.)
       typing?.end();
-      win.removeEventListener("pagehide", onHide, true);
+      window.removeEventListener("pagehide", onHide, true);
       form.remove();
     },
   };
@@ -312,8 +309,6 @@ const WIDTH = 288;
 
 /** Open the field beside a box, as a floating form, with the cursor in it. */
 export function openCommentField(options: CommentOptions): CommentBox {
-  const { doc } = options;
-  const win = doc.defaultView as Window;
   const made = commentForm(options);
   const { form } = made;
   form.className = "comment";
@@ -323,7 +318,6 @@ export function openCommentField(options: CommentOptions): CommentBox {
   // The colours: the row an open note's box has, under the field. A press on a dot keeps the caret in the field (the
   // button takes no focus from a mouse press); Tab reaches the dots after the field.
   const colors = swatches(
-    doc,
     options.color,
     (color) => {
       form.style.setProperty("--c", color);
@@ -333,25 +327,25 @@ export function openCommentField(options: CommentOptions): CommentBox {
   );
   colors.addEventListener("mousedown", (event) => event.preventDefault());
   for (const swatch of colors.querySelectorAll<HTMLElement>("button")) guardKeys(swatch);
-  const draft = draftLine(doc);
+  const draft = draftLine();
   form.append(draft.element, colors);
   // The header is what the box is moved by (with the grip, and the frame).
-  const grip = gripFor(doc, "Move this box");
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, el(doc, "i", { className: "dot" }), doc.createTextNode(options.title));
+  const grip = gripFor("Move this box");
+  const head = el<HTMLDivElement>("div", { className: "head" }, grip, el("i", { className: "dot" }), document.createTextNode(options.title));
   form.prepend(head);
   options.root.append(form);
   const move = movable(form, { grip, handles: [head] });
   // Beside the mark, inside the window; the person's move is kept on top of that, and the window's size is minded again.
   let box = options.box;
   const place = (): void => {
-    placeNear(doc, form, box, WIDTH);
+    placeNear(form, box, WIDTH);
     // (Off the standing bar or the list; a box the person moved keeps the place they gave it.)
     const moved = move.shift();
-    if (!moved.x && !moved.y) clearOf(doc, form, options.avoid?.());
+    if (!moved.x && !moved.y) clearOf(form, options.avoid?.());
     move.clamp();
   };
   place();
-  win.addEventListener("resize", place, { passive: true });
+  window.addEventListener("resize", place, { passive: true });
   made.focus();
   return {
     ...made,
@@ -366,7 +360,7 @@ export function openCommentField(options: CommentOptions): CommentBox {
       place();
     },
     destroy() {
-      win.removeEventListener("resize", place);
+      window.removeEventListener("resize", place);
       move.destroy();
       made.destroy();
     },

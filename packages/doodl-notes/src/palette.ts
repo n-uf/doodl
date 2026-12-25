@@ -51,12 +51,12 @@ export function pressSwatch(row: ParentNode, color: string): void {
  * at the right end of the row ("esc to close"), for a screen reader nothing (the field's description says it), hidden
  * when the row is narrow and on touch-only devices (it is the `.esc-tip` of the style sheet).
  */
-export function swatches(doc: Document, current: string, onPick: (color: string) => void, tip?: string): HTMLDivElement {
-  const row = el<HTMLDivElement>(doc, "div", { className: "swatches" });
+export function swatches(current: string, onPick: (color: string) => void, tip?: string): HTMLDivElement {
+  const row = el<HTMLDivElement>("div", { className: "swatches" });
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", "Colour");
   const buttons = COLORS.map(({ name, value }) => {
-    const swatch = el<HTMLButtonElement>(doc, "button", {
+    const swatch = el<HTMLButtonElement>("button", {
       type: "button",
       className: "swatch",
       title: name,
@@ -72,7 +72,7 @@ export function swatches(doc: Document, current: string, onPick: (color: string)
   row.append(...buttons);
   pressSwatch(row, current);
   if (tip) {
-    const quiet = el<HTMLSpanElement>(doc, "span", { className: "esc-tip", textContent: tip });
+    const quiet = el<HTMLSpanElement>("span", { className: "esc-tip", textContent: tip });
     quiet.setAttribute("aria-hidden", "true");
     row.append(quiet);
   }

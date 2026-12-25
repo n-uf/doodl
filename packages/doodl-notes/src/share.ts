@@ -118,20 +118,20 @@ export async function decodeLink(payload: string): Promise<string> {
  * is removed, with `history.replaceState` and the current state: the path, the query and what comes before it in the
  * fragment (a hash route, `#/pricing`) stay. `history` is not patched.
  */
-export function takeFragment(win: Window, key = LINK_KEY): string | undefined {
-  const { href, hash } = win.location;
+export function takeFragment(key = LINK_KEY): string | undefined {
+  const { href, hash } = window.location;
   const at = hash.lastIndexOf(key);
   if (at < 0) return undefined;
   try {
     // The current state is kept, except Next's `__NA` mark: Next's replaceState passes a state with it straight
     // through (it is Next's own call) and never learns of the new address, so a refresh, a revalidation or HMR puts
     // the old one (with our fragment) back. Without the mark Next adopts the address and keeps its own state.
-    let state = win.history.state;
+    let state = window.history.state;
     if (state?.__NA) {
       state = { ...state };
       delete state.__NA;
     }
-    win.history.replaceState(state, "", href.slice(0, href.length - hash.length) + hash.slice(0, at));
+    window.history.replaceState(state, "", href.slice(0, href.length - hash.length) + hash.slice(0, at));
   } catch {
     // A sandboxed page may not change its address: the notes are still shown.
   }
@@ -142,7 +142,7 @@ export function takeFragment(win: Window, key = LINK_KEY): string | undefined {
  * A link made by an add-on: its name and its payload, read and left where they are. A site may have a fragment of its own
  * that looks like this, so only the add-on it names takes it off the address, when it is put on.
  */
-export function readAddonFragment(win: Window): { name: string; payload: string } | undefined {
-  const [, name, payload] = ADDON_FRAGMENT.exec(win.location.hash) ?? [];
+export function readAddonFragment(): { name: string; payload: string } | undefined {
+  const [, name, payload] = ADDON_FRAGMENT.exec(window.location.hash) ?? [];
   return name && payload ? { name, payload } : undefined;
 }

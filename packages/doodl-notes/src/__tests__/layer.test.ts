@@ -26,7 +26,7 @@ function mountLayer(): void {
   page.doc.documentElement.append(host);
   root = host.attachShadow({ mode: "open" });
   states = new Map();
-  layer = createNotesLayer(page.doc, root, host, (next) => (states = next), undefined, undefined, undefined, undefined, onInside);
+  layer = createNotesLayer(root, host, (next) => (states = next), undefined, undefined, undefined, undefined, onInside);
 }
 /** A drawing on `anchor`: a rect in px from its top left corner. */
 function noteOn(id: string, anchor: string, [x, y, width, height]: readonly [number, number, number, number], end?: string): Note {

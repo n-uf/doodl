@@ -24,7 +24,6 @@ import { action, draftLine, placeNear } from "./ui";
 import type { PeerDraft, Span } from "./ui";
 
 export interface NoteViewOptions {
-  doc: Document;
   root: ShadowRoot;
   note: Note;
   /** The note's number in the list (1-based). */
@@ -80,14 +79,13 @@ export interface NoteView {
 const WIDTH = 288;
 
 export function openNoteView(options: NoteViewOptions): NoteView {
-  const { doc, root, readOnly } = options;
-  const win = doc.defaultView as Window;
+  const { root, readOnly } = options;
   let note = options.note;
   let form: CommentField | undefined;
 
-  const dot = el<HTMLElement>(doc, "i", { className: "dot" });
-  const grip = gripFor(doc, "Move this box");
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, dot, el(doc, "span", { className: "name", textContent: `Note ${options.number}` }));
+  const dot = el<HTMLElement>("i", { className: "dot" });
+  const grip = gripFor("Move this box");
+  const head = el<HTMLDivElement>("div", { className: "head" }, grip, dot, el("span", { className: "name", textContent: `Note ${options.number}` }));
   // A long status shortens with an ellipsis (its full text is the title), so it never pushes the button out of the row.
   let status: HTMLElement | undefined;
   const showStatus = (text: string | undefined): void => {
@@ -97,7 +95,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       return;
     }
     if (!status) {
-      status = el<HTMLElement>(doc, "span", { className: "muted" });
+      status = el<HTMLElement>("span", { className: "muted" });
       // (Before the box's one button, at the right end of the header.)
       const last = head.querySelector("button");
       if (last) last.before(status);
@@ -109,21 +107,21 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   showStatus(options.status);
   // The comment: a button that starts the edit (focusable, Enter works), or plain text when it can't be changed.
   const text = readOnly
-    ? el<HTMLElement>(doc, "p", { className: "text" })
-    : el<HTMLButtonElement>(doc, "button", { type: "button", className: "text", title: "Click to edit", onclick: () => startEdit() });
+    ? el<HTMLElement>("p", { className: "text" })
+    : el<HTMLButtonElement>("button", { type: "button", className: "text", title: "Click to edit", onclick: () => startEdit() });
   // A comment is shown in the direction of its own text (the overlay's chrome stays left to right).
   text.dir = "auto";
 
   // The box is left with Esc or a press outside it. Its one button is at the right end of the header: Delete, or, for a
   // shared note, which is only read, Close. A press on it is a click (a button never starts a drag of the box).
-  const close = action(doc, "Close", { kind: "quiet", name: "head-action", keys: "Escape", onclick: () => options.onClose() });
+  const close = action("Close", { kind: "quiet", name: "head-action", keys: "Escape", onclick: () => options.onClose() });
   close.title = "Close (Esc)";
-  const remove = action(doc, "Delete", { kind: "quiet", name: "danger head-action", onclick: options.onDelete });
+  const remove = action("Delete", { kind: "quiet", name: "danger head-action", onclick: options.onDelete });
   const button = readOnly ? close : remove;
   guardKeys(button);
   head.append(button);
   // The colours are made once; `paint` shows which one the note has, also when it was changed elsewhere.
-  const colors = swatches(doc, colorOf(note), options.onColor, "esc to finish");
+  const colors = swatches(colorOf(note), options.onColor, "esc to finish");
   // (The tip is there while the text is being edited: Esc ends the edit then.)
   const escTip = colors.querySelector<HTMLElement>(".esc-tip")!;
   escTip.hidden = true;
@@ -131,8 +129,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   // that follows it picks the colour.
   colors.addEventListener("mousedown", (event) => event.preventDefault());
 
-  const draft = draftLine(doc);
-  const card = el<HTMLDivElement>(doc, "div", { className: "card" }, head);
+  const draft = draftLine();
+  const card = el<HTMLDivElement>("div", { className: "card" }, head);
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", `Note ${options.number}`);
   card.style.width = `${WIDTH}px`;
@@ -156,7 +154,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     const list = options.avoid?.();
     const shifted = move.shift();
     if (!list || shifted.x || shifted.y || !overlapsList(list)) return;
-    const { width: vw, height: vh } = viewportSize(doc);
+    const { width: vw, height: vh } = viewportSize();
     const h = card.offsetHeight;
     const [from, to] = options.span?.(h) ?? [0, vh];
     const put = (left: number, top: number): void => {
@@ -189,7 +187,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     const list = options.avoid?.();
     const shifted = move.shift();
     if (!list || !(shifted.x || shifted.y) || !overlapsList(list)) return;
-    const { width: vw, height: vh } = viewportSize(doc);
+    const { width: vw, height: vh } = viewportSize();
     const c = card.getBoundingClientRect();
     const pushes: [number, number][] = [
       [list.right + 8 - c.left, 0],
@@ -206,7 +204,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   // again whenever the box changes its height, the page scrolls, the list moves or changes, or the window is resized.
   const place = (): void => {
     const near = options.near();
-    placeNear(doc, card, near, WIDTH, options.span?.(card.offsetHeight));
+    placeNear(card, near, WIDTH, options.span?.(card.offsetHeight));
     clearOfList(near);
     move.clamp();
     pushOffList();
@@ -240,7 +238,6 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   }
   function startEdit(): void {
     form = commentForm({
-      doc,
       value: note.comment,
       inline: { onGrow: place },
       onChange: options.onSave,
@@ -259,8 +256,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       if (path.includes(field) || path.includes(colors) || path.some((node) => (node as Element).localName === "button" && card.contains(node as Node))) return;
       show();
     };
-    win.addEventListener("mousedown", onPress, true);
-    stopWatching = () => win.removeEventListener("mousedown", onPress, true);
+    window.addEventListener("mousedown", onPress, true);
+    stopWatching = () => window.removeEventListener("mousedown", onPress, true);
   }
   const paint = (): void => {
     card.style.setProperty("--c", colorOf(note));
@@ -273,11 +270,11 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   if (options.focus !== false) (readOnly ? close : text).focus({ preventScroll: true });
   let frame = 0;
   const onScroll = (): void => {
-    if (!frame) frame = win.requestAnimationFrame(() => ((frame = 0), place()));
+    if (!frame) frame = window.requestAnimationFrame(() => ((frame = 0), place()));
   };
   // Capturing: a panel's scroll does not bubble, but the window sees it.
-  win.addEventListener("scroll", onScroll, { capture: true, passive: true });
-  win.addEventListener("resize", onScroll, { passive: true });
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
 
   return {
     get editing() {
@@ -312,9 +309,9 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       leaveOutside();
       form?.destroy();
       form = undefined;
-      if (frame) win.cancelAnimationFrame(frame);
-      win.removeEventListener("scroll", onScroll, true);
-      win.removeEventListener("resize", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onScroll);
       move.destroy();
       card.remove();
     },

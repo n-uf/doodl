@@ -222,7 +222,6 @@ export interface NotesAddon {
 
 /** What the overlay gives the add-ons to work with. */
 export interface AddonsDeps {
-  win: Window;
   /** The link the page was opened with, if it was one for an add-on. */
   fragment?: { name: string; payload: string };
   notes(): readonly Note[];
@@ -358,7 +357,6 @@ interface Entry {
 }
 
 export function createAddons(deps: AddonsDeps): Addons {
-  const { win } = deps;
   let { fragment } = deps;
   const entries = new Map<string, Entry>();
   /** The notes as the add-ons know them (notes are never changed in place, so the same object is the same note). */
@@ -414,7 +412,7 @@ export function createAddons(deps: AddonsDeps): Addons {
     tellAll((entry) => entry.drafts, draft);
     if (resting) return;
     resting = true;
-    win.setTimeout(() => {
+    window.setTimeout(() => {
       resting = false;
       tellDraft();
     }, DRAFT_MS);
@@ -441,7 +439,7 @@ export function createAddons(deps: AddonsDeps): Addons {
   function later(): void {
     if (due || waiting.length === 0) return;
     due = true;
-    win.setTimeout(() => {
+    window.setTimeout(() => {
       due = false;
       next();
     }, 0);
@@ -460,7 +458,7 @@ export function createAddons(deps: AddonsDeps): Addons {
   const press = (event: Event): void => {
     if ((event as PointerEvent).button !== 0) return;
     pressed = true;
-    win.addEventListener("pointermove", move, true);
+    window.addEventListener("pointermove", move, true);
   };
   // (A release outside the window, or in a frame of the page, may never be told: a pointer that moves with no button down is up.)
   const move = (event: Event): void => {
@@ -468,22 +466,22 @@ export function createAddons(deps: AddonsDeps): Addons {
   };
   const release = (): void => {
     pressed = false;
-    win.removeEventListener("pointermove", move, true);
+    window.removeEventListener("pointermove", move, true);
     // (After the release is handled: what the press changed is told to the add-ons first.)
     later();
   };
   // (The window lost the focus, or the browser took the pointer: no release may follow. But a mark that is still dragged
   // after that was handled is in the hand until the pointer says that it is not.)
   const lost = (): void => {
-    win.setTimeout(() => {
+    window.setTimeout(() => {
       if (!deps.dragging()) release();
     }, 0);
   };
   const watchPointer = (on: boolean): void => {
     const set = on ? "addEventListener" : "removeEventListener";
-    win[set]("pointerdown", press, true);
-    win[set]("pointerup", release, true);
-    for (const type of ["pointercancel", "blur"]) win[set](type, lost, true);
+    window[set]("pointerdown", press, true);
+    window[set]("pointerup", release, true);
+    for (const type of ["pointercancel", "blur"]) window[set](type, lost, true);
     if (!on) release();
   };
 
@@ -519,7 +517,7 @@ export function createAddons(deps: AddonsDeps): Addons {
       const payload = fragment?.name === addon.name ? fragment.payload : undefined;
       if (payload !== undefined) {
         fragment = undefined;
-        takeFragment(win, `#doodl-${addon.name}=`);
+        takeFragment(`#doodl-${addon.name}=`);
       }
       /** What takes away what is shown for each person. (It goes with the add-on.) */
       const shown = new Map<string, () => void>();

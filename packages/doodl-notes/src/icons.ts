@@ -60,8 +60,8 @@ export type IconName = keyof typeof PARTS;
 const NS = "http://www.w3.org/2000/svg";
 
 /** An icon as an element (a fresh one each call). `size` is the drawn size in px (20 by default). */
-export function icon(doc: Document, name: IconName, size = 20): SVGElement {
-  const svg = doc.createElementNS(NS, "svg");
+export function icon(name: IconName, size = 20): SVGElement {
+  const svg = document.createElementNS(NS, "svg");
   const set = (target: Element, attrs: Record<string, string>): void => {
     for (const [key, value] of Object.entries(attrs)) target.setAttribute(key, value);
   };
@@ -79,7 +79,7 @@ export function icon(doc: Document, name: IconName, size = 20): SVGElement {
     focusable: "false",
   });
   for (const { tag, ...attrs } of PARTS[name] as Part[]) {
-    const part = doc.createElementNS(NS, tag as string);
+    const part = document.createElementNS(NS, tag as string);
     set(part, attrs);
     svg.append(part);
   }

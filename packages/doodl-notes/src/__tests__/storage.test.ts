@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseNotes } from "../notes";
 import { STORAGE_PREFIX, loadNotes, pagePath, saveNotes, storageKey } from "../storage";
 
 const notesText = readFileSync(join(__dirname, "fixtures", "example-notes.json"), "utf8");
 
-/** A window with just a localStorage. */
-function fakeWindow(options: { throwOnSet?: boolean; blocked?: boolean } = {}): { win: Window; data: Map<string, string> } {
+afterEach(() => void vi.unstubAllGlobals());
+
+/** The window has just a localStorage: what is in it. */
+function fakeWindow(options: { throwOnSet?: boolean; blocked?: boolean } = {}): Map<string, string> {
   const data = new Map<string, string>();
   const storage = {
     getItem: (key: string) => data.get(key) ?? null,
@@ -23,7 +25,8 @@ function fakeWindow(options: { throwOnSet?: boolean; blocked?: boolean } = {}): 
       return storage;
     },
   });
-  return { win: win as unknown as Window, data };
+  vi.stubGlobal("window", win);
+  return data;
 }
 
 describe("the storage key and the path", () => {
@@ -44,13 +47,13 @@ describe("the storage key and the path", () => {
 
 describe("loading and saving notes", () => {
   it("round-trips a document, with no status saved and none restored", () => {
-    const { win, data } = fakeWindow();
+    const data = fakeWindow();
     const doc = parseNotes(notesText);
     const withStatus = { ...doc, notes: doc.notes.map((note) => ({ ...note, status: "exact" as const })) };
-    expect(saveNotes(win, "/pricing", withStatus)).toBe(true);
+    expect(saveNotes("/pricing", withStatus)).toBe(true);
     expect(data.get("doodl-notes:notes:/pricing")).not.toMatch(/"status"/);
 
-    const loaded = loadNotes(win, "/pricing");
+    const loaded = loadNotes("/pricing");
     expect(loaded.kind).toBe("ok");
     if (loaded.kind !== "ok") return;
     expect(loaded.document.notes.map((note) => note.id)).toEqual(doc.notes.map((note) => note.id));
@@ -58,28 +61,29 @@ describe("loading and saving notes", () => {
 
     // A status written by hand into the stored text is dropped on the way in.
     data.set("doodl-notes:notes:/other", JSON.stringify({ ...JSON.parse(notesText), notes: JSON.parse(notesText).notes.map((n: object) => ({ ...n, status: "lost" })) }));
-    const other = loadNotes(win, "/other");
+    const other = loadNotes("/other");
     expect(other.kind === "ok" && other.document.notes.every((note) => note.status === undefined)).toBe(true);
   });
 
   it("keeps each path apart", () => {
-    const { win } = fakeWindow();
-    saveNotes(win, "/a", parseNotes(notesText));
-    expect(loadNotes(win, "/a").kind).toBe("ok");
-    expect(loadNotes(win, "/b").kind).toBe("none");
+    fakeWindow();
+    saveNotes("/a", parseNotes(notesText));
+    expect(loadNotes("/a").kind).toBe("ok");
+    expect(loadNotes("/b").kind).toBe("none");
   });
 
   it("reports full or blocked storage as false, and loads nothing from blocked storage", () => {
-    expect(saveNotes(fakeWindow({ throwOnSet: true }).win, "/a", parseNotes(notesText))).toBe(false);
-    const blocked = fakeWindow({ blocked: true }).win;
-    expect(saveNotes(blocked, "/a", parseNotes(notesText))).toBe(false);
-    expect(loadNotes(blocked, "/a").kind).toBe("none");
+    fakeWindow({ throwOnSet: true });
+    expect(saveNotes("/a", parseNotes(notesText))).toBe(false);
+    fakeWindow({ blocked: true });
+    expect(saveNotes("/a", parseNotes(notesText))).toBe(false);
+    expect(loadNotes("/a").kind).toBe("none");
   });
 
   it("does not load text that is not a notes document, and keeps a copy of it", () => {
-    const { win, data } = fakeWindow();
+    const data = fakeWindow();
     data.set("doodl-notes:notes:/a", "{not json");
-    expect(loadNotes(win, "/a").kind).toBe("unreadable");
+    expect(loadNotes("/a").kind).toBe("unreadable");
     expect(data.get("doodl-notes:unreadable:/a")).toBe("{not json");
     // A path that happens to end in ":unreadable" cannot collide with a saved copy.
     expect(data.has("doodl-notes:notes:/a:unreadable")).toBe(false);

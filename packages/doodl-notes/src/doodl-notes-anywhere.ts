@@ -31,20 +31,20 @@ const CSS = `
 /** Text with the keys in it as keys: "Press [F12] there". */
 function line(text: string): Node[] {
   return text.split(/(\[[^\]]+\]|\*[^*]+\*)/).filter(Boolean).map((part) => {
-    if (part.startsWith("[")) return el(document, "kbd", { textContent: part.slice(1, -1) });
-    if (part.startsWith("*")) return el(document, "b", { textContent: part.slice(1, -1) });
+    if (part.startsWith("[")) return el("kbd", { textContent: part.slice(1, -1) });
+    if (part.startsWith("*")) return el("b", { textContent: part.slice(1, -1) });
     return document.createTextNode(part);
   });
 }
-const step = (text: string, ...more: Node[]): HTMLElement => el(document, "li", {}, ...line(text), ...more);
+const step = (text: string, ...more: Node[]): HTMLElement => el("li", {}, ...line(text), ...more);
 
 function setup(host: AddonHost, script: string | undefined): void {
   let text: string | undefined;
   let panel: { close(): void } | undefined;
-  const mac = isApple(window);
+  const mac = isApple();
 
   function open(): void {
-    const copy = action(document, "", { kind: "primary", name: "copy-script" });
+    const copy = action("", { kind: "primary", name: "copy-script" });
     copy.dataset.focus = "";
     const idle = (): void => {
       copy.textContent = text === undefined ? "Getting the script…" : "Copy script";
@@ -57,16 +57,14 @@ function setup(host: AddonHost, script: string | undefined): void {
       } else host.notify("Could not copy the script. Press Copy script to try again.", "error");
     };
     idle();
-    const problem = el<HTMLParagraphElement>(document, "p", { className: "fine", hidden: true });
+    const problem = el<HTMLParagraphElement>("p", { className: "fine", hidden: true });
     problem.setAttribute("role", "status");
 
     const content = el<HTMLDivElement>(
-      document,
       "div",
       { className: "anywhere" },
-      el(document, "p", { textContent: "Take notes on any page, with nothing installed there. In Chrome or Edge:" }),
+      el("p", { textContent: "Take notes on any page, with nothing installed there. In Chrome or Edge:" }),
       el(
-        document,
         "ol",
         {},
         step("Copy the notes script.", copy, problem),
@@ -74,7 +72,7 @@ function setup(host: AddonHost, script: string | undefined): void {
         step("Go to *Sources*, then *Snippets* (it may be behind »), and choose *New snippet*"),
         step(mac ? "Paste, then press [⌘ ↵] to run it. The notes bar appears" : "Paste, then press [Ctrl Enter] to run it. The notes bar appears"),
       ),
-      el(document, "p", {
+      el("p", {
         className: "fine",
         textContent: "The browser keeps the snippet, so next time only run it: after a reload, or on another site. Notes stay in this browser, for each site, and that site can read them. Only run scripts from a site you trust.",
       }),

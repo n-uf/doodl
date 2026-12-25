@@ -6,8 +6,8 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { createTarget, nearestElement, resolveTarget } from "../anchor";
-import type { Note, TextQuoteSelector } from "../notes";
-import { pinOf, resolvable, scrollersAt } from "../scroll";
+import type { TextQuoteSelector } from "../notes";
+import { pinOf, scrollersAt } from "../scroll";
 import { loadPage, type LoadedPage } from "./harness";
 
 const HTML = `<!doctype html><html><head><style>
@@ -70,17 +70,6 @@ describe("pinOf", () => {
     expect(pinOf(page.get("#in-bar")).sticky).toBe(false);
   });
 
-  it("moves a fixed note's box (viewport px) by the page's scroll for resolving, and no other note's", async () => {
-    await load();
-    page.win.scrollTo(0, 120);
-    const target = { selectors: [], fingerprint: "", box: { x: 10, y: 20, width: 30, height: 40 } };
-    const note = (mode: string) => ({ mode, target }) as unknown as Note;
-    expect(resolvable(note("fixed"), page.win).box).toEqual({ x: 10, y: 140, width: 30, height: 40 });
-    expect(resolvable(note("document"), page.win)).toBe(target);
-    expect(resolvable(note("scroller"), page.win)).toBe(target);
-    expect(target.box.y).toBe(20); // the note's own box is left as it was
-  });
-
   it("never counts html or body as a scroller", async () => {
     await load();
     page.doc.body.style.overflow = "auto";
@@ -93,11 +82,11 @@ describe("scrollersAt", () => {
     await load();
     const inner = page.get(".inner").getBoundingClientRect();
     const host = page.doc.createElement("span");
-    expect(scrollersAt(page.doc, host, inner.left + 20, inner.top + 20)).toEqual([page.get(".inner"), page.get("#panel")]);
-    expect(scrollersAt(page.doc, host, 450, 400)).toEqual([]);
+    expect(scrollersAt(host, inner.left + 20, inner.top + 20)).toEqual([page.get(".inner"), page.get("#panel")]);
+    expect(scrollersAt(host, 450, 400)).toEqual([]);
     // The panel's own padding (the point is on the scroller, not on a child).
     const panel = page.get("#panel").getBoundingClientRect();
-    expect(scrollersAt(page.doc, host, panel.left + 4, panel.top + 4)).toEqual([page.get("#panel")]);
+    expect(scrollersAt(host, panel.left + 4, panel.top + 4)).toEqual([page.get("#panel")]);
   });
 
   it("skips the overlay host when it is the top-most element", async () => {
@@ -106,7 +95,7 @@ describe("scrollersAt", () => {
     host.style.cssText = "position:fixed;left:0;top:0;width:900px;height:700px";
     page.doc.body.append(host);
     const row = page.get("#in-panel").getBoundingClientRect();
-    expect(scrollersAt(page.doc, host, row.left + 2, row.top + 2)).toEqual([page.get("#panel")]);
+    expect(scrollersAt(host, row.left + 2, row.top + 2)).toEqual([page.get("#panel")]);
   });
 });
 
