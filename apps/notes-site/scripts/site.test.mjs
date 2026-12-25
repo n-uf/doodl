@@ -12,7 +12,7 @@ import { HOME_FAQ } from "../src/data/faq.ts";
 import { GREETINGS } from "../src/data/greetings.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
-import { INKS, MAX_WORDS, PAPERS, SIZES, readLink, writeLink } from "../src/design/greetings/link.js";
+import { INKS, MAX_WORDS, PAPERS, SIZES, backTo, readLink, writeLink } from "../src/design/greetings/link.js";
 import { createGif, indexer, paletteOf } from "../src/design/greetings/gif.js";
 import { READY } from "../src/design/greetings/ready.js";
 import { STICKERS } from "../src/design/greetings/stickers.js";
@@ -120,6 +120,16 @@ test("a card's link: what was drawn comes back, close to where it was", () => {
   // A pen that was pressed the same everywhere is as a mouse is, and one that reports more than there is counts as all.
   const pressed = (pressures) => readLink(writeLink({ card: "tree", things: [{ ...stroke, pressures }] }, "").url).things[0].pressures;
   assert.deepEqual([pressed([0.5, 0.5]), pressed([-1, 7])], [undefined, [0, 1]]);
+});
+
+test("a card that answers one has it in its link, and a page from before there were answers reads the rest", () => {
+  const [mine, , theirs] = SAMPLES["/christmas/"], { url, fits } = writeLink({ ...mine, to: theirs }, SITE_URL + "/christmas/"), alone = writeLink(mine, SITE_URL + "/christmas/").url, came = readLink(new URL(url).hash), { to, ...rest } = came;
+  assert.equal(fits, "well"); assert.ok(url.startsWith(`${alone}.${theirs.card}.`), "the card itself is where it always was"); assert.deepEqual(rest, readLink(new URL(alone).hash)); assert.deepEqual({ ...to, whole: true }, readLink(writeLink(theirs, "").url));
+  // The other card is there whole or not at all, and never costs anything of this one.
+  for (let end = alone.length; end < url.length; end++) { const cut = readLink(new URL(url.slice(0, end)).hash); assert.deepEqual([cut.whole, cut.to], [true, undefined], `cut at ${end}`); }
+  for (const behind of [".", ".hello.world", ".See.you", " or.so.it", "?a=b.c.d"]) assert.equal(readLink(new URL(alone).hash + behind).to, undefined, behind);
+  // The desk where a card is answered: that card, without the one that it answered.
+  const desk = backTo(came, "/christmas/"); assert.ok(desk.startsWith(`/christmas/#back=${mine.card}.`)); assert.deepEqual(readLink(desk.slice("/christmas/".length)), rest);
 });
 
 test("a card's link that was sent on the first day is read for good", () => {

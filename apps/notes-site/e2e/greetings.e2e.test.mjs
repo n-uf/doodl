@@ -62,6 +62,8 @@ const letter = async (page, text) => { await page.getByRole("button", { name: "T
 const ink = (page, x, y) => page.evaluate(([a, b]) => { const c = document.getElementById(document.documentElement.classList.contains("got") ? "ink" : "canvas"); return [...c.getContext("2d").getImageData(Math.round((a / 1000) * c.width), Math.round((b / 1000) * c.height), 1, 1).data]; }, [x, y]);
 const rgb = (name) => { const hex = INKS.find((one) => one.name === name).color; return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); };
 const near = (got, want) => got[3] > 200 && want.every((v, i) => Math.abs(v - got[i]) < 12);
+/** Take the snow off a card that came, by a key. */
+async function uncover(page) { await page.locator(".cover canvas").press("Enter"); await page.locator(".cover").waitFor({ state: "detached" }); }
 /** Press the button, and give the link that was copied. */
 async function copy(page) {
   await page.click("#send");
@@ -168,11 +170,10 @@ for (const greeting of GREETINGS) {
       // The card is all there is, but for one line under it and one at the foot.
       assert.deepEqual(await card.evaluate(() => [...document.querySelectorAll("button, a, textarea, input, header, p")].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1).map((e) => e.id || e.className || e.textContent)), ["again", "read", "reply", "film", "if-came", "doodl", "doodl-notes"]);
       assert.equal(card.url(), link, "the address is still the whole card, to be passed on");
-      // The way to answer is the page as it is for everybody.
+      // The way to answer is the same desk, with this card on it.
       await card.getByRole("link", { name: "Draw one back" }).click();
-      await card.locator("#send").waitFor();
-      assert.equal(card.url(), site.url + path);
-      assert.equal(await card.evaluate(() => performance.getEntriesByType("navigation")[0].name.includes("#")), false);
+      await card.locator("#send").waitFor(); await ready(card);
+      assert.ok(card.url().startsWith(`${site.url}${path}#back=${second.id}.`)); assert.equal(await card.locator("#theirs").isVisible(), true);
       assert.deepEqual(there.errors, []);
       await there.context.close();
     }
@@ -184,7 +185,7 @@ for (const greeting of GREETINGS) {
     const over = () => page.waitForFunction(() => document.documentElement.classList.contains("done"), null, { timeout: 20_000 });
     const ways = () => page.locator("#again, a.reply").evaluateAll((all) => all.map((e) => e.checkVisibility({ visibilityProperty: true })));
     await page.locator("#read[data-wait]").waitFor({ state: "attached" }); assert.equal(await page.locator("#by[data-wait]").count(), 1, "the wish waits for the drawing, the signature for the wish");
-    await page.waitForTimeout(2400);
+    await uncover(page); await page.waitForTimeout(1500);
     const early = await amount(); assert.deepEqual(await ways(), [false, false], "nothing asks for anything while it is drawn");
     await over(); const all = await amount();
     assert.ok(early > 0 && early < all, `${early} of ${all} after a moment`);
@@ -333,7 +334,7 @@ for (const greeting of GREETINGS) {
     for (const card of [{ card: first.id, words: "Hello" }, { card: first.id, words: "Hello", things: [{ art: 900, x: 500, y: 500, width: 200, turn: 0 }] }, { card: first.id }]) {
       const { context, page, errors } = await open(writeLink(card, path).url, { reducedMotion: "no-preference" });
       await page.locator("#by[data-wait]").waitFor({ state: "attached" }); await page.waitForTimeout(250); assert.equal(await page.locator("#read[data-wait]").count(), 1, "the wish waits until the card is there");
-      await page.waitForFunction(() => document.documentElement.classList.contains("done"), null, { timeout: 8000 }); assert.deepEqual([await page.locator("#read").innerText(), errors], [card.words ?? "", []]);
+      await uncover(page); await page.waitForFunction(() => document.documentElement.classList.contains("done"), null, { timeout: 8000 }); assert.deepEqual([await page.locator("#read").innerText(), errors], [card.words ?? "", []]);
       await context.close();
     }
   });
@@ -469,6 +470,46 @@ for (const greeting of GREETINGS) {
     }
     assert.deepEqual(errors, []);
     await context.close();
+  });
+
+  test(`${path}: a card that came lies under something to wipe off: with the mouse, a key, or by itself`, async () => {
+    const sent = writeLink(SAMPLES[path][2], path).url, amount = (page) => page.evaluate(() => { const c = document.getElementById("ink"), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); return data.some((v) => v > 0); }), isDone = (page) => page.waitForFunction(() => document.documentElement.classList.contains("done"), null, { timeout: 20_000 });
+    for (const options of [{}, { viewport: { width: 375, height: 812 } }]) {
+      const { context, page, errors } = await open(sent, { reducedMotion: "no-preference", ...options }), layer = page.locator(".cover"); await layer.waitFor(); const box = await page.locator("#picture").boundingBox(), to = (x, y, steps = 12) => page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps });
+      await page.waitForTimeout(400); assert.equal(await amount(page), false, "nothing of the drawing is given away"); assert.equal(await page.locator("#again").isVisible(), false);
+      // A press on it opens a hole, and no more; a few strokes across are enough, long before all of it is off.
+      await to(0.5, 0.5); await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(700); assert.equal(await layer.count(), 1);
+      await to(0.1, 0.15); await page.mouse.down(); for (const [x, y] of [[0.9, 0.2], [0.1, 0.38], [0.9, 0.52], [0.1, 0.7], [0.9, 0.85]]) await to(x, y); await page.mouse.up(); await layer.waitFor({ state: "detached" }); await isDone(page); assert.equal(await amount(page), true);
+      // It is not put back when the card is played again.
+      await page.click("#again"); assert.equal(await layer.count(), 0); await isDone(page); assert.deepEqual(errors, []); await context.close();
+    }
+    const key = await open(sent, { reducedMotion: "no-preference" }); await uncover(key.page); await isDone(key.page); assert.deepEqual(key.errors, []); await key.context.close();
+    // Whoever only looks at it sees the card too, a little later. And with less motion there is nothing to wipe.
+    const idle = await open(sent, { reducedMotion: "no-preference" }); await idle.page.locator(".cover").waitFor(); await idle.page.locator(".cover").waitFor({ state: "detached", timeout: 12_000 }); await isDone(idle.page); await idle.context.close();
+    const calm = await open(sent); assert.equal(await calm.page.locator(".cover").count(), 0); assert.equal(await amount(calm.page), true); await calm.context.close();
+    // The preview shows it, and takes it off by itself; the way back takes it away.
+    const desk = await open(path, { reducedMotion: "no-preference" }); await ready(desk.page); await draw(desk.page, [200, 150], [500, 150]); await desk.page.click("#preview"); await desk.page.locator(".cover").waitFor(); await desk.page.click("#back"); await desk.page.waitForFunction(() => document.documentElement.classList.contains("make")); assert.equal(await desk.page.locator(".cover").count(), 0); await desk.page.waitForTimeout(700); await desk.page.click("#preview"); await isDone(desk.page); assert.deepEqual(desk.errors, []); await desk.context.close();
+  });
+
+  test(`${path}: a card is answered with one that has it clipped on, and both travel`, async () => {
+    const theirs = { ...SAMPLES[path][1], name: "Nadia" }, came = await open(writeLink(theirs, path).url), { page } = came, desk = async () => { await page.waitForFunction(() => document.documentElement.matches(".make.ready")); await settle(page); };
+    const painted = (where) => where.locator("#theirs canvas").evaluate((c) => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v) => v > 0)), same = ({ card, paper, things }) => [card, paper ?? 0, JSON.stringify(things)];
+    await page.click("#reply"); await desk(); assert.match(await page.locator(".words p").first().innerText(), /^Nadia drew you a card\./); assert.match(await page.locator("#said").innerText(), /^Send the link back to Nadia\./);
+    // It is the same card, new, with theirs beside it.
+    assert.equal(await page.locator(`input[value="${theirs.card}"]`).isChecked(), true); assert.equal(await painted(page), true); assert.equal((await cardOf(page)).things.length, 0); assert.equal(await page.inputValue("#words"), "Thank you! Here is one back.");
+    await take(page, "Red"); await draw(page, [300, 700], [600, 700]); const link = await copy(page), sent = readLink(new URL(link).hash); assert.deepEqual([sent.card, sent.things.length, sent.whole], [theirs.card, 1, true]); assert.deepEqual(same(sent.to), same(readLink(writeLink(theirs, "").url)));
+    // Another card keeps theirs, and so does a reload. The desk for one's own cards knows nothing of it.
+    await pick(page, first.id); assert.equal((await cardOf(page)).to.card, theirs.card); await pick(page, theirs.card); await page.waitForTimeout(400); await page.reload(); await desk(); assert.equal((await cardOf(page)).things.length, 1); assert.equal((await cardOf(page)).to.card, theirs.card);
+    const own = await came.context.newPage(); await own.goto(site.url + path); await ready(own); assert.equal(await own.locator("#theirs").isVisible(), false); await own.click("#send"); await own.waitForFunction(() => window.copied.length); const alone = readLink(new URL(await own.evaluate(() => window.copied.pop())).hash); assert.deepEqual([alone.things.length, alone.to], [0, undefined]); await own.close();
+    // The preview has it, and whoever gets the answer sees their own card on it, and can answer again.
+    await page.click("#preview"); await page.waitForFunction(() => document.documentElement.matches(".preview.done")); assert.equal(await page.locator("#theirs").isVisible(), true); assert.equal(await page.locator("#unclip").isVisible(), false); await page.click("#back"); await settle(page); assert.equal(await page.locator("#theirs").isVisible(), true);
+    const there = await open(link.slice(site.url.length)); assert.deepEqual([await there.page.locator("#theirs").isVisible(), await painted(there.page), await there.page.locator("#theirs use").getAttribute("href")], [true, true, `#card-${theirs.card}`]); const next = readLink(new URL(await there.page.locator("#reply").evaluate((a) => a.href)).hash); assert.deepEqual([next.card, next.things.length, next.to], [theirs.card, 1, undefined]); assert.deepEqual(there.errors, []); await there.context.close();
+    // Taken off, it stays behind.
+    await page.click("#unclip"); await page.locator("#theirs").waitFor({ state: "hidden" }); assert.equal((await cardOf(page)).to, undefined);
+    assert.deepEqual(came.errors, []); await came.context.close();
+    // Another card to answer is another desk; a card that this page does not have is none to answer.
+    const other = await open(writeLink({ card: second.id, things: [] }, path).url.replace("#card=", "#back=")); assert.equal((await cardOf(other.page)).to.card, second.id); await other.context.close();
+    const odd = await open(`${path}#back=nothing.AgAAAAAA`); assert.equal(await odd.page.locator("#theirs").isVisible(), false); assert.equal((await cardOf(odd.page)).to, undefined); assert.deepEqual(odd.errors, []); await odd.context.close();
   });
 
   test(`${path}: a ready drawing is drawn on the card with one press, and goes with another`, async () => {

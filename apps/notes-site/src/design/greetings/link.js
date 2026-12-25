@@ -7,6 +7,10 @@
 // byte. Lengths are whole units of the picture, which is 1000 x 1000 (the signature's field: 1000 x 460), and a point is
 // the step from the point before it. The words come first, so a link that was cut off still has them.
 //
+// A card that answers one has that one behind it: `#card=<which card>.<payload>.<which card>.<payload>`; a page from
+// before there were answers takes it for what a chat put behind the link. `#back=<which card>.<payload>` is the desk of
+// who answers that card, and not a card itself.
+//
 // Everything here is a format that sent links are in: INKS, SIZES and PAPERS, and STICKERS in stickers.js, may grow at
 // their ends, and must not change order. No DOM, so Node reads it too (scripts/site.test.mjs).
 import { simplifyPath } from "@n-uf/doodl/shapes";
@@ -53,7 +57,7 @@ const FORMAT = 2;
 /** How far a line may be off when the link gets too long: at first by nothing that is seen, at most by a pixel of a phone. */
 const LOOSER = [1.2, 2, 3];
 /** (What a chat put behind the link, a full stop or a bracket, is not a part of it.) */
-const KEY = /^#card=([a-z]+)\.([\w-]*)/;
+const KEY = /^#(?:card|back)=([a-z]+)\.([\w-]*)(?:\.([a-z]+)\.([\w-]+))?/;
 const STICKER = 64, TEXT = 128, PRESSED = 32;
 
 /**
@@ -62,7 +66,7 @@ const STICKER = 64, TEXT = 128, PRESSED = 32;
  * @typedef {{ art: number, x: number, y: number, width: number, turn: number }} Sticker its middle, and its turn in degrees
  * @typedef {{ text: string, ink: number, x: number, y: number, size: number, wrap: number, turn: number }} Text where it begins, the letters' size, and the width it breaks at (0: none)
  * @typedef {Stroke | Sticker | Text} Thing
- * @typedef {{ card: string, paper?: number, words?: string, name?: string, sign?: readonly Stroke[], things?: readonly Thing[] }} Card
+ * @typedef {{ card: string, paper?: number, words?: string, name?: string, sign?: readonly Stroke[], things?: readonly Thing[], to?: Card }} Card `to`: the card that it answers
  */
 
 /** @param {Card} card */
@@ -96,17 +100,27 @@ function pack({ paper = 0, words = "", name = "", sign = [], things = [] }, off)
  */
 export function writeLink(card, page) {
   let url = "";
-  for (const off of LOOSER) { url = `${page}#card=${card.card}.${pack(card, off)}`; if (url.length <= GOOD_LINK) return { url, fits: "well" }; }
+  for (const off of LOOSER) { url = `${page}#card=${card.card}.${pack(card, off)}${card.to ? `.${card.to.card}.${pack(card.to, off)}` : ""}`; if (url.length <= GOOD_LINK) return { url, fits: "well" }; }
   return { url, fits: url.length <= MAX_LINK ? "long" : "no" };
 }
 
+/** The address of the desk where `card` is answered. @param {Card} card @param {string} page */
+export const backTo = (card, page) => writeLink({ ...card, to: undefined }, page).url.replace("#card=", "#back=");
+
 /**
  * What an address has in it, or `undefined`: no card. Of a link that was cut off it gives what is there, with `whole: false`.
- * @param {string} hash @returns {(Required<Card> & { whole: boolean }) | undefined}
+ * @param {string} hash @returns {(Required<Omit<Card, "to">> & { whole: boolean, to?: Card }) | undefined}
  */
 export function readLink(hash) {
-  const [, card, payload] = KEY.exec(hash) ?? [];
+  const [, card, payload, first, theirs] = KEY.exec(hash) ?? [];
   if (!card) return undefined;
+  // (Whole or not at all: a half of the other card says nothing, and words that a chat put there are none.)
+  const { whole, ...to } = first ? unpack(first, theirs) : { whole: false };
+  return { ...unpack(card, payload), ...(whole && { to: /** @type {Card} */ (to) }) };
+}
+
+/** @param {string} card @param {string} payload */
+function unpack(card, payload) {
   const came = { card, paper: 0, words: "", name: "", sign: /** @type {Stroke[]} */ ([]), things: /** @type {Thing[]} */ ([]), whole: false };
   let at = 0;
   try {
