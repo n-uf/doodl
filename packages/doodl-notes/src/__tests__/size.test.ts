@@ -3,7 +3,9 @@
  * `pnpm size` (`scripts/size-check.mjs`): builds are made from source, in a
  * cache folder, so no `pnpm build` has to run first.
  */
-import { join } from "node:path";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Options } from "tsup";
 import { describe, expect, it } from "vitest";
@@ -104,6 +106,27 @@ describe("the core is imported by name only", () => {
     expect(script.coreNamespaceImports(`import { mountView } from "${core}";`)).toEqual([]);
     expect(script.coreNamespaceImports(`import type { BaseShape } from "${core}";`)).toEqual([]);
     expect(script.coreNamespaceImports(`import ${star} as ns from "${core}-react";`)).toEqual([]);
+  });
+
+  // (A build beside the check makes files and takes them away while the package is walked.)
+  it("walks past tsup's own short-lived file, and past what went while it walked", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "doodl-notes-walk-"));
+    try {
+      await mkdir(join(dir, "src"));
+      await writeFile(join(dir, "src", "kept.ts"), "export {};");
+      await writeFile(join(dir, "tsup.config.bundled_abc123.mjs"), "export {};");
+      // (Listed in its folder, and not there when it is read.)
+      await symlink(join(dir, "gone"), join(dir, "gone.ts"));
+      const names = async (from: string) => {
+        const found: string[] = [];
+        for await (const { file } of script.walk(from)) found.push(relative(dir, file));
+        return found;
+      };
+      expect(await names(dir)).toEqual([join("src", "kept.ts")]);
+      expect(await names(join(dir, "gone"))).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("has no namespace import of the core anywhere in the package", async () => {
