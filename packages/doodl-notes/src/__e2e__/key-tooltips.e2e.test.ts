@@ -144,8 +144,8 @@ describe("shortcut keys in the tooltips", () => {
         oval: read('[data-tool="ellipse"]'),
         pen: read('[data-tool="freehand"]'),
         colours: Array.from(root.querySelectorAll<HTMLElement>(".dock .swatch")).map((dot) => ({ title: dot.title, keys: dot.getAttribute("aria-keyshortcuts") })),
-        undo: read(".adding .undo"),
-        redo: read(".adding .redo"),
+        undo: read(".undo"),
+        redo: read(".redo"),
         done: read(".adding .done"),
       };
     });
