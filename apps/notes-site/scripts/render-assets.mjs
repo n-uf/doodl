@@ -2,7 +2,7 @@
 //
 //   node scripts/render-assets.mjs icons   # public/favicon.ico, favicon-96/-192.png, apple-touch-icon.png, from favicon.svg
 //   node scripts/render-assets.mjs og      # public/og.png, the 1200x630 share card: the home's first screen (build first)
-//   node scripts/render-assets.mjs greetings # public/og-christmas.png, og-new-year.png: the greeting pages' cards (build first)
+//   node scripts/render-assets.mjs greetings # public/og-christmas.png and .gif, og-new-year.png and .gif: the greeting pages' cards (build first)
 //
 // After a changed icon or card, raise its `?v=` in src/data/site.mjs (a greeting's: src/data/greetings.ts): networks and browsers cache them by address.
 // It drives the Chrome installed on this machine; sharp is Astro's, not a dependency of this app.
@@ -10,7 +10,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { chromium } from "playwright";
+import { createGif, indexer, paletteOf } from "../src/design/greetings/gif.js";
 import { writeLink } from "../src/design/greetings/link.js";
 import { SAMPLES } from "./greeting-samples.mjs";
 import { serveDist } from "./serve-dist.mjs";
@@ -100,10 +102,43 @@ async function greetings(browser) {
     }, cards);
     await page.waitForTimeout(300);
     // (Whole colours: 256 of them are too few for three pictures and their shadows.)
-    await writeFile(join(out, `og-${path.replaceAll("/", "")}.png`), await sharp(await page.screenshot()).png({ compressionLevel: 9 }).toBuffer());
+    const still = await page.screenshot(), name = `og-${path.replaceAll("/", "")}`;
+    await writeFile(join(out, `${name}.png`), await sharp(still).png({ compressionLevel: 9 }).toBuffer());
+    await writeFile(join(out, `${name}.gif`), await moving(page, still, await steps(context, writeLink(samples[2], site.url + path).url, samples[2])));
     await context.close();
   }
   await site.close();
+}
+
+/** Milliseconds from picture to picture of a share card that moves, and how long the finished one stands: at first, and at last. */
+const STEP = 100, FIRST = 1800, LAST = 2600;
+
+/** How a card was made, step by step, as its page plays it (show.js): its two canvases, and how much of the wish is there. */
+async function steps(context, address, card) {
+  const { outputFiles } = await build({ stdin: { contents: 'export { story } from "./show.js"; export { SIDE, SIGN, paint } from "./shapes.js";', resolveDir: join(app, "src/design/greetings") }, write: false, bundle: true, format: "iife", globalName: "cards", target: "es2022", logLevel: "warning" });
+  const page = await context.newPage(); await page.goto(address); await page.evaluate(() => document.fonts.ready); await page.addScriptTag({ content: outputFiles[0].text });
+  const all = await page.evaluate(([{ things, sign, words }, step]) => {
+    const { SIDE, SIGN, paint, story } = /** @type {any} */ (globalThis).cards, tale = story({ things, sign, words }), canvas = (width, height) => Object.assign(document.createElement("canvas"), { width, height });
+    const ink = canvas(840, 840), sig = canvas(560, Math.round((560 * SIGN.height) / SIGN.width)), made = [];
+    for (let at = 0; at < tale.length; at += step) { const { drawn, signed, wish } = tale.at(at); paint(ink, drawn, SIDE); paint(sig, signed, SIGN.width); made.push({ ink: ink.toDataURL(), sigInk: sig.toDataURL(), wish }); }
+    return made;
+  }, [{ things: card.things, sign: card.sign, words: card.words }, STEP]);
+  await page.close(); return all;
+}
+
+/** The share card as a GIF for the apps that play one (vercel.json sends them here): finished at first, for those that show one picture of it, and then the card in the middle is made again. */
+async function moving(page, still, all) {
+  const [width, height] = [800, 420], pixels = async (png) => new Uint8ClampedArray((await sharp(png).resize(width, height).ensureAlpha().raw().toBuffer()).buffer);
+  const middle = page.locator(".og .card").nth(2), shown = [];
+  for (const { wish, ...inks } of all) {
+    await middle.evaluate(async (card, [sources, part]) => {
+      await Promise.all(Object.entries(sources).map(([id, src]) => { const ink = card.querySelectorAll("img")[id === "ink" ? 0 : 1]; ink.src = src; return ink.decode(); }));
+      const read = card.querySelector("#read"); read.style.transition = "none"; read.style.clipPath = `inset(-20% ${110 * (1 - part)}% -20% -10%)`;
+    }, [inks, wish]);
+    shown.push(await pixels(await page.screenshot()));
+  }
+  const whole = await pixels(still), palette = paletteOf([whole, shown[0]]), placed = indexer(palette), gif = createGif(width, height, palette);
+  gif.frame(placed(whole), FIRST); for (const one of shown) gif.frame(placed(one), STEP); gif.frame(placed(whole), LAST); return gif.done();
 }
 
 const jobs = { icons, og, greetings };
