@@ -183,11 +183,11 @@ function make() {
     if (fits === "no") return say("Too much ink for one link. Rub some of it out and try again.", { wrong: true });
     if (finger && navigator.share) {
       isSharing = true;
-      try { await navigator.share({ title: document.title, url }); if (fits === "long") say("It is a long link, and some chat apps cut it.", { link: url }); return; } catch (error) { if (error?.name === "AbortError") return; } finally { isSharing = false; }
+      try { await navigator.share({ title: document.title, url }); if (fits === "long") say("Some chat apps cut links this long.", { link: url }); return; } catch (error) { if (error?.name === "AbortError") return; } finally { isSharing = false; }
     }
     try { await navigator.clipboard.writeText(url); } catch { return say("The link was not copied.", { wrong: true, link: url, label: "Open the card", after: " and copy its address." }); }
     send.dataset.done = ""; clearTimeout(soon); soon = setTimeout(() => delete send.dataset.done, 2200); if (!calm) cheer(send);
-    say(fits === "well" ? "The link is copied. Paste it to somebody." : "Copied. It is a long link, and some chat apps cut it.", { link: url });
+    say(fits === "well" ? "The link is copied. Paste it to somebody." : "Copied. Some chat apps cut links this long.", { link: url });
   });
 
   open(card); wrote(); document.fonts.ready.then(() => fit(words, words.value));
