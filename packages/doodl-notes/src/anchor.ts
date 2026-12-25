@@ -46,6 +46,7 @@ import {
   findAll,
   isEditableRegion,
   isFormControl,
+  isNonVisual,
   localFlow,
   rangeFromFlow,
   readFlowCharsInArea,
@@ -191,8 +192,6 @@ function documentBox(element: Element): NoteBox {
 
 // ── The anchor element ──────────────────────────────────────────────────
 
-const NON_VISUAL = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "LINK", "META", "BASE", "HEAD", "TITLE"]);
-
 function overlap(a0: number, a1: number, b0: number, b1: number): number {
   return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 }
@@ -277,7 +276,7 @@ export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {})
     for (let i = 0; i < elements.length; i++) {
       const element = elements[i] as Element;
       if (element === root || element === doc.documentElement) continue;
-      if (NON_VISUAL.has(element.tagName.toUpperCase())) continue;
+      if (isNonVisual(element)) continue;
       const area = coverageArea(element, noteBox, scroll);
       if (area !== undefined) candidates.push({ element, area, order: i });
     }
@@ -307,7 +306,7 @@ export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {})
 function blocksIn(parent: Element, ignorer: Ignorer): { element: Element; rect: DOMRect }[] {
   const view = parent.ownerDocument.defaultView as Window;
   return [...parent.children].flatMap((element) => {
-    if (NON_VISUAL.has(element.tagName.toUpperCase()) || ignorer.within(element)) return [];
+    if (isNonVisual(element) || ignorer.within(element)) return [];
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return [];
     const { display, visibility, position } = view.getComputedStyle(element);
@@ -556,69 +555,59 @@ export function cssSelectorFor(element: Element, options: ResolveOptions = {}): 
 
 // ── Facts for the brief ─────────────────────────────────────────────────
 
-const IMPLICIT_INPUT_ROLE: Record<string, string | undefined> = {
-  button: "button",
-  submit: "button",
-  reset: "button",
-  image: "button",
-  checkbox: "checkbox",
-  radio: "radio",
-  range: "slider",
-  number: "spinbutton",
-  search: "searchbox",
-  hidden: undefined,
-  file: undefined,
-};
+/** The role an element has by its tag. (Maps, as a tag or a type may be any word, also one that every object has.) */
+const ROLE_OF_TAG = new Map([
+  ["a", "link"],
+  ["area", "link"],
+  ["article", "article"],
+  ["aside", "complementary"],
+  ["button", "button"],
+  ["dialog", "dialog"],
+  ["footer", "contentinfo"],
+  ["form", "form"],
+  ["header", "banner"],
+  ["img", "img"],
+  ["li", "listitem"],
+  ["main", "main"],
+  ["nav", "navigation"],
+  ["ol", "list"],
+  ["section", "region"],
+  ["select", "combobox"],
+  ["table", "table"],
+  ["textarea", "textbox"],
+  ["ul", "list"],
+]);
+/** The tags that have their role only with one of these attributes. */
+const ROLE_NEEDS = new Map([
+  ["a", "[href]"],
+  ["area", "[href]"],
+  ["section", "[aria-label],[aria-labelledby]"],
+]);
+/** The role of an `input` by its type; any other type is a text field. */
+const ROLE_OF_INPUT = new Map([
+  ["button", "button"],
+  ["submit", "button"],
+  ["reset", "button"],
+  ["image", "button"],
+  ["checkbox", "checkbox"],
+  ["radio", "radio"],
+  ["range", "slider"],
+  ["number", "spinbutton"],
+  ["search", "searchbox"],
+  ["hidden", undefined],
+  ["file", undefined],
+]);
 
 function roleOf(element: Element): string | undefined {
   const explicit = explicitRole(element);
   if (explicit) return explicit;
   const tag = element.localName;
   if (/^h[1-6]$/.test(tag)) return "heading";
-  switch (tag) {
-    case "a":
-    case "area":
-      return element.hasAttribute("href") ? "link" : undefined;
-    case "button":
-      return "button";
-    case "img":
-      return "img";
-    case "nav":
-      return "navigation";
-    case "main":
-      return "main";
-    case "header":
-      return "banner";
-    case "footer":
-      return "contentinfo";
-    case "aside":
-      return "complementary";
-    case "form":
-      return "form";
-    case "ul":
-    case "ol":
-      return "list";
-    case "li":
-      return "listitem";
-    case "table":
-      return "table";
-    case "article":
-      return "article";
-    case "section":
-      return element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby") ? "region" : undefined;
-    case "dialog":
-      return "dialog";
-    case "select":
-      return "combobox";
-    case "textarea":
-      return "textbox";
-    case "input": {
-      const type = (element.getAttribute("type") ?? "text").toLowerCase();
-      return type in IMPLICIT_INPUT_ROLE ? IMPLICIT_INPUT_ROLE[type] : "textbox";
-    }
-    default:
-      return undefined;
+  if (tag === "input") {
+    const type = (element.getAttribute("type") ?? "text").toLowerCase();
+    return ROLE_OF_INPUT.has(type) ? ROLE_OF_INPUT.get(type) : "textbox";
   }
+  return element.matches(ROLE_NEEDS.get(tag) ?? "*") ? ROLE_OF_TAG.get(tag) : undefined;
 }
 
 const NAME_FROM_CONTENT_TAGS = new Set(["a", "button", "summary", "label", "legend", "caption", "figcaption", "th"]);
