@@ -5,19 +5,17 @@
  * Trusted Types for HTML does not block it.
  */
 
-import { attrs } from "./dom";
+import { buildIcon, path, PEN_PARTS } from "./icon-pen";
+import type { IconPart } from "./icon-pen";
 
-type Part = Record<string, string>;
-
-const path = (d: string): Part => ({ tag: "path", d });
-const dot = (cx: number, cy: number, r: number): Part => ({ tag: "circle", cx: String(cx), cy: String(cy), r: String(r), fill: "currentColor", stroke: "none" });
+const dot = (cx: number, cy: number, r: number): IconPart => ({ tag: "circle", cx: String(cx), cy: String(cy), r: String(r), fill: "currentColor", stroke: "none" });
 
 const PARTS = {
   // The pointer arrow: Select.
   select: [path("M5 3.5l10 6.3-4.4 1.2 2.7 4.6-1.9 1.1-2.7-4.6L5 15.4z")],
   undo: [path("M7.5 4.5L4 8l3.5 3.5M4 8h7a4.5 4.5 0 0 1 0 9H8")],
   redo: [path("M12.5 4.5L16 8l-3.5 3.5M16 8H9a4.5 4.5 0 0 0 0 9h3")],
-  pen: [path("M4 16l.8-3.6L13.6 3.6a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1L7.6 15.2z"), path("M12 5.2l2.8 2.8")],
+  pen: PEN_PARTS,
   oval: [{ tag: "ellipse", cx: "10", cy: "10", rx: "7.5", ry: "5" }],
   box: [{ tag: "rect", x: "3", y: "5", width: "14", height: "10", rx: "2" }],
   highlight: [
@@ -55,27 +53,11 @@ const PARTS = {
   ],
   // The grip is a half-width icon (10 x 20): 2 x 3 dots.
   grip: [dot(2.5, 4, 1.4), dot(7.5, 4, 1.4), dot(2.5, 10, 1.4), dot(7.5, 10, 1.4), dot(2.5, 16, 1.4), dot(7.5, 16, 1.4)],
-} satisfies Record<string, Part[]>;
+} satisfies Record<string, IconPart[]>;
 
 export type IconName = keyof typeof PARTS;
 
-const NS = "http://www.w3.org/2000/svg";
-
 /** An icon as an element (a fresh one each call). `size` is the drawn size in px (20 by default). */
 export function icon(name: IconName, size = 20): SVGElement {
-  const half = name === "grip";
-  const svg = attrs(document.createElementNS(NS, "svg"), {
-    viewBox: half ? "0 0 10 20" : "0 0 20 20",
-    width: String(half ? size / 2 : size),
-    height: String(size),
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": "1.75",
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
-    "aria-hidden": "true",
-    focusable: "false",
-  });
-  svg.append(...(PARTS[name] as Part[]).map(({ tag, ...rest }) => attrs(document.createElementNS(NS, tag as string), rest)));
-  return svg;
+  return buildIcon(PARTS[name], size, name === "grip");
 }
