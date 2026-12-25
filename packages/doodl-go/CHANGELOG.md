@@ -20,6 +20,10 @@ A new studio, "Folio", with a new API. Nothing of the old one is kept under its 
 - Fix: clearing or importing several pages is one step of undo.
 - Fix: the studio goes by its own size, so it can be in a card, a panel or a phone's frame.
 
+## 27.1.1 — 2026-12-25
+
+No code changes; version bumped in lockstep with @n-uf/doodl 27.1.1.
+
 ## 27.1.0 — 2026-12-24
 
 For version 2 of `@n-uf/doodl` (see its changelog, and those of `@n-uf/doodl-react` and `@n-uf/doodl-react-pdf`).
