@@ -98,6 +98,12 @@ for (const { path, wishes } of GREETINGS) {
       await there.page.getByText("Hugs from Oslo").first().waitFor(); // (to be read at once, without a press)
       // It lies on the same place of the scene, and in sight.
       await there.page.waitForFunction(() => { const n = window.doodlNotes.host.shadowRoot.querySelector(".note:not([hidden]) canvas")?.getBoundingClientRect(), p = document.getElementById("picture").getBoundingClientRect(); return n?.width && n.left >= p.left && n.right <= p.right && n.top >= p.top && n.bottom <= p.bottom; });
+      if (options === PHONE) { // passed on from a phone, it is the whole link, though the tool has taken the wish off the address
+        await there.page.evaluate(() => { navigator.share = async (what) => void (window.shared = what.url); });
+        assert.ok(!there.page.url().includes("#doodl"), "the tool has read the wish");
+        await there.page.click("#send");
+        assert.equal(await there.page.evaluate(() => window.shared), link);
+      }
       const got = await there.page.evaluate(PLACE);
       for (const [i, v] of got.entries()) assert.ok(Math.abs(v - sent[i]) < 0.012, `${v} is not ${sent[i]}`);
       assert.deepEqual(there.errors, []);
