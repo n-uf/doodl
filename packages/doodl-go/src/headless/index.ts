@@ -8,8 +8,6 @@ export { applyArrangeAction, rotateSelection } from "./arrange";
 export { getContainerTier, normalizeScaledDelta, useContainerTier } from "./container-tier";
 export { downloadBlob, exportPage } from "./export-page";
 export { useJsonDraft } from "./json-draft";
-export { getMacroUndo } from "./macro-undo";
-export type { MacroOptions, MacroUndo } from "./macro-undo";
 export { createMarkIndex, getMarkTextCache, useMarkIndex } from "./mark-index";
 export type { MarkTextCache } from "./mark-index";
 export { FOLIO_DRAWING_INKS, FOLIO_MARKUP_TINTS, FOLIO_TOOL_SECTIONS, getDefaultToolStyle } from "./palette";

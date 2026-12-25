@@ -4,19 +4,17 @@
  * Shapes, selection, the tool, the styles and the undo are the documents' own and are read from them. What is kept here is
  * what a document has no place for: the mode, the panels, the marker's look, and the style each tool was used with last.
  */
-import type { DoodlDocument, RenderConfig, TextStyle } from "@n-uf/doodl";
+import { resolveBehavior, type DoodlDocument, type PageId, type RenderConfig, type ShapeId, type TextStyle } from "@n-uf/doodl";
 import { annotationSchema, createAnnotationDocument, type AnnotationShape, type AnnotationToolId } from "@n-uf/doodl-react";
-import { organicMarker } from "@n-uf/doodl/shapes";
 import { parseState, serializeState, type SerializedDocument } from "@n-uf/doodl/state";
 import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { applyArrangeAction } from "./arrange";
 import { exportPage } from "./export-page";
-import { clearPages, getMacroUndo, replacePages } from "./macro-undo";
 import { getDefaultToolStyle } from "./palette";
 import { changeToolStyle } from "./tool-properties";
 import type { DoodleGoMode, StudioController, StudioDocument, StudioDocumentInit, StudioImportResult, StudioMarginsTab, StudioOptions, StudioPalettePreset, StudioPdfAdapter, StudioPdfSlice, StudioTheme, ToolStylePreset } from "./types";
 
-/** `organicMarker`'s own look, for the six settings that have a slider. */
+/** The core marker's own look, for the six settings that have a slider. */
 export const DEFAULT_MARKER_SETTINGS: StudioController["markerSettings"] = {
   waveAmplitude: 1.5,
   edgeSegments: 8,
@@ -71,8 +69,45 @@ function createTextDocument(init: StudioDocumentInit, saved: StudioOptions["defa
   return doc;
 }
 
+/** Takes away what a person may delete, on the active page or on all, as one step of undo. `false`: nothing, or not allowed. */
+function clearPages(doc: StudioDocument, scope: "page" | "document"): boolean {
+  const pageIds = scope === "page" ? [doc.getSnapshot().activePageId] : doc.pageIds;
+  const ids = pageIds.flatMap((pageId) => doc.getPageSnapshot(pageId).filter((shape) => !shape.locked && resolveBehavior(shape.behavior).deletable).map(({ id }) => id));
+  // (`null` where there was nothing to do, and for a person's change of a read-only document)
+  return doc.transact("Clear", (tx) => ids.forEach((id) => tx.remove(id)), { origin: "user", recordHistory: true }) !== null;
+}
+
+/**
+ * Makes the document hold the pages of a saved one: also those it has and the saved one does not are emptied. Shapes that
+ * are never saved (search hits, a suggestion) stay. With `recordHistory` it is a person's change and one step of undo; else
+ * it is the host's, also of a read-only document, and the undo of the pages it changed ends here.
+ */
+function replacePages(doc: StudioDocument, pages: SerializedDocument<AnnotationShape>["pages"], recordHistory: boolean): void {
+  for (const { id, size } of pages) if (!doc.pageIds.includes(id)) doc.setPage(id, size);
+  const target = new Map<ShapeId, PageId>(pages.flatMap(({ id: pageId, shapes }) => shapes.map(({ id }) => [id, pageId] as const)));
+  const transaction = doc.transact(
+    "Import",
+    (tx) => {
+      // (first all that goes: a shape may come back on another page)
+      for (const pageId of doc.pageIds) {
+        for (const { id, behavior } of doc.getPageSnapshot(pageId)) {
+          if (target.has(id) ? target.get(id) !== pageId : resolveBehavior(behavior).persisted) tx.remove(id);
+        }
+      }
+      for (const { id: pageId, shapes } of pages) {
+        for (const shape of shapes) tx.add(pageId, shape);
+        tx.reorder(shapes.map(({ id }) => id), null);
+      }
+      // (the document itself takes what is gone out of the selection)
+    },
+    { origin: recordHistory ? "user" : "host", recordHistory }
+  );
+  // An older step would bring back what was replaced. (One that is on another page too goes as a whole, with what is under it.)
+  if (!recordHistory) transaction?.pageIds.forEach((pageId) => doc.clearHistory(pageId));
+}
+
 export function useStudioController(options: StudioOptions = {}): StudioController {
-  const { pdf: pdfMode, palettePreset = "folio", renderConfig: givenRenderConfig, readOnly, textDocument } = options;
+  const { pdf: pdfMode, palettePreset = "folio", renderConfig: givenRenderConfig, markerRenderer, readOnly, textDocument } = options;
   const adapter = pdfMode?.adapter;
   const latest = useRef(options);
   useLayoutEffect(() => {
@@ -168,7 +203,7 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
   // --- What the host sets on the documents ------------------------------------------
 
   const [markerSettings, setMarker] = useState(DEFAULT_MARKER_SETTINGS);
-  const renderConfig = useMemo<RenderConfig>(() => givenRenderConfig ?? { markupRenderer: organicMarker(markerSettings) }, [givenRenderConfig, markerSettings]);
+  const renderConfig = useMemo<RenderConfig>(() => givenRenderConfig ?? (markerRenderer ? markerRenderer(markerSettings) : {}), [givenRenderConfig, markerRenderer, markerSettings]);
   useLayoutEffect(() => {
     for (const one of [textDoc, pdfDoc]) {
       one?.setRenderConfig(renderConfig);
@@ -184,16 +219,16 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
 
   // --- What the controls do -----------------------------------------------------
 
-  const macro = getMacroUndo(doc);
-  const history = useSyncExternalStore(macro.subscribe, macro.getState, macro.getState);
+  const getHistory = (): StudioController["history"] => doc.getSnapshot().history;
+  const history = useSyncExternalStore(doc.subscribe, getHistory, getHistory);
 
   const actions = useMemo(() => {
     const getDocument = (of: DoodleGoMode = mode): StudioDocument | null => (of === "pdf" ? pdfDoc : textDoc);
     return {
       doc,
       getDocument,
-      undo: () => macro.undo(),
-      redo: () => macro.redo(),
+      undo: () => doc.undo(),
+      redo: () => doc.redo(),
       arrange: (action) => applyArrangeAction(doc, action),
       clear: (scope = "page") => clearPages(doc, scope),
       locate(id, pageId) {
@@ -209,7 +244,7 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
           if (!target) throw new Error("There is no PDF mode here");
           if (recordHistory && target.getSnapshot().readOnly) throw new Error("This drawing cannot be changed");
           const { pages, dropped } = readPages(target, json, of === "pdf" ? (adapter?.parseState ?? ((text) => parseState(text, annotationSchema))) : undefined);
-          replacePages(target, { pages }, recordHistory);
+          replacePages(target, pages, recordHistory);
           return { ok: true, dropped };
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : String(error), dropped: 0 };
@@ -219,7 +254,7 @@ export function useStudioController(options: StudioOptions = {}): StudioControll
       setMarkerSettings: (changes) => setMarker((was) => ({ ...was, ...changes })),
       resetMarker: () => setMarker(DEFAULT_MARKER_SETTINGS),
     } satisfies Partial<StudioController>;
-  }, [mode, doc, textDoc, pdfDoc, adapter, macro]);
+  }, [mode, doc, textDoc, pdfDoc, adapter]);
 
   // (a list in the JSX is another one with every render)
   const modesKey = modes.join();

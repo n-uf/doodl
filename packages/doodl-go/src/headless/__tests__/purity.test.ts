@@ -41,6 +41,17 @@ describe("the headless entry", () => {
     }
   });
 
+  it("takes only types from the shapes, so that the marker comes with who asks for it", () => {
+    const runtime = (code: string): string[] => [...code.matchAll(/^\s*(?:import|export)\b(?!\s+type\b)[^;"]*"@n-uf\/doodl\/shapes"/gm)].map(([found]) => found.trim());
+    // (the check sees each way to write one)
+    for (const line of ['import { a } from "@n-uf/doodl/shapes"', 'import {\n  type A,\n  b\n} from "@n-uf/doodl/shapes"', 'export * from "@n-uf/doodl/shapes"', 'import "@n-uf/doodl/shapes"']) expect(runtime(line), line).toHaveLength(1);
+    expect(runtime('import type { A } from "@n-uf/doodl/shapes"')).toEqual([]);
+    for (const { name, code } of sources) {
+      expect(runtime(code), name).toEqual([]);
+      expect(code.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""), name).not.toMatch(/\borganicMarker\b/);
+    }
+  });
+
   it("has no name that a sibling package has too", async () => {
     const own = new Set([...readFileSync(`${SRC}headless/index.ts`, "utf8").matchAll(/^\s*(?:export (?:type )?\{)?([\w\s,]+?)(?:\} from.*)?,?;?$/gm)].flatMap(([, names]) => names!.split(",").map((one) => one.trim())).filter((one) => /^\w+$/.test(one)));
     expect(own.has("useStudioController") && own.has("MarkEntry") && own.has("ContainerTier")).toBe(true);

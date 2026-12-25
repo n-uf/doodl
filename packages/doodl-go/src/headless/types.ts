@@ -271,8 +271,10 @@ export interface StudioOptions {
   readonly onToolChange?: (tool: AnnotationToolId) => void;
   /** Default `"folio"`. */
   readonly palettePreset?: StudioPalettePreset;
-  /** Left out: highlights look drawn with a marker, whose look can be set. Given: the host's own, and there is no such control. Keep the object. */
+  /** Given: the host's own, and the marker's look cannot be set. Left out: what `markerRenderer` makes. Keep the object. */
   readonly renderConfig?: RenderConfig;
+  /** Paints highlights with the marker's settings: `(settings) => ({ markupRenderer: organicMarker(settings) })`. Left out: they are crisp. Keep the function. */
+  readonly markerRenderer?: (settings: StudioController["markerSettings"]) => RenderConfig;
   /** A finger marks text by dragging. Default `false`: it scrolls. */
   readonly textTouch?: boolean;
   readonly defaultTextTouch?: boolean;

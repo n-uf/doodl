@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The studio's state: what is the host's, what is its own, and what stays in the documents. */
 import type { AnnotationShape } from "@n-uf/doodl-react";
-import { createRect } from "@n-uf/doodl/shapes";
+import { createRect, organicMarker } from "@n-uf/doodl/shapes";
 import { act, createElement, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -10,7 +10,7 @@ import { getContainerTier, normalizeScaledDelta, useContainerTier } from "../con
 import { useJsonDraft } from "../json-draft";
 import { getDefaultToolStyle } from "../palette";
 import { DEFAULT_MARKER_SETTINGS, StudioProvider, useStudioContext, useStudioController } from "../studio-controller";
-import type { StudioImportResult, StudioOptions } from "../types";
+import type { StudioController, StudioImportResult, StudioOptions } from "../types";
 import { createPages, fakePdfMode, renderHook } from "./harness";
 
 const rect = (id: string): AnnotationShape => createRect({ id, x: 1, y: 1, width: 9, height: 9 });
@@ -84,18 +84,37 @@ describe("useStudioController", () => {
     broken.unmount();
   });
 
-  it("paints with its marker, whose look can be set, unless the host paints", () => {
-    const hook = start();
+  it("paints with the marker it is given, whose look can be set, unless the host paints", () => {
+    const markerRenderer = vi.fn((settings: StudioController["markerSettings"]) => ({ markupRenderer: organicMarker(settings) }));
+    const hook = start({ markerRenderer });
     const { renderConfig, doc } = hook.now;
     expect(hook.now.showMarkerControls).toBe(true);
-    expect(doc.renderConfig.markupRenderer).toBe(renderConfig.markupRenderer);
+    expect(markerRenderer.mock.calls).toEqual([[DEFAULT_MARKER_SETTINGS]]);
+    expect(renderConfig).toBe(markerRenderer.mock.results[0]!.value);
+    expect(doc.renderConfig).toBe(renderConfig);
     act(() => hook.now.setMarkerSettings({ endTaper: 1 }));
     expect(hook.now.markerSettings).toEqual({ ...DEFAULT_MARKER_SETTINGS, endTaper: 1 });
-    expect(doc.renderConfig.markupRenderer).not.toBe(renderConfig.markupRenderer);
+    expect(markerRenderer).toHaveBeenLastCalledWith(hook.now.markerSettings);
+    expect(hook.now.renderConfig).toBe(markerRenderer.mock.results[1]!.value);
+    expect(doc.renderConfig).toBe(hook.now.renderConfig);
     act(() => hook.now.resetMarker());
     expect(hook.now.markerSettings).toEqual(DEFAULT_MARKER_SETTINGS);
-    hook.render({ renderConfig: {} });
-    expect([hook.now.showMarkerControls, doc.renderConfig]).toEqual([false, {}]);
+    expect(markerRenderer).toHaveBeenCalledTimes(3);
+    expect(markerRenderer).toHaveBeenLastCalledWith(DEFAULT_MARKER_SETTINGS);
+    hook.unmount();
+
+    markerRenderer.mockClear();
+    const own = {};
+    const hosted = start({ renderConfig: own, markerRenderer });
+    act(() => hosted.now.setMarkerSettings({ endTaper: 1 }));
+    expect([hosted.now.showMarkerControls, hosted.now.renderConfig === own, hosted.now.doc.renderConfig]).toEqual([false, true, {}]);
+    expect(markerRenderer).not.toHaveBeenCalled();
+    hosted.unmount();
+  });
+
+  it("paints crisp without a marker", () => {
+    const hook = start();
+    expect([hook.now.renderConfig, hook.now.doc.renderConfig, hook.now.showMarkerControls]).toEqual([{}, {}, true]);
     hook.unmount();
   });
 

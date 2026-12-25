@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
-/** Property 1: two documents apart from each other, and one undo over pages and macros, against a model of plain lists. */
+/** Property 1: two documents apart from each other, and the undo of their pages, against a model of plain lists. */
 import type { AnnotationShape } from "@n-uf/doodl-react";
 import { createRect } from "@n-uf/doodl/shapes";
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { getMacroUndo } from "../macro-undo";
 import { useStudioController } from "../studio-controller";
 import type { ArrangeAction, DoodleGoMode, StudioController, StudioDocument, StudioOptions } from "../types";
-import { createPages, fakePdfMode, renderHook } from "./harness";
+import { fakePdfMode, renderHook } from "./harness";
 import { forAll, type Random } from "./random";
 
 type Pages = ReadonlyMap<string, readonly AnnotationShape[]>;
@@ -18,13 +17,12 @@ interface ModelStep {
   /** The pages it changed, as they were and as they are. */
   readonly before: Pages;
   readonly after: Pages;
-  /** It is of the whole document, not of its page. */
-  readonly isMacro: boolean;
-  readonly isBarrier: boolean;
   isUndone: boolean;
 }
 
-/** One document as lists. A step can go back when no later step that stands touches one of its pages. */
+const isOn = (step: ModelStep, pages: Iterable<string>): boolean => [...pages].some((page) => step.before.has(page));
+
+/** One document as lists. A step is on every page it changed, and goes back as a whole when no later step that stands is on one of them. */
 class Model {
   pages: Pages;
   steps: ModelStep[] = [];
@@ -32,28 +30,43 @@ class Model {
   constructor(doc: StudioDocument) {
     this.pages = new Map(doc.getSnapshot().pages);
   }
-  /** Takes note of a change that was made. */
-  record(label: string, after: Pages, isMacro: boolean, isBarrier = false): void {
-    const changed = [...after.keys()].filter((page) => JSON.stringify(after.get(page)) !== JSON.stringify(this.pages.get(page) ?? []));
+  /** The steps that stand or were undone, the one to play first at the start. */
+  stack(direction: "undo" | "redo"): ModelStep[] {
+    const isUndo = direction === "undo";
+    return this.steps.filter((step) => step.isUndone !== isUndo).sort((a, b) => (isUndo ? b.id - a.id : a.id - b.id));
+  }
+  /** Forgets the steps on these pages, and those that could only be played after one of them. */
+  forget(direction: "undo" | "redo", pages: readonly string[]): void {
+    const gone: ModelStep[] = [];
+    for (const step of this.stack(direction)) if (isOn(step, pages) || gone.some((other) => isOn(step, other.before.keys()))) gone.push(step);
+    this.steps = this.steps.filter((step) => !gone.includes(step));
+  }
+  /** Takes over a change that was made, and gives the pages it changed. */
+  private take(after: Pages): { readonly changed: string[]; readonly before: Pages } {
     const before = this.pages;
     this.pages = after;
-    if (!changed.length) return;
-    const gone = new Set(changed);
-    this.steps = this.steps.filter((step) => !step.isUndone || (!step.isMacro && !changed.some((page) => step.before.has(page))));
-    const only = (pages: Pages): Pages => new Map([...gone].map((page) => [page, pages.get(page) ?? []]));
-    this.steps.push({ id: ++this.count, label, before: only(before), after: only(after), isMacro, isBarrier, isUndone: false });
+    return { before, changed: [...after.keys()].filter((page) => JSON.stringify(after.get(page)) !== JSON.stringify(before.get(page) ?? [])) };
   }
+  /** A change that is a step of undo. */
+  record(label: string, after: Pages): void {
+    const { changed, before } = this.take(after);
+    if (!changed.length) return;
+    this.forget("redo", changed);
+    const only = (pages: Pages): Pages => new Map(changed.map((page) => [page, pages.get(page) ?? []]));
+    this.steps.push({ id: ++this.count, label, before: only(before), after: only(after), isUndone: false });
+  }
+  /** A change that is none, and ends the undo of the pages it changed. */
+  load(after: Pages): string[] {
+    const { changed } = this.take(after);
+    this.forget("undo", changed);
+    this.forget("redo", changed);
+    return changed;
+  }
+  /** The first step on the page, unless one before it is on another of its pages. */
   next(direction: "undo" | "redo", page: string): ModelStep | null {
-    const isUndo = direction === "undo";
-    const stack = this.steps.filter((step) => step.isUndone !== isUndo).sort((a, b) => (isUndo ? b.id - a.id : a.id - b.id));
-    const waits = (step: ModelStep): boolean =>
-      step.isBarrier || stack.slice(0, stack.indexOf(step)).some((other) => [...other.before.keys()].some((id) => step.before.has(id)));
-    for (const step of stack) {
-      if (!step.isMacro && !step.before.has(page)) continue;
-      if (!waits(step)) return step;
-      if (step.before.has(page)) return null;
-    }
-    return null;
+    const stack = this.stack(direction);
+    const step = stack.find((one) => isOn(one, [page]));
+    return step && stack.find((one) => isOn(one, step.before.keys())) === step ? step : null;
   }
   travel(direction: "undo" | "redo", page: string): boolean {
     const step = this.next(direction, page);
@@ -64,7 +77,7 @@ class Model {
   }
 }
 
-const ACTIONS = ["draw", "draw", "draw", "restyle", "drag", "arrange", "delete", "switchMode", "switchPage", "clearPage", "clearDocument", "importJSON", "importJSON", "corrupt", "undo", "undo", "undo", "undo", "undo", "redo", "redo", "redo", "redo"] as const;
+const ACTIONS = ["draw", "draw", "draw", "restyle", "drag", "arrange", "delete", "switchMode", "switchPage", "clearPage", "clearDocument", "importJSON", "importJSON", "corrupt", "undo", "undo", "undo", "undo", "undo", "redo", "redo", "redo", "redo", "travel", "travel"] as const;
 const ARRANGE: readonly ArrangeAction[] = ["bringToFront", "bringForward", "sendBackward", "sendToBack", "rotateLeft", "rotateRight"];
 const CORRUPT = ["", "{", "null", "[1", '{"format":"other"}', '{"format":"doodl.state","version":99,"pages":[]}', '{"format":"doodl.state","version":2}', '{"format":"doodl.state","version":2,"pages":[{"id":"1"}]}'];
 
@@ -75,6 +88,11 @@ describe("Property 1: two documents, and undo over their pages", () => {
   it("agrees with the model after every step", () => {
     const seen = new Map<string, number>();
     const note = (what: string): void => void seen.set(what, (seen.get(what) ?? 0) + 1);
+    const noteTravel = (model: Model, direction: "undo" | "redo", page: string): void => {
+      const step = model.next(direction, page);
+      if (step) note(`${direction} ${step.before.size > 1 ? "of several pages" : "of one page"}`);
+      else if (model.stack(direction).some((one) => isOn(one, [page]))) note(`${direction} waits`);
+    };
     forAll(600, (random) => {
       const hook = renderHook<StudioController, StudioOptions>(useStudioController, { pdf: fakePdfMode() });
       const docs = { text: hook.now.getDocument("text")!, pdf: hook.now.getDocument("pdf")! };
@@ -92,17 +110,20 @@ describe("Property 1: two documents, and undo over their pages", () => {
         const now = (): Pages => new Map(doc.getSnapshot().pages);
         const action = random.pick(ACTIONS);
         const says = `${turn} ${mode}/${page} ${action}`;
+        /** The pages whose undo may be wiped: those an import without undo has changed. */
+        let wiped: string[] = [];
+        vi.mocked(doc.clearHistory).mockClear();
 
         act(() => {
           switch (action) {
             case "draw":
               doc.transact("Draw", (tx) => tx.add(page, rect(random)), { origin: "user" });
-              model.record("Draw", now(), false);
+              model.record("Draw", now());
               break;
             case "restyle":
               if (!shapes.length) break;
               doc.transact("Style", (tx) => tx.update(random.pick(shapes).id, { style: { fill: "#000", strokeWidth: ++count } }), { origin: "user" });
-              model.record("Style", now(), false);
+              model.record("Style", now());
               break;
             case "drag": {
               // Three moves of one slider are one step.
@@ -110,7 +131,7 @@ describe("Property 1: two documents, and undo over their pages", () => {
               const { id } = random.pick(shapes);
               const coalesceKey = `drag${++count}`;
               for (let i = 0; i < 3; i++) doc.transact("Style", (tx) => tx.update(id, { style: { fill: "#000", strokeWidth: ++count } }), { origin: "user", coalesceKey });
-              model.record("Style", now(), false);
+              model.record("Style", now());
               break;
             }
             case "arrange": {
@@ -123,14 +144,14 @@ describe("Property 1: two documents, and undo over their pages", () => {
               expect(isDone, `${says} ${what}`).toBe(!isAtEnd);
               expect(doc.getPageSnapshot(page) !== shapes, says).toBe(isDone);
               const label = { bringToFront: "Bring to front", bringForward: "Bring forward", sendBackward: "Send backward", sendToBack: "Send to back", rotateLeft: "Rotate", rotateRight: "Rotate" }[what];
-              model.record(label, now(), false);
+              model.record(label, now());
               break;
             }
             case "delete":
               if (!shapes.length) break;
               doc.select([random.pick(shapes).id]);
               doc.deleteSelection();
-              model.record("Delete", now(), false);
+              model.record("Delete", now());
               break;
             case "switchMode":
               studio.setMode(other);
@@ -140,14 +161,12 @@ describe("Property 1: two documents, and undo over their pages", () => {
               break;
             case "clearPage":
               expect(studio.clear("page"), says).toBe(shapes.length > 0);
-              model.record("Clear page", new Map([...model.pages, [page, []]]), false);
+              model.record("Clear", new Map([...model.pages, [page, []]]));
               break;
-            case "clearDocument": {
-              const full = [...model.pages].filter(([, on]) => on.length).map(([id]) => id);
-              expect(studio.clear("document"), says).toBe(full.length > 0);
-              model.record("Clear document", new Map([...model.pages].map(([id]) => [id, []])), full.some((id) => id !== page));
+            case "clearDocument":
+              expect(studio.clear("document"), says).toBe([...model.pages.values()].some((on) => on.length > 0));
+              model.record("Clear", new Map([...model.pages].map(([id]) => [id, []])));
               break;
-            }
             case "importJSON": {
               const recordHistory = random.chance(0.7);
               const known = [...model.pages.values()].flat().map(({ id }) => id);
@@ -159,8 +178,13 @@ describe("Property 1: two documents, and undo over their pages", () => {
               expect(result, says).toEqual({ ok: true, dropped: 0 });
               const after = new Map<string, readonly AnnotationShape[]>([...model.pages.keys(), ...list].map((id) => [id, []]));
               for (const { id, shapes: on } of pages) after.set(id, on);
-              const touched = [...after.keys()].filter((id) => after.get(id)!.length || model.pages.get(id)?.length);
-              model.record("Import", after, !recordHistory || touched.some((id) => id !== page), !recordHistory);
+              if (recordHistory) model.record("Import", after);
+              else {
+                const kept = model.steps.length;
+                wiped = model.load(after);
+                if (wiped.length && model.steps.length) note("load keeps");
+                if (model.steps.length < kept) note("load ends");
+              }
               expect(doc.getSelection().ids.every((id) => doc.getShape(id)), says).toBe(true);
               break;
             }
@@ -171,15 +195,21 @@ describe("Property 1: two documents, and undo over their pages", () => {
               expect(doc.getSnapshot().version, says).toBe(version);
               break;
             }
-            default: {
-              const step = model.next(action, page);
-              expect(studio[action](), says).toBe(step !== null);
-              model.travel(action, page);
-              if (step) note(`${action} ${step.isMacro ? "macro" : "own"}`);
-              else if (model.steps.some(({ isUndone }) => isUndone === (action === "redo"))) note(`${action} waits`);
-            }
+            case "travel":
+              // A few in a row by the document's own undo, also of pages that are not the active one
+              for (let i = random.int(2, 6); i > 0; i--) {
+                const direction = random.chance(0.6) ? "undo" : "redo";
+                const there = random.pick(doc.pageIds);
+                noteTravel(model, direction, there);
+                expect(doc[direction](there), `${says} ${direction} ${there}`).toBe(model.travel(direction, there));
+              }
+              break;
+            default:
+              noteTravel(model, action, page);
+              expect(studio[action](), says).toBe(model.travel(action, page));
           }
         });
+        expect(vi.mocked(doc.clearHistory).mock.calls.map(([id]) => id).sort(), says).toEqual(wiped.sort());
 
         // What is there, to the order of the shapes
         expect([...doc.getSnapshot().pages], says).toEqual([...model.pages]);
@@ -193,102 +223,95 @@ describe("Property 1: two documents, and undo over their pages", () => {
         const [undo, redo] = [models[shownMode].next("undo", at), models[shownMode].next("redo", at)];
         expect([history.canUndo, history.undoLabel, history.canRedo, history.redoLabel], says).toEqual([!!undo, undo?.label ?? null, !!redo, redo?.label ?? null]);
       }
-      for (const doc of [docs.text, docs.pdf]) expect(doc.clearHistory).not.toHaveBeenCalled();
       hook.unmount();
     });
     // The cases went everywhere
-    for (const what of ["undo macro", "redo macro", "undo own", "redo own", "undo waits", "redo waits"]) expect(seen.get(what), what).toBeGreaterThan(20);
+    for (const what of ["undo of several pages", "redo of several pages", "undo of one page", "redo of one page", "undo waits", "redo waits", "load keeps", "load ends"]) expect(seen.get(what), what).toBeGreaterThan(20);
   }, 120_000);
 });
 
-describe("the macro undo of a document", () => {
-  const add = (doc: StudioDocument, page: string, id: string): void => void doc.transact("Draw", (tx) => tx.add(page, createRect({ id, x: 1, y: 1, width: 9, height: 9 })), { origin: "user" });
+describe("undo of what changed several pages", () => {
+  const rectOf = (id: string): AnnotationShape => createRect({ id, x: 1, y: 1, width: 9, height: 9 });
+  const add = (doc: StudioDocument, page: string, id: string): void => act(() => void doc.transact("Draw", (tx) => tx.add(page, rectOf(id)), { origin: "user" }));
   const idsOf = (doc: StudioDocument): string[][] => doc.pageIds.map((page) => doc.getPageSnapshot(page).map(({ id }) => id));
-  const clearAll = (doc: StudioDocument): void =>
-    void getMacroUndo(doc).recordMacro("Clear", (tx) => {
-      for (const page of doc.pageIds) for (const { id } of doc.getPageSnapshot(page)) tx.remove(id);
-    });
+  const file = (pages: Record<string, readonly string[]>): string => JSON.stringify({ format: "doodl.state", version: 2, pages: Object.entries(pages).map(([id, ids]) => ({ id, shapes: ids.map(rectOf) })) });
+  const start = (pageIds: readonly string[], options: StudioOptions = {}) => renderHook<StudioController, StudioOptions>(useStudioController, { pdf: fakePdfMode(pageIds), ...options });
+  const run = (what: () => unknown): unknown => {
+    let result: unknown;
+    act(() => void (result = what()));
+    return result;
+  };
 
-  it("waits for a later edit of one of its pages, and does not go past it", () => {
-    const doc = createPages(["1", "2"]);
-    const macro = getMacroUndo(doc);
+  it("is one step, that waits for a later edit of one of its pages", () => {
+    const hook = start(["1", "2"]);
+    const { doc, undo, redo, clear } = hook.now;
     add(doc, "1", "a");
     add(doc, "2", "b");
-    clearAll(doc);
+    expect(run(() => clear("document"))).toBe(true);
     add(doc, "2", "c");
-    expect(macro.canUndo).toBe(false);
-    expect(macro.undo()).toBe(false);
+    expect(hook.now.history).toBe(doc.getSnapshot().history);
+    expect([hook.now.history.canUndo, run(undo)]).toEqual([false, false]);
     expect(idsOf(doc)).toEqual([[], ["c"]]);
-    expect(macro.undo("2")).toBe(true);
-    expect(macro.undoLabel).toBe("Clear");
-    expect(macro.undo()).toBe(true);
+    // The document's own undo and the studio's are one
+    expect(run(() => doc.undo("2"))).toBe(true);
+    expect(hook.now.history).toMatchObject({ undoLabel: "Clear", undoPageIds: ["1", "2"] });
+    expect(run(undo)).toBe(true);
     expect(idsOf(doc)).toEqual([["a"], ["b"]]);
-    expect(macro.redo()).toBe(true);
+    expect(hook.now.history.redoLabel).toBe("Clear");
+    expect(run(redo)).toBe(true);
     expect(idsOf(doc)).toEqual([[], []]);
+    hook.unmount();
   });
 
-  it("knows of what the document's own undo did beside it", () => {
-    const doc = createPages(["1", "2"]);
-    const macro = getMacroUndo(doc);
+  it("ends with a loaded drawing on the pages that changed, and on no others", () => {
+    const hook = start(["1", "2", "3"]);
+    const { doc, importJSON, undo } = hook.now;
     add(doc, "1", "a");
     add(doc, "2", "b");
-    clearAll(doc);
-    add(doc, "1", "c");
-    doc.undo();
-    expect(macro.undoLabel).toBe("Clear");
-    doc.redo();
-    expect(macro.undoLabel).toBe("Draw");
+    // (page 2 is loaded as it is)
+    run(() => importJSON(file({ 1: ["n"], 2: ["b"] })));
+    expect([run(undo), run(() => doc.undo("3")), run(() => doc.undo("2"))]).toEqual([false, false, true]);
+    expect(idsOf(doc)).toEqual([["n"], [], []]);
+    // What was undone does not come back over it either
+    run(() => importJSON(file({ 1: ["n"], 2: ["m"] })));
+    expect(doc.canRedo("2")).toBe(false);
+    hook.unmount();
   });
 
-  it("forgets what was undone with `clearRedo` and with any new edit", () => {
-    const doc = createPages(["1", "2", "3"]);
-    const macro = getMacroUndo(doc);
+  it("does not bring a replaced shape back by a step that is on another page too, or by one under it", () => {
+    const hook = start(["1", "2"]);
+    const { doc, importJSON, clear } = hook.now;
     add(doc, "1", "a");
     add(doc, "2", "b");
-    clearAll(doc);
-    macro.undo();
-    expect(macro.redoLabel).toBe("Clear");
-    macro.clearRedo();
-    expect(macro.canRedo).toBe(false);
-    clearAll(doc);
-    macro.undo();
-    add(doc, "3", "c");
-    expect(macro.canRedo).toBe(false);
+    run(() => clear("document"));
+    add(doc, "2", "c");
+    run(() => importJSON(file({ 1: ["n"], 2: ["c"] })));
+    // The later edit of page 2 is still there to undo; the clearing went with page 1, and so did what it stood on
+    expect([run(() => doc.undo("1")), run(() => doc.undo("2")), run(() => doc.undo("2"))]).toEqual([false, true, false]);
+    expect(idsOf(doc)).toEqual([["n"], []]);
+    hook.unmount();
   });
 
-  it("ends the undo of a loaded drawing's pages, and of no others", () => {
-    const doc = createPages(["1", "2"]);
-    const macro = getMacroUndo(doc);
+  it("does nothing in a read-only document, where the host can still load", () => {
+    const hook = start(["1", "2"]);
+    const { doc, undo, clear, importJSON } = hook.now;
     add(doc, "1", "a");
-    add(doc, "2", "b");
-    macro.recordMacro("Load", (tx) => tx.remove("a"), { origin: "host", recordHistory: false });
-    expect(macro.undo("1")).toBe(false);
-    expect(macro.undo("2")).toBe(true);
-    expect(idsOf(doc)).toEqual([[], []]);
+    act(() => doc.setReadOnly(true));
+    expect([run(undo), run(() => clear("document"))]).toEqual([false, false]);
+    expect(idsOf(doc)).toEqual([["a"], []]);
+    expect(run(() => importJSON(file({ 2: ["n"] })))).toEqual({ ok: true, dropped: 0 });
+    expect(idsOf(doc)).toEqual([[], ["n"]]);
+    hook.unmount();
   });
 
-  it("does not wait for a step the host has wiped", () => {
-    const doc = createPages(["1", "2"]);
-    const macro = getMacroUndo(doc);
-    add(doc, "2", "b");
+  it("leaves a selection of the shapes that are still there", () => {
+    const hook = start(["1", "2"]);
+    const { doc, importJSON } = hook.now;
     add(doc, "1", "a");
-    clearAll(doc);
-    macro.undo();
-    macro.undo();
-    expect(macro.redoLabel).toBe("Draw");
-    doc.clearHistory();
-    expect(macro.redoLabel).toBe("Clear");
-  });
-
-  it("does nothing while the document is read-only, and tells one state as one object", () => {
-    const doc = createPages(["1", "2"]);
-    const macro = getMacroUndo(doc);
-    add(doc, "1", "a");
-    add(doc, "2", "b");
-    clearAll(doc);
-    expect(macro.getState()).toBe(macro.getState());
-    expect(getMacroUndo(doc)).toBe(macro);
-    doc.setReadOnly(true);
-    expect([macro.canUndo, macro.undo()]).toEqual([false, false]);
+    add(doc, "1", "b");
+    act(() => void doc.select(["a", "b"]));
+    run(() => importJSON(file({ 2: ["b"] }), { recordHistory: true }));
+    expect(doc.getSelection()).toEqual({ ids: ["b"], byPage: new Map([["2", ["b"]]]) });
+    hook.unmount();
   });
 });
