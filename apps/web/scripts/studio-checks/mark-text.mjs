@@ -243,10 +243,11 @@ async function pdfInLowWindow({ browser, url, picture, ok }) {
 }
 
 /**
- * The home page's contents row counts 01 to 09. The numbers are CSS counter content, which the page's scripts and the
- * accessibility names don't give, so the check proves the parts they come from: the row has a box and resets one
- * counter, each of its nine links steps it once and prints it, and nothing between them resets it. It takes a picture of
- * the row too.
+ * The home page's contents row counts its numbered sections from 01 upwards (10 on the current home copy). The numbers
+ * are CSS counter content, which the page's scripts and the accessibility names don't give, so the check proves the
+ * parts they come from: the row has a box and resets one counter, its links match the numbered section headings in
+ * order, each link steps the counter once and prints it, and nothing between them resets it. It takes a picture of the
+ * row too.
  */
 async function contentsRow({ browser, url, picture, ok }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -256,12 +257,15 @@ async function contentsRow({ browser, url, picture, ok }) {
     if (!nav) return null;
     const style = (element, pseudo) => getComputedStyle(element, pseudo);
     const links = [...nav.querySelectorAll("a")];
+    const sections = [...document.querySelectorAll("#memo :is(.ds-section, .ds-faq) > h2")].map((h) => h.id);
     const between = [...nav.querySelectorAll("*")];
     const box = nav.getBoundingClientRect();
     return {
       box: box.width > 0 && box.height > 0,
       reset: style(nav).counterReset,
       links: links.length,
+      sections: sections.length,
+      matchesSections: links.length === sections.length && links.every((a, i) => a.getAttribute("href") === `#${sections[i]}`),
       steps: [...new Set(links.map((a) => style(a).counterIncrement))],
       printed: links.every((a) => /counter\(ct, decimal-leading-zero\)/.test(style(a, "::before").content)),
       otherResets: between.filter((e) => style(e).counterReset !== "none").map((e) => e.tagName),
@@ -270,11 +274,12 @@ async function contentsRow({ browser, url, picture, ok }) {
   });
   if (row) await picture(page.locator(".ds-contents"), "contents-row");
   ok(
-    "contents row counts 01 to 09",
+    "contents row counts every section from 01",
     !!row &&
       row.box &&
       row.reset === "ct 0" &&
-      row.links === 9 &&
+      row.links > 1 &&
+      row.matchesSections &&
       row.steps.join() === "ct 1" &&
       row.printed &&
       row.otherResets.length === 0 &&
