@@ -14,7 +14,7 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sources { position: absolute; }
 /* The two faces of the page (src/layouts/Greeting.astro), whatever a rule below says about how they stand. */
-html:not(.got) .if-got, html.got .if-make, html:not(.js) .needs-js { display: none !important; }
+html:not(.got) .if-got, html.got .if-make, html:not(.js) .needs-js, html.js .if-bare { display: none !important; }
 @media (hover: hover) and (pointer: fine) { .touch { display: none; } } @media not ((hover: hover) and (pointer: fine)) { .mouse { display: none; } }
 
 /* ---------- the desk ---------- */
@@ -62,8 +62,9 @@ footer { padding: 0 0 16px; font-size: 13.5px; }
 .tag { position: absolute; z-index: 3; left: 50%; bottom: -34px; translate: -50% 0; display: flex; padding: 3px; border-radius: 15px; background: var(--coal); color: #fff; box-shadow: 0 3px 6px rgb(var(--shade) / 0.34), 0 8px 16px rgb(var(--shade) / 0.3); }
 .tag button { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px 0 10px; border: 0; border-radius: 12px; background: none; font: 600 15.5px/1 var(--hand); white-space: nowrap; transition: background-color 0.2s ease; } .tag button:hover { background: rgb(255 255 255 / 0.13); } .tag button[aria-expanded="true"] { background: rgb(255 255 255 / 0.2); } .tag svg { width: 20px; height: 20px; } .tag button:focus-visible { outline-offset: 1px; }
 .line { transition: opacity 0.2s ease; } .card:has(.wishes:not([inert])) .line { opacity: 0; }
-.wishes { position: absolute; z-index: 2; left: 50%; bottom: 17px; width: min(calc(100% - 20px), 480px); translate: -50% 0; display: grid; gap: 2px; padding: 8px; border-radius: 18px; background: #fff; box-shadow: 0 4px 10px rgb(18 10 50 / 0.24), 0 18px 44px rgb(18 10 50 / 0.42); transform-origin: 50% 100%; transition: opacity 0.22s ease, scale 0.32s var(--ease), translate 0.32s var(--ease), visibility 0s; }
-.wishes[inert] { opacity: 0; visibility: hidden; scale: 0.96; translate: -50% 12px; transition-delay: 0s, 0s, 0s, 0.3s; }
+.wishes { position: absolute; z-index: 2; left: 50%; bottom: 17px; width: min(calc(100% - 20px), 480px); translate: -50% 0; display: grid; gap: 2px; padding: 8px; border-radius: 18px; background: #fff; box-shadow: 0 4px 10px rgb(18 10 50 / 0.24), 0 18px 44px rgb(18 10 50 / 0.42); transform-origin: 50% 100%; transition: opacity 0.22s ease, scale 0.32s var(--ease), translate 0.32s var(--ease); }
+/* (Only closing waits with `visibility`: an open list has to be there at once, or it cannot take the focus.) */
+.wishes[inert] { opacity: 0; visibility: hidden; scale: 0.96; translate: -50% 12px; transition: opacity 0.22s ease, scale 0.32s var(--ease), translate 0.32s var(--ease), visibility 0s 0.3s; }
 .wish { display: grid; align-items: center; min-height: 44px; padding: 6px 14px; border: 0; border-radius: 11px; background: none; font: 600 16.5px/1.2 var(--hand); letter-spacing: -0.01em; text-align: left; white-space: pre-line; overflow-wrap: anywhere; text-wrap: balance; transition: background-color 0.15s ease; } .wish:hover { background: #f1efe9; } .wish[aria-current] { background: #ffe9a3; } .wish:focus-visible { outline-offset: -3px; } .wish[hidden] { display: none; }
 
 /* ---------- the pens: they lie in a tray beside the card, and the one in hand reaches over to it ---------- */
@@ -80,15 +81,18 @@ footer { padding: 0 0 16px; font-size: 13.5px; }
 
 /* ---------- sending ---------- */
 .acts { display: flex; gap: 12px; }
-.do { display: grid; place-items: center; height: 58px; padding: 0 26px; border: 0; border-radius: 16px; background: none; box-shadow: inset 0 0 0 2px currentColor; font: 600 21px/1 var(--hand); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; transition: translate 0.16s ease, box-shadow 0.16s ease, background-color 0.2s ease; } .do:not(.main):hover { background: rgb(var(--shade) / 0.2); }
-.do.main { min-width: 220px; background: var(--act); color: var(--act-text); box-shadow: 0 5px 0 var(--act-low), 0 12px 20px rgb(var(--shade) / 0.36); } .do.main:hover { translate: 0 -1px; box-shadow: 0 6px 0 var(--act-low), 0 15px 24px rgb(var(--shade) / 0.38); } .do.main:active { translate: 0 4px; box-shadow: 0 1px 0 var(--act-low), 0 4px 8px rgb(var(--shade) / 0.36); }
+.do { display: grid; place-items: center; height: 58px; padding: 0 26px; border: 0; border-radius: 16px; background: none; box-shadow: inset 0 0 0 2px currentColor; font: 600 21px/1 var(--hand); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; transition: box-shadow 0.16s ease, background-color 0.2s ease; } .do:not(.main):hover { background: rgb(var(--shade) / 0.2); }
+.do.main { min-width: 220px; background: var(--act); color: var(--act-text); box-shadow: 0 5px 0 var(--act-low), 0 12px 20px rgb(var(--shade) / 0.36); } .do.main:hover { box-shadow: 0 5px 0 var(--act-low), 0 16px 28px rgb(var(--shade) / 0.5); } .do.main:active { box-shadow: 0 1px 0 var(--act-low), inset 0 4px 0 var(--act-low), 0 4px 8px rgb(var(--shade) / 0.36); }
 .do > span { grid-area: 1 / 1; transition: opacity 0.2s ease; } .do .two, .do[data-done] .one { opacity: 0; } .do[data-done] .two { opacity: 1; } .do[data-idle] { visibility: hidden; }
-.said { min-height: 3em; margin-top: 17px; font-size: 15px; line-height: 1.45; text-wrap: pretty; } .said a { font-weight: 640; } .said[data-wrong] { font-weight: 640; } .said > * { animation: said 0.3s ease; } @keyframes said { from { opacity: 0; } }
+.said { height: 3em; margin-top: 17px; font-size: 15px; line-height: 1.45; text-wrap: pretty; } .said a { font-weight: 640; } .said[data-wrong] { font-weight: 640; } .said > * { animation: said 0.3s ease; } @keyframes said { from { opacity: 0; } }
 .bit { position: fixed; z-index: 3; width: 12px; height: 12px; pointer-events: none; }
 
 /* The card arrives. */
 html.got .card { animation: arrive 0.9s var(--ease) both; } @keyframes arrive { from { opacity: 0; translate: 0 40px; rotate: -5deg; } }
 html.got .desk { grid-template: ". card" 1fr "words card" auto "send card" auto ". card" 1fr / max(var(--left), 400px) auto; } html.got .send { margin-top: 28px; }
+
+/* A low window (a small laptop): the shelf gives way, so that all of it is in sight. */
+@media (min-width: 1020px) and (min-aspect-ratio: 11 / 10) and (max-height: 800px) { header { height: 52px; } .shelf { width: min(100%, 318px); gap: 10px 16px; margin: 18px 0 20px; } .name { margin-top: 5px; font-size: 14px; } .words p { margin-top: 8px; font-size: 16px; } .do { height: 54px; } .said { margin-top: 14px; font-size: 14.5px; } footer { padding-bottom: 12px; } }
 
 /* ---------- a narrow window: everything in one column, the card as wide as it may be ---------- */
 @media (max-width: 1019px), (max-aspect-ratio: 11 / 10) {
@@ -98,12 +102,12 @@ html.got .desk { grid-template: ". card" 1fr "words card" auto "send card" auto 
   .words, .send { text-align: center; } h1 { font-size: clamp(27px, 7.6vw, 44px); } .words p { margin: 6px auto 0; font-size: 15px; } html.make .words p { display: none; }
   .shelf { justify-self: stretch; display: flex; gap: 14px; margin: 0 -12px; padding: 6px 18px 2px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 0 18px; }
   .pick { flex: none; width: 76px; scroll-snap-align: start; } .pick:first-of-type { margin-left: auto; } .pick:last-of-type { margin-right: auto; } .mini { padding: 3px; border-radius: 7px; } .mini canvas { inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); } .name { margin-top: 5px; font-size: 12.5px; } .pick:has(:checked) .mini { box-shadow: 0 0 0 3px var(--pick), 0 4px 10px rgb(var(--shade) / 0.36); }
-  .card::before { rotate: 1.2deg; } html.make .line { padding-bottom: 7px; }
+  .card::before { rotate: 1.2deg; } html.make .line { padding-bottom: 7px; } .tag { bottom: -40px; }
   /* The pens stand in the tray, their nibs up. */
-  .tray { width: min(100%, 430px); margin: 48px 0 0; padding: 0; border-radius: 20px; }
+  .tray { width: min(100%, 430px); margin: 54px 0 0; padding: 0; border-radius: 20px; }
   .pens { justify-self: stretch; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: -14px; padding: 0 8px; height: 72px; clip-path: inset(-20px 0 0 0); } .pen { width: auto; height: 72px; } .pen svg { top: 16px; translate: -50% 0; rotate: 0deg; filter: drop-shadow(2px 2px 2px rgb(var(--shade) / 0.45)); } .pen:hover svg { transform: none; } .pen:has(:checked) svg { transform: translateY(-15px); }
   .more { flex-wrap: nowrap; justify-content: space-evenly; justify-self: stretch; width: auto; margin: 0; padding: 4px 10px; background: rgb(var(--shade) / 0.2); border-radius: 0 0 20px 20px; } .sizes { width: 144px; } .size { height: 44px; }
-  .acts { justify-content: center; flex-wrap: wrap; } .do.main { min-width: min(300px, 80vw); } .said { min-height: 1.45em; max-width: 30em; margin-inline: auto; }
+  .acts { justify-content: center; flex-wrap: wrap; } .do.main { min-width: min(300px, 80vw); } .said { max-width: 30em; margin-inline: auto; }
   html.got .send { margin-top: 0; } html.got .acts { gap: 10px; } html.got .do { min-width: 0; padding: 0 17px; font-size: 19px; }
 }
 @media (max-width: 350px) { .tag button { gap: 5px; padding: 0 10px 0 7px; font-size: 14px; } .wish { padding: 5px 10px; font-size: 15px; } }
