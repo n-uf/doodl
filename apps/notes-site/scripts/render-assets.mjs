@@ -57,8 +57,8 @@ async function icons(browser) {
   await writeFile(join(out, "favicon.ico"), ico(await Promise.all([16, 32, 48].map(async (size) => ({ size, png: await at(size) })))));
   await writeFile(join(out, "favicon-96.png"), await at(96));
   await writeFile(join(out, "favicon-192.png"), await at(192));
-  // iOS rounds the corners itself: a full square.
-  await writeFile(join(out, "apple-touch-icon.png"), await at(180, mark.replace('rx="7"', 'rx="0"')));
+  // iOS shows a full square, and rounds its corners itself: the doodle on a sheet of paper.
+  await writeFile(join(out, "apple-touch-icon.png"), await at(180, mark.replace(/>([\s\S]*)<\/svg>/, (_, doodle) => `><rect width="32" height="32" fill="#fff"/><g transform="translate(3.800 3.700) scale(.755)">${doodle}</g></svg>`)));
 }
 
 /** The home as it stands after the show: with less motion it is there at once, its three notes drawn and written. */
