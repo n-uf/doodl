@@ -19,7 +19,7 @@ import { isEditable } from "./editable-guard";
 import { hasNotesFragment, readAddonFragment, takeFragment } from "./fragment";
 import { HANDOFF } from "./handoff";
 import type { Handoff, WithHandoff } from "./handoff";
-import { icon } from "./icons";
+import { penIcon } from "./icon-pen";
 import { DEFAULT_TOGGLE_KEY, matches, parseCombo } from "./key-combo";
 import { LAZY_CSS } from "./lazy-css";
 import { createNotesDocument } from "./notes";
@@ -140,7 +140,7 @@ export function createLazy(options: LazyMountOptions, runtime: LazyRuntime): Laz
     title: toggleKey ? `Notes (${comboLabel(toggleKey, isApple())} to add one)` : "Notes",
     "aria-keyshortcuts": toggleKey ? ariaKeys(toggleKey) : null,
   });
-  pill.append(icon("pen"), "Notes");
+  pill.append(penIcon(), "Notes");
   /** What went wrong, read out as it is filled. */
   const problem = attrs(el("div", { className: "problem" }), { role: "alert" });
   const corner = el("div", { className: "corner" }, pill, problem);
