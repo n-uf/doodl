@@ -5,16 +5,18 @@ This guide is for **contributors** working on the `@n-uf/doodl*` packages.
 ## Repository layout
 
 ```
-packages/doodl/            Canvas drawing and annotation library
-packages/doodl-react/      React bindings
-packages/doodl-react-pdf/  PDF annotation components
-packages/doodl-go/         Ready-to-use UI shell
-packages/doodl-notes/      Notes on web pages (behaviour in detail: docs/behaviour.md)
-packages/doodl-notes-live/ Its add-on for real-time collaboration
+packages/doodl/            Canvas drawing and annotation library (_agent/architecture.md)
+packages/doodl-react/      React bindings (_agent/architecture.md)
+packages/doodl-react-pdf/  PDF annotation components (_agent/architecture.md)
+packages/doodl-go/         Ready-to-use UI shell (_agent/architecture.md)
+packages/doodl-notes/      Notes on web pages (_agent/architecture.md, docs/behaviour.md)
+packages/doodl-notes-live/ Its add-on for real-time collaboration (docs/behaviour.md)
 packages/doodl-notes-demo/ The hosted demo of the two (private)
 apps/web/                  Showcase / docs site
 apps/notes-site/           Product site of doodl-notes
-_agent/                    Contributor architecture notes
+apps/phone-pocket/         Framework-free phone preview helper for workspace sites (private)
+_agent/architecture.md     Repo-wide architecture, canonical v2.x glossary, budgets, and guide index
+_agent/                    Contributor architecture & policy notes
 ```
 
 ## Dev / test / build
@@ -33,9 +35,14 @@ pnpm build
 
 ## Tool definitions, shortcuts and toolbars
 
-- `TOOL_CONFIGS` in `packages/doodl/src/tools.ts` is the canonical shortcut table.
-  `ANNOTATION_TOOL_DEFINITIONS` (doodl-react) and `TOOL_DEFINITIONS` / `TOOL_KEYMAP`
-  (doodl-go) must use the same keys; tests in both packages check this.
+- Canonical core tools are authored with `defineTool` (`@n-uf/doodl`) and exported as
+  `selectTool` (`@n-uf/doodl`), `standardTools` / `drawingTools` and individual `*Tool`
+  definitions (`@n-uf/doodl/shapes`), and `textMarkupTool` / `textEraseTool`
+  (`@n-uf/doodl/text-layer`).
+- UI-free toolbar metadata (`ANNOTATION_TOOL_DEFINITIONS`) and the generic toolbar
+  adapter (`toToolItems()`, `isDrawTool()`, `DRAW_TOOL_ICONS`, `ToolItemLike`) live in
+  `@n-uf/doodl-react` and `@n-uf/doodl-react/tool-items`, keeping tool ids and shortcuts
+  aligned with the core tools.
 - Generic toolbars (for example `ToolToolbar` from `@n-uf/harbuz`) render
   `toToolItems()` from `@n-uf/doodl-react/tool-items`:
 
@@ -46,8 +53,11 @@ pnpm build
   doodl does not depend on `@n-uf/angiospermae`, `@n-uf/harbuz` or `@n-uf/kavun`, and
   they do not depend on doodl: `ToolItemLike` is a local structural twin of their
   `ToolItem`. Do not add an import in either direction.
-- The adapter and its icons (`DRAW_TOOL_ICONS`) live in doodl-react. Keep
-  `@n-uf/doodl` minimal: no UI code or new dependencies there.
+- The adapter and its icons (`DRAW_TOOL_ICONS`) live in `@n-uf/doodl-react`. Keep
+  `@n-uf/doodl` minimal: no UI code or runtime dependencies there.
+- Keep `COLLISION_ALLOWLIST = []` in `scripts/api-report.mjs` (re-export shared
+  declarations verbatim so `api.txt` records `<- @n-uf/x`), and run
+  `node scripts/api-report.mjs --all` after any export change.
 
 ## Versioning
 
