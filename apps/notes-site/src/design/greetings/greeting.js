@@ -158,7 +158,7 @@ async function make() {
   function state() {
     const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); clear.disabled = !shapes.length; hint.toggleAttribute("data-off", shapes.length > 0 || drawing.size > 0);
     reset.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
-    ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i)))); unlabel();
+    ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i))));
     for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } tint(mini.svg, papers.get(id)); }
   }
   // (A stroke is in the document a moment before it is over, and until then nothing can be undone.)
@@ -169,7 +169,7 @@ async function make() {
 
   /* What is kept: only what was changed here, so that a second window with this page keeps what is made there. */
   let saving = 0;
-  function keep() { clearTimeout(saving); saving = setTimeout(save, 300); }
+  function keep() { unlabel(); clearTimeout(saving); saving = setTimeout(save, 300); }
   function save() {
     if (!saving) return;
     clearTimeout(saving); saving = 0;

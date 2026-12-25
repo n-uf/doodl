@@ -218,6 +218,9 @@ for (const greeting of GREETINGS) {
     assert.equal(await page.evaluate(() => window.copied.length), 0); assert.equal(await page.locator("#said a").count(), 0);
     await page.evaluate(() => { window.refusal = "NotAllowedError"; }); await page.locator("#send").tap();
     await page.waitForFunction(() => window.copied.length === 1);
+    // A phone that takes too long over a GIF wants a second press for its menu: the button says so until the card is another one.
+    await page.evaluate(() => { Object.defineProperty(navigator, "canShare", { value: () => true }); }); const gif = page.locator(".acts.if-make [data-film]"); await gif.tap(); await gif.getByText("Save").waitFor({ timeout: 60_000 });
+    await page.locator("h1").tap(); await settle(page); assert.equal(await gif.innerText(), "Save"); await page.locator("#sign").tap(); await page.fill("#name", "Mia"); assert.equal(await gif.innerText(), "GIF");
     assert.deepEqual(errors, []);
     await context.close();
   }, ENGINE !== "chromium" && "touches are sent through Chromium's own protocol");
@@ -567,7 +570,7 @@ for (const greeting of GREETINGS) {
     assert.ok(await page.locator("h1").isVisible());
     assert.ok(await page.locator("#picture").isVisible());
     assert.ok(await page.getByText("Drawing needs JavaScript").isVisible());
-    assert.equal(await page.locator("button:visible, label:visible").count(), 0);
+    assert.equal(await page.locator("button:visible, label:visible, #said:visible").count(), 0);
     await context.close();
   });
 }
