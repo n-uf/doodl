@@ -1,0 +1,6 @@
+/* What the real site's /install/ needs beyond its sketch's own rules (the home's is real.css). */
+
+/* Without the packages on npm the card has one way only, so no row of choices: without this the narrow card held that
+   row open and empty above the code. The line that says where the tag goes heads the card, or follows it where narrow. */
+.card .get-card.one-way { grid-template: "next" var(--get-row) "field" minmax(0, 1fr) / minmax(0, 1fr); }
+@container (max-width: 469px) { .card .get-card.one-way { grid-template: "field" minmax(0, 1fr) "next" 20px / minmax(0, 1fr); } }

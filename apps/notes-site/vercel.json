@@ -4,5 +4,16 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm --filter doodl-notes-site build",
   "outputDirectory": "dist",
-  "trailingSlash": true
+  "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in main|develop|promote/*|release/*) exit 1 ;; *) exit 0 ;; esac",
+  "trailingSlash": true,
+  "headers": [
+    { "source": "/_design/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(doodl-notes.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+  ],
+  "redirects": [
+    { "source": "/live", "destination": "/#live-sharing", "permanent": true },
+    { "source": "/live/", "destination": "/#live-sharing", "permanent": true },
+    { "source": "/demo", "destination": "/", "permanent": true },
+    { "source": "/demo/", "destination": "/", "permanent": true }
+  ]
 }

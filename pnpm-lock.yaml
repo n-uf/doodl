@@ -39,9 +39,18 @@ importers:
         specifier: ^7.5.2
         version: 7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
     devDependencies:
-      '@n-uf/doodl-notes-demo':
+      '@n-uf/doodl-notes':
         specifier: workspace:*
-        version: link:../../packages/doodl-notes-demo
+        version: link:../../packages/doodl-notes
+      '@n-uf/doodl-notes-live':
+        specifier: workspace:*
+        version: link:../../packages/doodl-notes-live
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      playwright:
+        specifier: ^1.58.2
+        version: 1.58.2
 
   apps/phone-pocket:
     dependencies:

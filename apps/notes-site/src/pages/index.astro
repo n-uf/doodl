@@ -1,106 +1,18 @@
 ---
-// The copy is the SEO hub's final words (2026-12-20; the free-to-use line 2026-12-22). Every claim is from the libraries hub's facts file (2026-12-19,
-// Live wording 2026-12-21) or packages/doodl-notes*/README.md on develop.
-// Main keyword: "website annotation tool". Never on this site: "open source" as a claim, "private", "secure".
-import Ext from "../components/Ext.astro";
-import Faq from "../components/Faq.astro";
-import Note from "../components/Note.astro";
-import Snippet from "../components/Snippet.astro";
-import Site from "../layouts/Site.astro";
+// The home is the design in src/design/home/ (the sketch's own files); src/design/port.ts says what is changed in it.
+// The words are the SEO hub's final ones (texts-final.md). Never on this site: "private", "secure", "serverless".
+import Page from "../layouts/Page.astro";
 import { HOME_FAQ } from "../data/faq";
 import { HOME } from "../data/pages";
 import { homeSchema } from "../data/schema";
-import { REPO_URL } from "../data/site.mjs";
+import { PACKAGES_ON_NPM } from "../data/site.mjs";
+import { address } from "../design/built";
+import { homePage } from "../design/port";
+import source from "../design/home/index.html?raw";
+import css from "../design/home/home.css?inline";
+import real from "../design/real.css?inline";
 
-const tag = `<script src="/doodl-notes.js"></script>`;
+const { head, siteCss, body } = homePage(source, { packages: PACKAGES_ON_NPM, faq: HOME_FAQ, address });
 ---
 
-<Site title={HOME.title} description={HOME.description} path={HOME.path} schema={homeSchema(HOME_FAQ)}>
-  <section class="row">
-    <div class="text">
-      <h1>A website annotation tool you embed with <span data-n="1"><span class="hl">one script tag</span></span></h1>
-      <p class="lead">Add doodl-notes to a page you run, press <kbd>Alt+Shift+D</kbd> and draw on the live page. The mark is the note: a comment box opens beside it and saves as you type. When you are done, copy every note for your AI coding agent.</p>
-      <p class="actions"><a class="button" href="/demo/">Try the demo</a><a class="button plain" href="/install/">Add it to your site</a></p>
-      <p class="quiet">doodl-notes is free to use. There is no account to make and no hosted service to sign up for.</p>
-    </div>
-    <div class="notes">
-      <Note n={1} color="yellow">
-        <Snippet code={tag} lang="html" />
-        <p>The drawing engine is in the same file. Nothing else to load.</p>
-      </Note>
-    </div>
-  </section>
-
-  <figure class="shot">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="/img/demo-dark.webp" />
-      <img src="/img/demo-light.webp" width="1440" height="810" alt="A sample page with an open note, the notes list and the dock" fetchpriority="high" />
-    </picture>
-    <figcaption>The demo page with its example notes. Note 3 is open, and the notes list is open above the dock.</figcaption>
-  </figure>
-
-  <section class="row">
-    <div class="text">
-      <h2>Draw on the page, then type</h2>
-      <p>Pick Highlight for text, or Box, Oval and Pen for anything else, in six colours. Each mark gets a numbered pin. Move it, resize it, recolour it, or undo it.</p>
-      <p>The notes list shows every note on the page with its number and the start of its comment. “Show note text” puts the comments on the page itself. Drag the <span class="oval" data-n="2">dock</span> wherever it is out of your way, or fold it to a thin strip.</p>
-    </div>
-    <div class="notes">
-      <Note n={2} color="blue"><p>The small bar with the buttons. It snaps to corners, stands up at a side edge and has a dark mode.</p></Note>
-    </div>
-  </section>
-
-  <section class="row">
-    <div class="text">
-      <h2>Notes find their place again</h2>
-      <p>doodl-notes saves the notes in the browser, one set for each page path. After a reload it looks for each note by its text, its element and its position, so notes survive small page changes.</p>
-      <p>A note it can't find is <span class="pen" data-n="3">not thrown away</span>. The notes list marks it, and it still goes into the brief for your agent.</p>
-    </div>
-    <div class="notes">
-      <Note n={3} color="purple"><p>Move its mark to where it belongs, and the note is tied to the page again.</p></Note>
-    </div>
-  </section>
-
-  <section class="row">
-    <div class="text">
-      <h2>Copy for agent</h2>
-      <p>One button turns the page's notes into a Markdown brief for an AI coding agent. For each note it gives:</p>
-      <ul>
-        <li>your comment, and what you drew</li>
-        <li>the element and its CSS selector</li>
-        <li>the selected text and the text nearby</li>
-        <li>whether the note was found again on the page</li>
-      </ul>
-      <p>The notes are attached as JSON. You can also save the brief as a <code>.md</code> file.</p>
-    </div>
-  </section>
-
-  <section class="row">
-    <div class="text">
-      <h2>Share the notes</h2>
-      <ul>
-        <li><strong>A share link</strong> carries the notes inside the link. It opens on any page that has doodl-notes, and anyone who has the link can see the notes.</li>
-        <li><strong>A notes file</strong> (<code>.json</code>) can be downloaded and imported again.</li>
-        <li><strong>A Live session</strong> puts several people on the same page's notes at once. <a href="/live/">How Live sharing works</a></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="row">
-    <div class="text">
-      <h2>What it doesn't do</h2>
-      <ul>
-        <li>It runs in <span class="hl" data-n="4">desktop browsers only</span>.</li>
-        <li>It has no accounts, tickets or inbox. If you need a website annotation tool that collects client feedback, this is not it. <Ext href="https://doodl.n-uf.com/blog/how-to-annotate-a-website">How to annotate a website</Ext> compares other ways.</li>
-        <li>It is not a browser extension. For a page you don't run, the “Use on another site” add-on copies a script to run from the browser's developer tools.</li>
-        <li>Its API and notes format are marked “Not yet stable”, so a new version may break things.</li>
-      </ul>
-      <p>doodl-notes is source-available under PolyForm Perimeter 1.0.1 and free to use in your own sites and apps. It is not on npm yet. The code is in <Ext href={REPO_URL}>n-uf/doodl on GitHub</Ext>.</p>
-    </div>
-    <div class="notes">
-      <Note n={4} color="yellow"><p>Drawing needs a mouse or trackpad.</p></Note>
-    </div>
-  </section>
-
-  <div class="row"><Faq items={HOME_FAQ} /></div>
-</Site>
+<Page title={HOME.title} description={HOME.description} path={HOME.path} schema={homeSchema(HOME_FAQ)} head={head} css={css + real} siteCss={siteCss} body={body} />

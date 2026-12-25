@@ -2,7 +2,7 @@
   "name": "@n-uf/doodl-notes-demo",
   "version": "26.11.1",
   "private": true,
-  "description": "The hosted demo of doodl-notes: a sample page with the overlay, live sharing and \"Use on another site\", as a static folder (never published).",
+  "description": "A demo of doodl-notes: a sample page with the overlay, live sharing and \"Use on another site\", as a static folder (never published).",
   "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
   "repository": {
     "type": "git",

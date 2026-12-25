@@ -1,5 +1,5 @@
 // Structured data (JSON-LD). Every page carries the n-uf Organization node itself, not only a reference to it.
-import { LICENSE_URL, ORG, REPO_URL, SITE_NAME, SITE_URL } from "./site.mjs";
+import { LICENSE_URL, NPM_PACKAGES, ORG, PACKAGES_ON_NPM, REPO_URL, SITE_NAME, SITE_URL } from "./site.mjs";
 import type { Question } from "./faq";
 import { HOME, urlOf, type PageInfo } from "./pages";
 
@@ -15,8 +15,9 @@ const webSite = {
   publisher: orgRef,
 };
 
-/** No version, npm address or release date: none of them exists yet. */
+/** No version or release date; the npm pages only once the packages are there. */
 const software = {
+  ...(PACKAGES_ON_NPM ? { sameAs: NPM_PACKAGES.map((name) => `https://www.npmjs.com/package/${name}`) } : {}),
   "@type": "SoftwareSourceCode",
   "@id": `${SITE_URL}/#software`,
   name: SITE_NAME,

@@ -8,7 +8,10 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default defineConfig([
-  globalIgnores(["**/dist/**", "**/node_modules/**", "**/.next/**", "**/.turbo/**", "**/coverage/**", "**/next-env.d.ts", "**/.astro/**", "apps/notes-site/public/demo/**"]),
+  globalIgnores(["**/dist/**", "**/node_modules/**", "**/.next/**", "**/.turbo/**", "**/coverage/**", "**/next-env.d.ts", "**/.astro/**",
+    // doodl-notes-site: the two pages' scripts as their design sketches have them (kept close, so a later copy is cheap),
+    // and what its build writes into public/.
+    "apps/notes-site/src/design/*/*.js", "apps/notes-site/public/**"]),
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   js.configs.recommended,
 
@@ -62,6 +65,6 @@ export default defineConfig([
     languageOptions: { globals: { ...globals.node } },
   },
   // These scripts' page.evaluate callbacks run in the browser.
-  { files: ["packages/doodl/scripts/capture-text-fixtures.mjs", "packages/doodl-notes*/scripts/*.mjs"], languageOptions: { globals: { ...globals.browser } } },
+  { files: ["packages/doodl/scripts/capture-text-fixtures.mjs", "packages/doodl-notes*/scripts/*.mjs", "apps/notes-site/e2e/*.mjs", "apps/notes-site/scripts/render-assets.mjs"], languageOptions: { globals: { ...globals.browser } } },
   { files: ["**/*.cjs"], languageOptions: { sourceType: "commonjs", globals: { ...globals.node } } },
 ]);

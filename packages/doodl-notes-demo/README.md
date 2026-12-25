@@ -3,22 +3,17 @@
 The hosted demo of `@n-uf/doodl-notes`: a made-up product page (Quillfern) with the notes overlay, live sharing and
 "Use on another site" on it, and a "Load example notes" button. Private, never published.
 
-The output is a static folder, `dist/`, that the site copies into its `public/demo/` at build time. Every address in
-the page is relative, so the folder works under any base path and from a plain static server.
+The output is a static folder, `dist/`. Every address in the page is relative, so the folder works under any base path
+that ends in a slash and from a plain static server. The product site no longer serves it (its home has the
+demonstration, and `/demo/` redirects there); the page stays as a sample to try the tool on, and for its browser test.
 
-**The trailing slash is a rule, not a hint.** The page must be reached as `/demo/`: the site has to link `/demo/` and
-redirect `/demo` to `/demo/`. From `/demo` (no slash) the browser resolves `./styles.css`, `./doodl-notes.js` and
-`./example-notes.json` against the root, and the page loses its styles and scripts.
-
-The page carries one `<!-- site-head -->` marker inside `<head>`, where the site injects its own tags
-(canonical, robots, social cards, favicon, analytics); the package adds none of those. A second marker,
-`<!-- site-home -->` at the top of the strip, is where the site puts its link back to the home page (class `strip-home`,
-styled here). On any other address the page shows no such link.
+The `<!-- site-head -->` and `<!-- site-home -->` markers are where a host can put its own head tags and a link back to
+its home page (class `strip-home`, styled here).
 
 ```sh
 pnpm --filter @n-uf/doodl-notes-demo build                      # writes dist/ (no other build needed first)
 pnpm --filter @n-uf/doodl-notes-demo serve                      # builds, serves dist on a free port from 5350 (alias: try)
-pnpm --filter @n-uf/doodl-notes-demo serve -- --base /demo/     # the same, under a base path, as the site serves it
+pnpm --filter @n-uf/doodl-notes-demo serve -- --base /demo/     # the same, under a base path
 pnpm --filter @n-uf/doodl-notes-demo typecheck
 pnpm --filter @n-uf/doodl-notes-demo test:e2e                   # builds, serves and uses the page in headless Chromium
 ```

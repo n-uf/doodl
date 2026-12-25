@@ -1,0 +1,60 @@
+---
+// The frame of every page: the head. What a page looks like comes with it (its body and its rules, from src/design/).
+import { urlOf } from "../data/pages";
+import { ANALYTICS_INLINE, ANALYTICS_SRC, ICONS, SHARE_IMAGE, SITE_NAME, jsonLd } from "../data/site.mjs";
+
+interface Props {
+  title: string;
+  description: string;
+  /** the page's own path, with its trailing slash; without one (the 404) the page is kept out of search */
+  path?: string;
+  schema?: object[];
+  /** script elements that have to run before anything is drawn (src/design/port.ts) */
+  head?: string;
+  css: string;
+  /** rules that a page's script reads again, by the id "site-css" */
+  siteCss?: string;
+  body: string;
+  /** /install/: the tool has the sides as its own option, so the sketch's stand-in for them stays off */
+  toolSides?: boolean;
+}
+const { title, description, path, schema = [], head, css, siteCss, body, toolSides } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en" data-tool-sides={toolSides ? "on" : undefined}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content={path ? "index, follow" : "noindex"} />
+    {path && <link rel="canonical" href={urlOf(path)} />}
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f8f9fc" />
+    {ICONS.map((icon) => <link {...icon} />)}
+    <link rel="sitemap" href="/sitemap.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {path && <meta property="og:url" content={urlOf(path)} />}
+    <meta property="og:image" content={SHARE_IMAGE.url} />
+    <meta property="og:image:width" content={String(SHARE_IMAGE.width)} />
+    <meta property="og:image:height" content={String(SHARE_IMAGE.height)} />
+    <meta property="og:image:alt" content={SHARE_IMAGE.alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={SHARE_IMAGE.url} />
+    {schema.map((data) => <script is:inline type="application/ld+json" set:html={jsonLd(data)} />)}
+    <script is:inline set:html={ANALYTICS_INLINE} />
+    <script is:inline defer src={ANALYTICS_SRC}></script>
+    <Fragment set:html={head} />
+    <style is:inline set:html={css}></style>
+    {siteCss && <style is:inline id="site-css" set:html={siteCss}></style>}
+  </head>
+  <body>
+    <Fragment set:html={body} />
+  </body>
+</html>
