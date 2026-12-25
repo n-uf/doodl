@@ -126,6 +126,8 @@ A (51 words): No. Marks are shapes stored as JSON in page coordinates and drawn 
 
 Install `@n-uf/doodl` from npm, pin the exact version, and start with the [documentation](/docs). Source and issues are on [GitHub](https://github.com/n-uf/doodl).
 
+See it in use: [doodl-notes, a website annotation tool](https://doodl-notes.n-uf.com/) built on doodl.
+
 ```bash
 pnpm add @n-uf/doodl@27.1.0
 ```

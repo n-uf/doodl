@@ -9,6 +9,14 @@ describe("inline code breaks", () => {
     expect(codeParts("https://example.com/a")).toEqual(["https://example.com/", "a"]);
   });
 
+  it("cuts a call inside a call, and no other arguments", () => {
+    expect(codeParts("JSON.stringify(serializeState(doc))")).toEqual(["JSON.stringify(", "serializeState(doc))"]);
+    expect(codeParts("serializeState(createFromShapes(shapes))")).toEqual(["serializeState(", "createFromShapes(shapes))"]);
+    for (const whole of ["createDoodl(canvas)", "getShapes()", "createRectShape(x, y, width, height)", "getAnnotationDisplayInfo(shape.type)"]) {
+      expect(codeParts(whole)).toEqual([whole]);
+    }
+  });
+
   it("leaves tags whole", () => {
     expect(codeParts("<Doodl />")).toEqual(["<Doodl />"]);
     expect(codeParts("</script>")).toEqual(["</script>"]);
