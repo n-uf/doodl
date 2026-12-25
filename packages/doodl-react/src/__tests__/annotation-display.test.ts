@@ -1,7 +1,14 @@
 import { createLine, createRect, createTextMarkup } from "@n-uf/doodl/shapes";
-import { createAnnotationTools } from "@n-uf/doodl-react";
 import { describe, expect, it } from "vitest";
-import { ANNOTATION_TYPE_ICONS, ANNOTATION_TYPE_LABELS, ANNOTATION_TYPE_ORDER, compareAnnotationTypes, getAnnotationDisplayInfo, getAnnotationType } from "./annotation-display";
+import {
+  ANNOTATION_TYPE_ICONS,
+  ANNOTATION_TYPE_LABELS,
+  ANNOTATION_TYPE_ORDER,
+  compareAnnotationTypes,
+  createAnnotationTools,
+  getAnnotationDisplayInfo,
+  getAnnotationType,
+} from "..";
 
 const points = { start: { x: 0, y: 0 }, end: { x: 1, y: 1 } };
 
