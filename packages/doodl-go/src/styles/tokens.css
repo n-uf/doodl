@@ -1,0 +1,92 @@
+@layer theme, base, doodl-go.tokens, doodl-go.base, doodl-go.blocks, doodl-go.pdf, components, utilities;
+
+/* Folio's custom properties. styles.css carries the same block; a test keeps the two equal. */
+@layer doodl-go.tokens {
+  :where(.dg-root) {
+    --dg-font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif;
+    --dg-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --dg-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --dg-fast: 140ms;
+    --dg-mid: 240ms;
+    --dg-ease: cubic-bezier(.2,.7,.2,1);
+
+    color-scheme: light;
+    --dg-desk: #dfdcd5;
+    --dg-chrome: #efede8;
+    --dg-panel: #f7f5f1;
+    --dg-field: #ffffff;
+    --dg-paper: #fffefa;
+    --dg-ink: #1e1d1b;
+    --dg-ink2: #4f4b45;
+    --dg-ink3: #5f5a52;
+    --dg-hair: #cfcac0;
+    --dg-edge: #7b766f;
+    --dg-accent: #1f4f91;
+    --dg-on-accent: #ffffff;
+    --dg-soft: #dde5f0;
+    --dg-danger: #a02a24;
+    --dg-ok: #1f6a4e;
+    --dg-hover: rgb(30 29 27 / .07);
+    --dg-lift: 0 10px 28px -14px rgb(30 29 27 / .45);
+    --dg-quote-bg: transparent;
+    --dg-tint-mix: 40%;
+    --dg-leader: var(--dg-accent);
+    --dg-tool-lift: 0%;
+  }
+  .dg-root[data-dg-theme="dark"] {
+    color-scheme: dark;
+    --dg-desk: #121518;
+    --dg-chrome: #1b1f23;
+    --dg-panel: #20252a;
+    --dg-field: #15191c;
+    --dg-paper: #e3dfd6;
+    --dg-ink: #eceae4;
+    --dg-ink2: #bfbdb6;
+    --dg-ink3: #a8a7a1;
+    --dg-hair: #343b42;
+    --dg-edge: #838b94;
+    --dg-accent: #9fc0ee;
+    --dg-on-accent: #10161e;
+    --dg-soft: #2a3a4f;
+    --dg-danger: #f2a097;
+    --dg-ok: #8fd0b0;
+    --dg-hover: rgb(236 234 228 / .08);
+    --dg-lift: 0 12px 30px -12px rgb(0 0 0 / .8);
+    --dg-quote-bg: var(--dg-paper);
+    --dg-tint-mix: 24%;
+    --dg-leader: #457ac2;
+    --dg-tool-lift: 48%;
+  }
+  @media (prefers-color-scheme: dark) {
+    .dg-root[data-dg-theme="system"] {
+      color-scheme: dark;
+      --dg-desk: #121518;
+      --dg-chrome: #1b1f23;
+      --dg-panel: #20252a;
+      --dg-field: #15191c;
+      --dg-paper: #e3dfd6;
+      --dg-ink: #eceae4;
+      --dg-ink2: #bfbdb6;
+      --dg-ink3: #a8a7a1;
+      --dg-hair: #343b42;
+      --dg-edge: #838b94;
+      --dg-accent: #9fc0ee;
+      --dg-on-accent: #10161e;
+      --dg-soft: #2a3a4f;
+      --dg-danger: #f2a097;
+      --dg-ok: #8fd0b0;
+      --dg-hover: rgb(236 234 228 / .08);
+      --dg-lift: 0 12px 30px -12px rgb(0 0 0 / .8);
+      --dg-quote-bg: var(--dg-paper);
+      --dg-tint-mix: 24%;
+      --dg-leader: #457ac2;
+      --dg-tool-lift: 48%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :where(.dg-root) {
+      --dg-fast: 0ms;
+      --dg-mid: 0ms;
+    }
+  }
+}

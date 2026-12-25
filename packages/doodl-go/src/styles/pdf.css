@@ -1,0 +1,65 @@
+@layer theme, base, doodl-go.tokens, doodl-go.base, doodl-go.blocks, doodl-go.pdf, components, utilities;
+
+/* PDF mode only, beside styles.css: buttons, .dg-scroll, .dg-paper, .dg-float and dg-in are there. */
+@layer doodl-go.pdf {
+  /* react-pdf warns without it */
+  :root { --react-pdf-text-layer: 1; }
+  .dg-pdf-pages { display: grid; justify-items: center; gap: 22px; width: max-content; min-width: 100%; padding: 24px 28px 40px; }
+  .dg-pdf-pages[data-dg-view="single"] { min-height: 100%; align-content: center; }
+  .dg-pdf-page-number { margin-top: 7px; text-align: center; color: var(--dg-ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* pdf.js paints white: multiplied, it takes the colour of the paper under it */
+  .dg-paper .react-pdf__Page { background: none !important; }
+  .dg-paper .react-pdf__Page__canvas { mix-blend-mode: multiply; }
+
+  /* Clear, selectable words over the canvas. pdf.js 5 and 6 set the variables; the size and the transform
+     share the browser's minimum font size, as in react-pdf's own sheet, so either sheet may win. */
+  .dg-root .textLayer { position: absolute; inset: 0; z-index: 0; overflow: clip; text-align: initial; line-height: 1; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; }
+  .dg-root .textLayer :is(span, br) { position: absolute; margin: 0; white-space: pre; color: transparent; -webkit-text-fill-color: transparent; cursor: inherit; transform-origin: 0 0; }
+  .dg-root .textLayer > :not(.markedContent),
+  .dg-root .textLayer .markedContent span:not(.markedContent) {
+    z-index: 1;
+    font-size: calc(var(--total-scale-factor, 1) * var(--min-font-size, 1) * var(--font-height, 0px));
+    transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size, 1)));
+  }
+  .dg-root .textLayer .markedContent { display: contents; }
+  .dg-root .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; transform: none; cursor: inherit; user-select: none; }
+  .dg-root .textLayer.selecting .endOfContent { top: 0; }
+  .dg-root .textLayer ::selection { background: rgb(31 79 145 / .28); }
+  .dg-root .textLayer br::selection { background: none; }
+  .dg-root .textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+  .dg-root .textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+  .dg-root .textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+
+  /* PdfControls: fixed widths, so a new number moves nothing */
+  .dg-page-input { width: max(36px, var(--dg-hit)); padding: 0 2px; text-align: center; font-variant-numeric: tabular-nums; }
+  .dg-page-count { padding: 0 4px 0 6px; color: var(--dg-ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dg-zoom-value { width: 52px; padding: 0; font-variant-numeric: tabular-nums; }
+  .dg-fit { width: 86px; padding: 0 0 0 10px; justify-content: flex-start; }
+  .dg-led { flex: none; width: 7px; height: 7px; border: 1px solid var(--dg-edge); border-radius: 50%; transition: background-color var(--dg-fast), border-color var(--dg-fast); }
+  [data-dg-on="true"] > .dg-led { background: var(--dg-ok); border-color: var(--dg-ok); }
+
+  /* PdfFindBar */
+  .dg-find { z-index: 6; top: 10px; right: 16px; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 20px); padding: 5px; }
+  .dg-find-input { flex: 0 1 190px; width: 190px; }
+  .dg-find-count { flex: none; width: 66px; text-align: center; color: var(--dg-ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dg-find-match { position: absolute; background: #cfe0f4; mix-blend-mode: multiply; pointer-events: none; }
+  .dg-find-match[data-dg-active="true"] { background: #f6a65b; box-shadow: 0 0 0 1px #7a3d0c; }
+
+  /* Empty, loading, error */
+  .dg-state { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; overflow: auto; text-align: center; background: var(--dg-desk); animation: dg-in var(--dg-mid) var(--dg-ease); }
+  .dg-state-title { max-width: 22em; font: 500 22px/1.25 var(--dg-font-serif); text-wrap: balance; }
+  .dg-state-text { max-width: 44ch; color: var(--dg-ink2); }
+  .dg-progress { width: 180px; height: 2px; overflow: hidden; background: var(--dg-hair); }
+  .dg-progress::after { content: ""; display: block; width: 40%; height: 100%; background: var(--dg-accent); animation: dg-run 1.1s infinite var(--dg-ease); }
+  @keyframes dg-run { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+
+  @container dg-studio (width < 560px) {
+    .dg-pdf-pages { gap: 14px; padding: 10px 8px 24px; }
+    .dg-find { left: 8px; right: 8px; max-width: none; }
+    .dg-find-input { flex: 1; width: 0; }
+    .dg-find-count { width: 58px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dg-progress::after { width: 100%; animation: none; }
+  }
+}

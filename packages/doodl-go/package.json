@@ -34,20 +34,52 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs",
       "require": "./dist/index.cjs"
+    },
+    "./headless": {
+      "@n-uf/source": "./src/headless/index.ts",
+      "types": "./dist/headless.d.ts",
+      "import": "./dist/headless.mjs",
+      "require": "./dist/headless.cjs"
+    },
+    "./blocks": {
+      "@n-uf/source": "./src/blocks/index.ts",
+      "types": "./dist/blocks.d.ts",
+      "import": "./dist/blocks.mjs",
+      "require": "./dist/blocks.cjs"
+    },
+    "./pdf": {
+      "@n-uf/source": "./src/pdf/index.ts",
+      "types": "./dist/pdf.d.ts",
+      "import": "./dist/pdf.mjs",
+      "require": "./dist/pdf.cjs"
+    },
+    "./styles.css": {
+      "@n-uf/source": "./src/styles/styles.css",
+      "default": "./dist/styles.css"
+    },
+    "./tokens.css": {
+      "@n-uf/source": "./src/styles/tokens.css",
+      "default": "./dist/tokens.css"
+    },
+    "./pdf.css": {
+      "@n-uf/source": "./src/styles/pdf.css",
+      "default": "./dist/pdf.css"
     }
   },
   "files": [
     "dist",
     "CHANGELOG.md"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "scripts": {
     "build": "tsup",
     "check": "pnpm typecheck",
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
     "lint": "eslint .",
-    "test": "node ../../scripts/api-report.mjs && vitest run --passWithNoTests",
+    "test": "node ../../scripts/api-report.mjs && node ../../scripts/readme-check.mjs && vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
