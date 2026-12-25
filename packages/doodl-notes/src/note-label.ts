@@ -17,7 +17,7 @@
  *   field of the overlay (`guardKeys`), and the overlay counts it as a field (`LabelHooks.editing`).
  * - A shared (read-only) note's text is shown and takes no press.
  * - The text has a thin halo in the colour of the page behind it (`label-halo.ts`; `--halo` on the text, a
- *   `text-shadow` in `overlay-css.ts`), so it reads over the page's own text. It takes no room, and the edit field
+ *   `text-shadow` in `overlay.css`), so it reads over the page's own text. It takes no room, and the edit field
  *   inherits it. A text is marked when it is placed or measured, and `halos` reads the page for all the marked ones
  *   together (every read, then every write: one layout, not one per text); `halos(true)` does every text again (the
  *   layer calls it when the page's theme changes).
