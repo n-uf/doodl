@@ -1,5 +1,6 @@
-// On its own on purpose: doodl-notes takes this file and the index, and nothing of search, binding or markup.
+// On its own on purpose: who only extracts takes this file, the boxes and the index, and nothing of search, binding or markup.
 import type { BaseShape, Bounds, ExtractTextOptions, OrientedBox, Point, Schema, ShapeDef, TextLayerIndex } from "../contracts";
+import { middle, onOneLine, sharedHeight, sharedWidth } from "./rects";
 import { hasVisualTextGap } from "./text-layer-index";
 
 /** What text is taken from. */
@@ -31,12 +32,7 @@ interface Word {
 }
 
 const isBlank = (text: string): boolean => !/\S/.test(text);
-const middle = ({ x, y, width, height }: Bounds): Point => ({ x: x + width / 2, y: y + height / 2 });
-/** By how much two boxes share the vertical; negative when they are apart. */
-const sharedHeight = (a: Bounds, b: Bounds): number => Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-const sharedWidth = (a: Bounds, b: Bounds): number => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
 const meet = (a: Bounds, b: Bounds): boolean => sharedWidth(a, b) > 0 && sharedHeight(a, b) > 0;
-const onOneLine = (a: Bounds, b: Bounds): boolean => sharedHeight(a, b) >= Math.min(a.height, b.height) / 2;
 
 /** The characters of the nodes that the area reaches, measured; with `wholeWords` also the rest of a word that is cut into several nodes. */
 const readGlyphs = (index: TextLayerIndex, { bounds, reach = bounds }: TextArea, wholeWords: boolean): Glyph[] => {
