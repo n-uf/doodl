@@ -70,13 +70,39 @@ describe("the Dark mode switch", () => {
         const calls = { add: 0, remove: 0 };
         (window as unknown as { mediaCalls: typeof calls }).mediaCalls = calls;
         const real = window.matchMedia.bind(window);
+        const ids = new WeakMap<object, number>();
+        let next = 1;
+        const keyFor = (type: string, fn: unknown, opts: unknown): string => {
+          const target = fn as object;
+          if (!ids.has(target)) ids.set(target, next++);
+          const capture = typeof opts === "boolean" ? opts : Boolean((opts as { capture?: boolean } | undefined)?.capture);
+          return `${type}:${ids.get(target)}:${capture}`;
+        };
         window.matchMedia = (query: string) => {
           const list = real(query);
           if (query.includes("prefers-color-scheme")) {
+            const active = new Set<string>();
             const add = list.addEventListener.bind(list);
             const remove = list.removeEventListener.bind(list);
-            list.addEventListener = ((...args: Parameters<typeof add>) => (calls.add++, add(...args))) as typeof add;
-            list.removeEventListener = ((...args: Parameters<typeof remove>) => (calls.remove++, remove(...args))) as typeof remove;
+            const markRemoved = (key: string) => {
+              if (active.delete(key)) calls.remove++;
+            };
+            list.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+              const signal = typeof opts === "object" && opts !== null ? opts.signal : undefined;
+              if (!signal?.aborted) {
+                const key = keyFor(type, fn, opts);
+                if (!active.has(key)) {
+                  active.add(key);
+                  calls.add++;
+                  if (signal) signal.addEventListener("abort", () => markRemoved(key), { once: true });
+                }
+              }
+              return add(type, fn, opts);
+            }) as typeof add;
+            list.removeEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | EventListenerOptions) => {
+              markRemoved(keyFor(type, fn, opts));
+              return remove(type, fn, opts);
+            }) as typeof remove;
           }
           return list;
         };

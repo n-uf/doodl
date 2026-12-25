@@ -531,7 +531,12 @@ describe("dragging", () => {
         const add = window.addEventListener.bind(window);
         const remove = window.removeEventListener.bind(window);
         window.addEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
-          if (isPointer(type) && fn) live.add(name(type, fn, opts));
+          const signal = typeof opts === "object" && opts !== null ? (opts as AddEventListenerOptions).signal : undefined;
+          if (isPointer(type) && fn && !signal?.aborted) {
+            const key = name(type, fn, opts);
+            live.add(key);
+            if (signal) signal.addEventListener("abort", () => live.delete(key), { once: true });
+          }
           return add(type, fn, opts as AddEventListenerOptions);
         }) as typeof window.addEventListener;
         window.removeEventListener = ((type: string, fn: EventListener, opts?: unknown) => {

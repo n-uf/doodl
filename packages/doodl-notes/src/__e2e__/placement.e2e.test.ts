@@ -44,7 +44,13 @@ const WATCH = () => {
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   EventTarget.prototype.addEventListener = function (this: EventTarget, type: string, fn: unknown, opts?: unknown) {
-    if (type === "scroll" && fn) live.set(this, (live.get(this) ?? new Set()).add(fn));
+    const signal = typeof opts === "object" && opts !== null ? (opts as AddEventListenerOptions).signal : undefined;
+    if (type === "scroll" && fn && !signal?.aborted) {
+      const set = live.get(this) ?? new Set();
+      set.add(fn);
+      live.set(this, set);
+      if (signal) add.call(signal, "abort", () => set.delete(fn), { once: true });
+    }
     return add.call(this, type, fn as EventListener, opts as AddEventListenerOptions);
   };
   EventTarget.prototype.removeEventListener = function (this: EventTarget, type: string, fn: unknown, opts?: unknown) {
