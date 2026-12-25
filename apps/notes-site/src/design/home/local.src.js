@@ -13,7 +13,8 @@ export function secondPerson({ me, name, color, pressed }) {
   return {
     addon: { name: "live", setup(real) {
       host = {
-        ...Object.fromEntries(["path", "getNotes", "applyNotes", "onNotes", "onPath", "setMenu", "showOverPage"].map((k) => [k, real[k].bind(real)])),
+        // (All that the tool gives an add-on, so that what a later version adds is there too; what follows is answered here.)
+        ...Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === "function" ? v.bind(real) : v])),
         linkPayload: undefined,
         copy: async () => true, // (the visitor's clipboard is left alone)
         notify: (text, kind) => / (joined|left)\.$/.test(text) && real.notify(text, kind),
