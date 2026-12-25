@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { MANUAL } from "../handoff";
+import { runtimeScript } from "../runtime-url";
 import { openLoaderPage, turn } from "./loader-page";
 import { random } from "./random";
 
@@ -120,4 +121,36 @@ it("has the hash of the doodl-notes.js it was built with, and that asks for no s
 const dist = (file: string): string => join(__dirname, "../../dist", file);
 it.skipIf(!existsSync(dist("doodl-notes.loader.js")))("has it in dist too", () => {
   expect(readFileSync(dist("doodl-notes.loader.js"), "utf8")).toContain(sha384(readFileSync(dist("doodl-notes.js"))));
+});
+
+it("accepts a valid explicit data-runtime without data-integrity on file: or cross-origin <base> pages", () => {
+  expect(
+    runtimeScript({
+      selfSrc: "",
+      baseURI: "file:///tmp/page.html",
+      origin: "null",
+      data: { runtime: `${PAGE}/doodl-notes.js`, allowCrossOrigin: "" },
+      baked: BAKED,
+    }),
+  ).toEqual({ src: `${PAGE}/doodl-notes.js` });
+
+  expect(
+    runtimeScript({
+      selfSrc: "",
+      baseURI: "https://cdn.example/app/",
+      origin: PAGE,
+      data: { runtime: `${PAGE}/doodl-notes.js` },
+      baked: BAKED,
+    }),
+  ).toEqual({ src: `${PAGE}/doodl-notes.js` });
+
+  expect(
+    runtimeScript({
+      selfSrc: "",
+      baseURI: "about:blank",
+      origin: "null",
+      data: { runtime: `${PAGE}/doodl-notes.js`, allowCrossOrigin: "true" },
+      baked: BAKED,
+    }),
+  ).toEqual({ src: `${PAGE}/doodl-notes.js` });
 });
