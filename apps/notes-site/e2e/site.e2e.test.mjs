@@ -20,10 +20,17 @@ const only = (part) => !!process.env.NOTES_PART && process.env.NOTES_PART !== pa
 // (Playwright's Firefox gives a page a touch screen but not its media queries, so the page takes it for a mouse.)
 const NO_TOUCH = FIREFOX && "needs a touch screen's media queries";
 // How a test gets to read what was copied: a permission, or in Firefox a preference. DOODL_CHROMIUM: a Chromium of
-// one's own, as the packages' browser checks take it.
+// one's own, as the packages' browser checks take it. Firefox on a Linux without a screen finds no mouse, so it is told
+// of one: 6 is a fine pointer (2) that can hover (4).
 const LAUNCH = {
   chromium: { executablePath: process.env.DOODL_CHROMIUM || undefined },
-  firefox: { firefoxUserPrefs: { "dom.events.testing.asyncClipboard": true } },
+  firefox: {
+    firefoxUserPrefs: {
+      "dom.events.testing.asyncClipboard": true,
+      "ui.primaryPointerCapabilities": 6,
+      "ui.allPointerCapabilities": 6,
+    },
+  },
   webkit: {},
 };
 const PERMISSIONS = { chromium: ["clipboard-read", "clipboard-write"], firefox: [], webkit: ["clipboard-read"] };
