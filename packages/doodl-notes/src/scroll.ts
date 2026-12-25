@@ -21,6 +21,21 @@ const SCROLLS = /auto|scroll/;
 /** Can a user scroll along an axis whose `overflow` is this? (`hidden` can be scrolled by a script only.) */
 export const scrolls = (overflow: string): boolean => SCROLLS.test(overflow);
 
+/** Is a press on the scrollbar of the element it is on (the page's, for the page itself)? Beyond its client box, on the side the bars are. */
+export function isOnScrollbar({ target, clientX, clientY, offsetX, offsetY }: MouseEvent): boolean {
+  if (!(target instanceof Element)) return false;
+  const page = document.documentElement;
+  if (target === page || target === document.body) return clientX >= page.clientWidth || clientY >= page.clientHeight;
+  // The press in the element's own px (a scaled or rotated element too), from its padding edge. A bar is there when the
+  // element's size, less its borders, is more than its client box (a press on a border is not on a bar).
+  const box = target as HTMLElement;
+  // (An inline element, a link or a span, has no client box but a real offset size: it has no bar.)
+  if (!box.clientWidth || !box.clientHeight) return false;
+  const vertical = box.offsetWidth - 2 * box.clientLeft - box.clientWidth > 0;
+  const horizontal = box.offsetHeight - 2 * box.clientTop - box.clientHeight > 0;
+  return (vertical && offsetX >= box.clientWidth) || (horizontal && offsetY >= box.clientHeight);
+}
+
 /** What holds an anchor: its placement mode, and the scrollers around it (they move and clip it). */
 export interface Pin {
   mode: PlacementMode;
