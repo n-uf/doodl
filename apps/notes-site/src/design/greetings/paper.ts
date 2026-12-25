@@ -58,9 +58,9 @@ export const house = (roof: string, wall: string, snow = false): string =>
 export const spruce = (color: string): string =>
   `<path d="M-3-12h6V2h-6Z" fill="#5b3420"/><path d="M0-100L19-64H9L27-36H13L33-8H-33L-13-36H-27L-9-64H-19Z" fill="${color}" stroke="${color}" stroke-width="3" stroke-linejoin="round"/>`;
 
-/** A plain sheet: a seam near its edge, and what lies in its corners. */
+/** A plain sheet: a seam near its edge, and what lies in its corners. The visitor chooses its colour (`--paper`, `--seam`: PAPERS in link.js). */
 export const plain = (color: string, seam: string, corners: string): string =>
-  `<rect width="1000" height="1000" fill="${color}"/><path d="${sheet(48, 48, 904, 904, 26)}" fill="none" stroke="${seam}" stroke-width="5" stroke-linecap="round" stroke-dasharray="20 19"/>${corners}`;
+  `<rect width="1000" height="1000" style="fill:var(--paper,${color});transition:fill .3s ease"/><path d="${sheet(48, 48, 904, 904, 26)}" fill="none" style="stroke:var(--seam,${seam})" stroke-width="5" stroke-linecap="round" stroke-dasharray="20 19"/>${corners}`;
 
 /** The hint: words in handwriting, an arrow, and the dashed outline of what is missing. */
 export const says = (x: number, y: number, words: string, anchor: "start" | "middle" | "end" = "middle", color = "#fff"): string => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}">${words}</text>`;
