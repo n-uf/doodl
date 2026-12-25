@@ -1,5 +1,9 @@
 # @n-uf/doodl-react-pdf
 
+## Unreleased
+
+- Fix: with `react-pdf` 10 and `pdfjs-dist` 5.4.296 (the pair that `react-pdf` 10.5.0 installs) text is marked, found and selected where it is. `styles/text-layer.css` set every word to 16 px there, so highlights landed beside the words. Nothing changes with `react-pdf` 11 and `pdfjs-dist` 6.
+
 ## 27.1.0 — 2026-12-24
 
 For version 2 of `@n-uf/doodl` and `@n-uf/doodl-react` (see their changelogs). Code written for 26.x has to be changed; saved annotations open.
