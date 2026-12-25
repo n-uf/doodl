@@ -16,8 +16,9 @@ export const MODULE = at("overlay-css.ts");
 /** A style sheet without its comments and white space. */
 export async function minifyCss(css) {
   const { code } = await transformWithEsbuild(css, "overlay.css", { loader: "css", minifyWhitespace: true, sourcemap: false });
-  // (esbuild leaves the space before a custom property's value, where it is not a part of it.)
-  return code.trim().replace(/([{;]--[\w-]+): /g, "$1:");
+  // (esbuild leaves the space before a custom property's value, where it is not a part of it. In `--x: ;` it is all of the
+  // value, and stays: older browsers drop a declaration with none.)
+  return code.trim().replace(/([{;]--[\w-]+): (?![;}])/g, "$1:");
 }
 
 /** The text of `overlay-css.ts` for a style sheet. */
