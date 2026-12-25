@@ -25,9 +25,15 @@ async function sceneOf(id, paper) {
   return image;
 }
 
-/** Break the wish as the card does: as few lines as it takes, and those about as long as each other. */
+/** Break the wish as the card does: as few lines as it takes, and those about as long as each other; a word that is wider than the card, anywhere. */
 function linesOf(ctx, text, width) {
-  const broken = (most) => text.split("\n").flatMap((part) => { const lines = [""]; for (const word of part.split(/\s+/)) { const next = lines.at(-1) ? `${lines.at(-1)} ${word}` : word; if (ctx.measureText(next).width <= most || !lines.at(-1)) lines[lines.length - 1] = next; else lines.push(word); } return lines; });
+  const fits = (line, most) => ctx.measureText(line).width <= most;
+  const pieces = (word, most) => [...word].reduce((made, letter) => { if (made.at(-1) && !fits(made.at(-1) + letter, most)) made.push(letter); else made[made.length - 1] += letter; return made; }, [""]);
+  const broken = (most) => text.split("\n").flatMap((part) => {
+    const lines = [""];
+    for (const word of part.split(/\s+/)) { const next = lines.at(-1) ? `${lines.at(-1)} ${word}` : word; if (fits(next, most)) { lines[lines.length - 1] = next; continue; } if (lines.at(-1)) lines.push(""); const [first, ...rest] = pieces(word, most); lines[lines.length - 1] = first; lines.push(...rest); }
+    return lines;
+  });
   const { length } = broken(width); let low = width / 3, high = width; while (high - low > 2) { const middle = (low + high) / 2; if (broken(middle).length <= length && broken(middle).every((line) => ctx.measureText(line).width <= middle + 1)) high = middle; else low = middle; }
   return broken(high);
 }

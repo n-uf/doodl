@@ -30,16 +30,18 @@ const hush = () => { said.removeAttribute("data-wrong"); said.replaceChildren(..
 /* ---------- a card as a GIF: made here in the browser (film.js), of the card that is shown ---------- */
 /** `toFilm`: gives the card that is on the page. */
 let toFilm, filmed, isFilming = false;
-/** `label`: the words that were pressed. They say how far it is. */
+/** A button that asked for a second press says what it did at first: the card is another one now. */
+const unlabel = () => { if (!isFilming) for (const label of all("[data-film] span")) if (label.dataset.words && label.textContent !== label.dataset.words) label.textContent = label.dataset.words; };
+/** `label`: the words that were pressed. They say how far it is, in the room that the button has for them. */
 async function saveFilm(card, label) {
   if (isFilming || !card) return; const words = (label.dataset.words ??= label.textContent), tell = (text) => { label.textContent = text; }, key = writeLink(card, "").url;
   isFilming = true;
   try {
     // (Kept until another card is saved. A browser that no longer takes the press for this one, as it was too long ago, asks for a second one, and that finds it made.)
-    if (filmed?.key !== key) { tell("0%"); filmed = { key, blob: await film(card, (part) => tell(`${Math.round(part * 100)}%`)) }; }
+    if (filmed?.key !== key) { tell("0%"); filmed = { key, blob: await film(card, (part) => tell(`${Math.min(99, Math.round(part * 100))}%`)) }; }
     const file = new File([filmed.blob], `${root.querySelector(".christmas") ? "christmas" : "new-year"}-card.gif`, { type: "image/gif" });
     if (finger && navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file] }); } catch (error) { if (error?.name === "NotAllowedError") return tell("Ready"); if (error?.name !== "AbortError") throw error; }
+      try { await navigator.share({ files: [file] }); } catch (error) { if (error?.name === "NotAllowedError") return tell("Save"); if (error?.name !== "AbortError") throw error; }
     } else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); if (!root.matches(".got:not(.preview)")) say("The GIF is saved. Send it: it plays how you drew the card."); }
     tell(words);
   } catch { tell(words); say("The GIF could not be made in this browser.", { wrong: true }); } finally { isFilming = false; }
@@ -156,7 +158,7 @@ async function make() {
   function state() {
     const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); clear.disabled = !shapes.length; hint.toggleAttribute("data-off", shapes.length > 0 || drawing.size > 0);
     reset.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
-    ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i))));
+    ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i)))); unlabel();
     for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } tint(mini.svg, papers.get(id)); }
   }
   // (A stroke is in the document a moment before it is over, and until then nothing can be undone.)
@@ -175,7 +177,7 @@ async function make() {
     for (const { value: id } of cards) if (touched.has(`#${id}`)) { const made = things(id), paper = papers.get(id); if (made.length || paper) pictures[id] = writeLink({ card: id, paper, things: made }, "").url; else delete pictures[id]; }
     try { if (touched.has("signature")) localStorage.setItem(SIGNATURE, JSON.stringify({ link: writeLink({ card: "signature", ...signature }, "").url })); localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, warm: touched.has("card") ? isWarm() : now.warm, words: touched.has("words") ? words.value : now.words, pictures })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
   }
-  addEventListener("pagehide", save);
+  addEventListener("pagehide", () => { settle(); save(); });
 
   const isTyping = () => /^(input|textarea)$/.test(document.activeElement?.localName ?? "") && !["radio", "checkbox"].includes(document.activeElement.type);
   undo.addEventListener("click", () => { settle(); doc.undo(card.value); });
