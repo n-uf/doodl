@@ -81,11 +81,16 @@ function countKeyListeners(): () => Record<string, number> {
   const add = window.addEventListener;
   const remove = window.removeEventListener;
   window.addEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
-    if (isKey(type)) live.add(id(type, fn, opts));
+    const signal = typeof opts === "object" && opts !== null ? (opts as AddEventListenerOptions).signal : undefined;
+    if (isKey(type) && fn && !signal?.aborted) {
+      const k = id(type, fn, opts);
+      live.add(k);
+      if (signal) signal.addEventListener("abort", () => live.delete(k), { once: true });
+    }
     return add.call(window, type, fn, opts as AddEventListenerOptions);
   }) as typeof window.addEventListener;
   window.removeEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
-    if (isKey(type)) live.delete(id(type, fn, opts));
+    if (isKey(type) && fn) live.delete(id(type, fn, opts));
     return remove.call(window, type, fn, opts as EventListenerOptions);
   }) as typeof window.removeEventListener;
   restore.push(() => {

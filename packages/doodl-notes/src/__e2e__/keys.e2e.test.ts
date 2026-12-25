@@ -63,7 +63,12 @@ const COUNT_KEYDOWN = () => {
   };
   const watched = (target: EventTarget): boolean => target === window || target === document;
   proto.addEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) {
-    if (type === "keydown" && fn && watched(this)) live.add(key(this, fn, opts));
+    const signal = typeof opts === "object" && opts !== null ? opts.signal : undefined;
+    if (type === "keydown" && fn && watched(this) && !signal?.aborted) {
+      const k = key(this, fn, opts);
+      live.add(k);
+      if (signal) add.call(signal, "abort", () => live.delete(k), { once: true });
+    }
     return add.call(this, type, fn, opts);
   } as typeof proto.addEventListener;
   proto.removeEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) {

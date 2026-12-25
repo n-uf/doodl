@@ -78,7 +78,12 @@ const COUNT_KEY_LISTENERS = () => {
   const remove = window.removeEventListener.bind(window);
   const isKey = (type: string) => type === "keydown" || type === "keyup" || type === "keypress";
   window.addEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
-    if (isKey(type) && fn) live.add(key(type, fn, opts));
+    const signal = typeof opts === "object" && opts !== null ? (opts as AddEventListenerOptions).signal : undefined;
+    if (isKey(type) && fn && !signal?.aborted) {
+      const k = key(type, fn, opts);
+      live.add(k);
+      if (signal) signal.addEventListener("abort", () => live.delete(k), { once: true });
+    }
     return add(type, fn, opts as AddEventListenerOptions);
   }) as typeof window.addEventListener;
   window.removeEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
