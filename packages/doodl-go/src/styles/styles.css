@@ -30,6 +30,8 @@
     --dg-lift: 0 10px 28px -14px rgb(30 29 27 / .45);
     --dg-quote-bg: transparent;
     --dg-tint-mix: 40%;
+    --dg-leader: var(--dg-accent);
+    --dg-tool-lift: 0%;
   }
   .dg-root[data-dg-theme="dark"] {
     color-scheme: dark;
@@ -52,6 +54,8 @@
     --dg-lift: 0 12px 30px -12px rgb(0 0 0 / .8);
     --dg-quote-bg: var(--dg-paper);
     --dg-tint-mix: 24%;
+    --dg-leader: #457ac2;
+    --dg-tool-lift: 48%;
   }
   @media (prefers-color-scheme: dark) {
     .dg-root[data-dg-theme="system"] {
@@ -75,6 +79,8 @@
       --dg-lift: 0 12px 30px -12px rgb(0 0 0 / .8);
       --dg-quote-bg: var(--dg-paper);
       --dg-tint-mix: 24%;
+      --dg-leader: #457ac2;
+      --dg-tool-lift: 48%;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -88,7 +94,7 @@
 @layer doodl-go.base {
   /* Two boxes: the root is 640px high unless the host gives a height or has it fill, the shell is the container in it. */
   :where(.dg-root) {
-    display: flex; flex-direction: column; width: 100%; height: var(--dg-height, var(--dg-default-height, 640px)); min-height: var(--dg-min-height, 360px); position: relative; overflow: hidden;
+    display: flex; flex-direction: column; width: 100%; height: var(--dg-height, var(--dg-default-height, 640px)); min-height: var(--dg-min-height, 360px); position: relative; overflow: clip;
     isolation: isolate; font: 400 13px/1.45 var(--dg-font-sans); color: var(--dg-ink); background: var(--dg-chrome); -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   }
   .dg-root[data-dg-fill="true"] { height: 100%; }
@@ -109,7 +115,7 @@
   .dg-grid {
     --dg-hit: 30px; --dg-tool-h: 33px; --dg-bar-h: 48px; --dg-strip-h: 44px; --dg-tools-w: 52px; --dg-corner: 26px;
     --dg-mar: clamp(260px, var(--dg-margins-size, 356px), 31cqw); --dg-mar-col: var(--dg-mar); --dg-mar-top: calc(var(--dg-bar-h) + var(--dg-strip-h));
-    position: absolute; inset: 0; overflow: hidden; display: grid;
+    position: absolute; inset: 0; overflow: clip; display: grid;
     grid-template: "bar bar bar" var(--dg-bar-h) "strip strip strip" var(--dg-strip-h) "tools desk margins" minmax(0, 1fr) / var(--dg-tools-w) minmax(0, 1fr) var(--dg-mar-col);
     transition: grid-template-columns var(--dg-mid) var(--dg-ease);
   }
@@ -172,7 +178,9 @@
   .dg-tool-name { flex: 1; }
   .dg-tool-key { padding-right: 9px; font: 500 11px/1 var(--dg-font-mono); }
   [data-dg-rail="wide"] :is(.dg-tool-name, .dg-tool-key) { opacity: 1; }
-  .dg-tool-ink { stroke: var(--dg-tool-ink, currentColor); stroke-width: 2.4; }
+  /* An ink of the paper, lighter on the dark rail; a pressed tool stands on --dg-ink, where it is itself */
+  .dg-tool-ink { stroke: color-mix(in srgb, var(--dg-tool-ink, currentColor), #ffffff var(--dg-tool-lift)); stroke-width: 2.4; transition: stroke var(--dg-fast); }
+  .dg-tool[aria-pressed="true"] .dg-tool-ink { stroke: var(--dg-tool-ink, currentColor); }
   .dg-tool-tint { fill: var(--dg-tool-ink, none); stroke: var(--dg-edge); stroke-width: 1; }
   .dg-touch-only { display: none; }
 
@@ -183,6 +191,8 @@
   .dg-scroll:focus-visible, .dg-card:focus-visible, .dg-stream-group:focus-visible { outline-offset: -3px; }
   /* Never inverted: on paper the ink, the accent and the browser's own colours stay the light ones */
   .dg-paper { --dg-accent: #1f4f91; position: relative; background: var(--dg-paper); color: #1e1d1b; color-scheme: light; isolation: isolate; box-shadow: 0 0 0 1px var(--dg-hair), 0 14px 26px -22px rgb(30 29 27 / .6); }
+  /* The marks lie on the words as ink does: the words stay readable through them */
+  .dg-paper [data-doodl-layer] { mix-blend-mode: multiply; }
   .dg-sheet-frame { position: relative; width: fit-content; max-width: calc(100% - 56px); margin: 24px auto 40px; }
   .dg-sheet { max-width: 100%; padding: 52px 60px 60px; font: 400 16px/1.62 var(--dg-font-serif); }
   .dg-corner { position: absolute; z-index: 2; width: var(--dg-corner); height: var(--dg-corner); touch-action: none; }
@@ -201,13 +211,13 @@
   .dg-locate { position: absolute; z-index: 3; border: 2px solid #1f4f91; border-radius: 3px; pointer-events: none; opacity: 0; animation: dg-locate .9s var(--dg-ease); }
 
   /* LeaderLine */
-  .dg-leader { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; opacity: 0; fill: none; stroke: var(--dg-accent); transition: opacity var(--dg-fast); }
+  .dg-leader { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; opacity: 0; fill: none; stroke: var(--dg-leader); transition: opacity var(--dg-fast); }
   .dg-leader[data-dg-open="true"] { opacity: 1; }
-  .dg-leader-dot { fill: var(--dg-accent); }
+  .dg-leader-dot { fill: var(--dg-leader); }
 
   /* MarginRail */
-  .dg-margins { grid-area: margins; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--dg-panel); transition: transform var(--dg-mid) var(--dg-ease), background-color var(--dg-mid), visibility 0s; }
-  [data-dg-margins="closed"] > .dg-margins { visibility: hidden; transition: transform var(--dg-mid) var(--dg-ease), visibility 0s var(--dg-mid); }
+  .dg-margins { grid-area: margins; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--dg-panel); transition: transform var(--dg-mid) var(--dg-ease), width var(--dg-mid) var(--dg-ease), background-color var(--dg-mid), visibility 0s; }
+  [data-dg-margins="closed"] > .dg-margins { visibility: hidden; transition: transform var(--dg-mid) var(--dg-ease), width var(--dg-mid) var(--dg-ease), visibility 0s var(--dg-mid); }
   .dg-margins-inner { display: flex; flex-direction: column; width: var(--dg-mar); height: 100%; border-left: 1px solid var(--dg-hair); }
   .dg-resizer { grid-area: margins; position: relative; z-index: 6; justify-self: start; width: 9px; margin-left: -4px; cursor: ew-resize; touch-action: none; }
   .dg-resizer::after { content: ""; position: absolute; inset: 0 auto 0 50%; width: 3px; margin-left: -1px; background: var(--dg-accent); opacity: 0; transition: opacity var(--dg-fast); }
@@ -320,6 +330,9 @@
   @container dg-studio (width < 1180px) {
     .dg-hide-lg { display: none !important; }
     .dg-bar, .dg-bar-center { gap: 6px; }
+    .dg-bar-center > .dg-group { padding: 0 8px; }
+    /* As much as there is beside the PDF's controls at 1024px: the switch after it stays where it is in both modes */
+    .dg-title { max-width: 140px; }
   }
   @container dg-studio (width >= 860px) and (height >= 440px) { .dg-only-md { display: none !important; } }
   @container dg-studio (width >= 560px) { .dg-only-sm { display: none !important; } }
@@ -328,7 +341,9 @@
     .dg-hide-md, .dg-resizer, .dg-tool-name, .dg-tool-key { display: none !important; }
     .dg-grid { --dg-mar: min(320px, 86cqw); --dg-mar-col: 0px; --dg-tools-w: 52px; }
     .dg-margins { grid-area: auto; position: absolute; z-index: 20; inset: var(--dg-mar-top) 0 0 auto; width: var(--dg-mar); box-shadow: var(--dg-lift); }
-    [data-dg-margins="closed"] > .dg-margins { transform: translateX(102%); }
+    /* (not moved away, which would make the grid wider than it is: what is in them keeps its width, so it looks the same) */
+    [data-dg-margins="closed"] > .dg-margins { width: 0; }
+    .dg-title { max-width: 300px; }
     .dg-bar-start { flex: none; min-width: 0; }
     .dg-context { width: 104px; }
     .dg-context > .dg-icon { display: none; }
@@ -382,7 +397,7 @@
     .dg-sheet-frame { max-width: calc(100% - 16px); margin: 10px auto 24px; }
     .dg-sheet { padding: 28px 22px 40px; }
     .dg-margins { inset: auto 0 0; width: auto; height: 64%; border-top: 1px solid var(--dg-edge); border-radius: 12px 12px 0 0; }
-    [data-dg-margins="closed"] > .dg-margins { transform: translateY(104%); }
+    [data-dg-margins="closed"] > .dg-margins { width: auto; transform: translateY(104%); }
     .dg-margins-inner { border-left: 0; }
     .dg-grab { display: grid; place-items: center; flex: none; height: 24px; touch-action: none; cursor: grab; }
     .dg-grab::after { content: ""; width: 40px; height: 4px; border-radius: 2px; background: var(--dg-edge); }

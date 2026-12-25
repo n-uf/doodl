@@ -7,7 +7,7 @@ import { guardAriaDisabled } from "../headless/shortcuts";
 import { useToolProperties } from "../headless/tool-properties";
 import type { StudioController, ToolProperties } from "../headless/types";
 import { ArrangeControls } from "./arrange-controls";
-import { MarkerFxIcon, ToolIcon } from "./icons";
+import { ArrangeFrontIcon, MarkerFxIcon, ToolIcon } from "./icons";
 import { MarkerLook } from "./marker-look";
 import { Popover } from "./popover";
 
@@ -20,6 +20,8 @@ export interface PropertyStripProps {
 }
 
 type Paint = "fill" | "stroke";
+/** What opens from the strip. */
+type Panel = Paint | "markerLook" | "arrange";
 type Color = { readonly name: string; readonly value: string };
 
 const FONTS = [
@@ -171,21 +173,22 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
   const fillWell = useRef<HTMLButtonElement>(null);
   const strokeWell = useRef<HTMLButtonElement>(null);
   const markerButton = useRef<HTMLButtonElement>(null);
-  const [wanted, setOpened] = useState<Paint | "markerLook" | null>(null);
+  const arrangeButton = useRef<HTMLButtonElement>(null);
+  const [wanted, setOpened] = useState<Panel | null>(null);
   const [gestures] = useState(createGestures);
   useEffect(() => () => gestures.end(), [gestures]);
 
-  const has = (property: Paint | "markerLook"): boolean => properties.has(property) && (property !== "markerLook" || showMarkerControls);
+  const has = (property: Panel): boolean => properties.has(property) && (property !== "markerLook" || showMarkerControls);
   // (what it was opened from is gone: it closes, and stays so when that comes back)
   if (wanted && !has(wanted)) setOpened(null);
   const opened = wanted && has(wanted) ? wanted : null;
-  const opens = (name: NonNullable<typeof wanted>) => (isOpen: boolean) => setOpened(isOpen ? name : null);
+  const opens = (name: Panel) => (isOpen: boolean) => setOpened(isOpen ? name : null);
 
   const { fill, fillOpacity = 1, stroke, strokeWidth = 2 } = style;
   const isClosed = has("fill") && has("stroke");
   const isMarker = has("fill") && !has("stroke") && !properties.has("fontFamily");
-  // With both colours in a row there is room for the swatches on a wide studio only; the wells have them too.
-  const swatchesClass = isClosed ? "dg-swatches dg-hide-lg" : "dg-swatches";
+  // With both colours in a row there is room for the swatches on a wide studio only, and on a phone for none; the wells have them too.
+  const swatchesClass = isClosed ? "dg-swatches dg-hide-lg" : "dg-swatches dg-hide-sm dg-hide-short";
 
   const paints = {
     fill: {
@@ -299,16 +302,42 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
         <div className="dg-spring" />
         {has("markerLook") && (
           <div className="dg-group">
-            <button ref={markerButton} type="button" className="dg-btn" aria-haspopup="dialog" aria-expanded={opened === "markerLook"} onClick={() => opens("markerLook")(opened !== "markerLook")}>
+            <button
+              ref={markerButton}
+              type="button"
+              className="dg-btn"
+              aria-label="Marker look"
+              title="Marker look"
+              aria-haspopup="dialog"
+              aria-expanded={opened === "markerLook"}
+              onClick={() => opens("markerLook")(opened !== "markerLook")}
+            >
               <MarkerFxIcon />
-              Marker look
+              <span className="dg-hide-sm">Marker look</span>
             </button>
           </div>
         )}
-        {properties.has("arrange") && (
-          <div className="dg-group">
-            <ArrangeControls controller={controller} />
-          </div>
+        {/* Six buttons where they fit, else one that opens them. */}
+        {has("arrange") && (
+          <>
+            <div className="dg-group dg-hide-md dg-hide-short">
+              <ArrangeControls controller={controller} />
+            </div>
+            <div className="dg-group dg-only-md">
+              <button
+                ref={arrangeButton}
+                type="button"
+                className="dg-btn dg-btn-icon"
+                aria-label="Arrange"
+                title="Arrange"
+                aria-haspopup="dialog"
+                aria-expanded={opened === "arrange"}
+                onClick={() => opens("arrange")(opened !== "arrange")}
+              >
+                <ArrangeFrontIcon />
+              </button>
+            </div>
+          </>
         )}
         {endSlot}
       </div>
@@ -320,6 +349,10 @@ export function PropertyStrip({ controller, shellRef, endSlot, className }: Prop
           <MarkerLook value={controller.markerSettings} onChange={controller.setMarkerSettings} onReset={controller.resetMarker} />
         </Popover>
       )}
+      {/* (gone with its button, where a studio that grew has the six in the strip) */}
+      <Popover className="dg-only-md" open={opened === "arrange"} onOpenChange={opens("arrange")} anchorRef={arrangeButton} shellRef={shellRef} placement="bottom-end" ariaLabel="Arrange">
+        <ArrangeControls controller={controller} />
+      </Popover>
     </>
   );
 }

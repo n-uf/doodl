@@ -161,11 +161,25 @@ describe.each(["light", "dark"] as const)("contrast, %s theme", (theme) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(3);
   });
 
+  it.each(["--dg-paper", "--dg-desk"])("the leader line, which crosses both, on %s is at least 3:1", (bg) => {
+    const own = /^var\((--dg-[\w-]+)\)$/.exec(t["--dg-leader"]!)?.[1] ?? "--dg-leader";
+    expect(ratio(own, bg)).toBeGreaterThanOrEqual(3);
+    expect(declarations(block(css["styles.css"], "\n  .dg-leader {")).stroke).toBe("var(--dg-leader)");
+    expect(declarations(block(css["styles.css"], "\n  .dg-leader-dot {")).fill).toBe("var(--dg-leader)");
+  });
+
   it("keeps the paper's own ink and focus ring readable on the paper", () => {
     const paper = declarations(block(css["styles.css"], "\n  .dg-paper {"));
     expect(paper).toMatchObject({ background: "var(--dg-paper)", color: PAPER_INK, "color-scheme": "light", isolation: "isolate" });
     expect(contrast(rgb(paper.color), rgb(t["--dg-paper"]))).toBeGreaterThanOrEqual(7);
     expect(contrast(rgb(paper["--dg-accent"]), rgb(t["--dg-paper"]))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("shows the inks of the tools on the rail (3:1)", () => {
+    expect(declarations(block(css["styles.css"], "\n  .dg-tool-ink {")).stroke).toBe("color-mix(in srgb, var(--dg-tool-ink, currentColor), #ffffff var(--dg-tool-lift))");
+    const lift = parseFloat(t["--dg-tool-lift"]!) / 100;
+    expect(lift > 0).toBe(theme === "dark");
+    for (const ink of MARK_COLOURS.slice(0, 6)) expect(contrast(over([255, 255, 255], lift, rgb(ink)), rgb(t["--dg-chrome"])), ink).toBeGreaterThanOrEqual(3);
   });
 
   it("keeps a quote readable under a highlight of any colour, on a card chosen or not", () => {
@@ -196,8 +210,10 @@ describe("styles.css", () => {
     const base = block(styles, "@layer doodl-go.base");
     expect(declarations(block(base, ":where(.dg-root) {"))).toMatchObject({
       display: "flex", "flex-direction": "column", width: "100%", height: "var(--dg-height, var(--dg-default-height, 640px))",
-      "min-height": "var(--dg-min-height, 360px)", position: "relative", overflow: "hidden",
+      "min-height": "var(--dg-min-height, 360px)", position: "relative", overflow: "clip",
     });
+    // (a phone's margins stand under the grid when they are closed: cut off, and nothing one could scroll to)
+    expect(declarations(block(styles, ".dg-grid {")).overflow).toBe("clip");
     expect(declarations(block(base, '.dg-root[data-dg-fill="true"] {'))).toEqual({ height: "100%" });
     expect(declarations(block(base, ".dg-shell {"))).toMatchObject({
       flex: "1 1 auto", "min-height": "0", "min-width": "0", width: "100%",

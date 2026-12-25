@@ -7,7 +7,7 @@
  * built files are also loaded in Node, where an import has to do nothing.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -229,14 +229,41 @@ exports.pdfjs = { version: "0", GlobalWorkerOptions: new Proxy({}, { set: (targe
 exports.Document = exports.Page = () => null;`,
   "pdfjs-dist": `__did.push("pdfjs-dist");`,
 };
+/**
+ * The same with the real peers, and a host that has set its own worker up. react-pdf writes over that as soon as it is
+ * imported, which is how it is seen here also where it is `@n-uf/doodl-react-pdf` that imports it: that one never finds
+ * the peers above.
+ */
+const REAL_PROBE = `
+const [file, format] = process.argv.slice(2);
+const { createRequire } = await import("node:module");
+const { pathToFileURL } = await import("node:url");
+const { GlobalWorkerOptions } = await import("pdfjs-dist");
+GlobalWorkerOptions.workerSrc = "/host-worker.mjs";
+if (format === "cjs") createRequire(file)(file);
+else await import(pathToFileURL(file).href);
+const after = GlobalWorkerOptions.workerSrc;
+// (pdf.js's viewer, which react-pdf 11 brings, needs a page as it is imported)
+const { JSDOM } = await import("jsdom");
+globalThis.window = new JSDOM("", { pretendToBeVisual: true }).window;
+globalThis.document = window.document;
+await import("react-pdf");
+window.close();
+console.log(JSON.stringify({ after, afterReactPdf: GlobalWorkerOptions.workerSrc }));
+`;
 
 describe("the built files", () => {
   let dist: string;
+  /** The same files, away from the peers that are none. */
+  let real: string;
   /** (in a folder of the package, so that they find its dependencies) */
   beforeAll(async () => {
     mkdirSync(join(ROOT, "temp"), { recursive: true });
     dist = mkdtempSync(join(ROOT, "temp/purity-"));
     await tsup({ ...options, config: false, entry: Object.fromEntries(Object.entries(options.entry).map(([name, file]) => [name, join(ROOT, file)])), outDir: dist, dts: false, onSuccess: undefined, silent: true });
+    real = mkdtempSync(join(ROOT, "temp/purity-real-"));
+    cpSync(dist, real, { recursive: true });
+    writeFileSync(join(real, "probe.mjs"), REAL_PROBE);
     for (const [name, code] of Object.entries(PEERS)) {
       mkdirSync(join(dist, "node_modules", name), { recursive: true });
       writeFileSync(join(dist, "node_modules", name, "package.json"), JSON.stringify({ name, main: "index.cjs" }));
@@ -245,7 +272,7 @@ describe("the built files", () => {
     writeFileSync(join(dist, "probe.mjs"), PROBE);
   }, 60_000);
   afterAll(() => {
-    if (dist) rmSync(dist, { recursive: true, force: true });
+    for (const folder of [dist, real]) if (folder) rmSync(folder, { recursive: true, force: true });
     if (existsSync(join(ROOT, "temp")) && !readdirSync(join(ROOT, "temp")).length) rmSync(join(ROOT, "temp"), { recursive: true });
   });
   const load = (name: string, format: "mjs" | "cjs"): { did: string[]; names: string[] } =>
@@ -273,10 +300,16 @@ describe("the built files", () => {
 
   it.each(["index", "headless", "blocks", "pdf"])("%s: importing it asks for nothing, in both formats", { timeout: 30_000 }, (name) => {
     const [esm, cjs] = [load(name, "mjs"), load(name, "cjs")];
-    // (what the peer says of itself: only the PDF part loads one)
-    expect([esm.did, cjs.did]).toEqual(name === "pdf" ? [["react-pdf"], ["react-pdf"]] : [[], []]);
+    // (the peers say of themselves that they were loaded: the PDF part loads them with the first file)
+    expect([esm.did, cjs.did]).toEqual([[], []]);
     expect(esm.names.length).toBeGreaterThan(3);
     expect(cjs.names).toEqual(esm.names);
+  });
+
+  it.each(["mjs", "cjs"] as const)("pdf.%s: with the real react-pdf and pdf.js, importing it leaves the host's worker alone", { timeout: 30_000 }, (format) => {
+    const said = execFileSync(process.execPath, [join(real, "probe.mjs"), join(real, `pdf.${format}`), format], { encoding: "utf8", stdio: "pipe" });
+    // (the second is the probe's own check: with react-pdf there, the host's worker is gone)
+    expect(JSON.parse(said.trim().split("\n").at(-1)!)).toEqual({ after: "/host-worker.mjs", afterReactPdf: "pdf.worker.mjs" });
   });
 
   it("the probe sees what an import does", () => {

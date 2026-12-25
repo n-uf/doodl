@@ -94,13 +94,13 @@ function Menu({ label, isOpen, setOpen, triggerRef, shellRef, children }: MenuPr
   );
 }
 
-function MenuItem({ item: { label, icon, isDisabled = false, isDanger, onSelect }, close, className }: { readonly item: StudioMenuItem; readonly close: () => void; readonly className?: string }): ReactElement {
+function MenuItem({ item: { label, icon, isDisabled = false, isDanger, onSelect }, close }: { readonly item: StudioMenuItem; readonly close: () => void }): ReactElement {
   return (
     <button
       type="button"
       role="menuitem"
       tabIndex={-1}
-      className={["dg-menu-item", isDanger && "dg-btn-danger", className].filter(Boolean).join(" ")}
+      className={isDanger ? "dg-menu-item dg-btn-danger" : "dg-menu-item"}
       aria-disabled={ariaDisabled(isDisabled)}
       onClick={guardAriaDisabled(() => {
         close();
@@ -234,8 +234,7 @@ export function StudioBar({
         </div>
         {/* (where there is no room for them, the menu has them) */}
         <div className="dg-bar-center dg-hide-md dg-hide-short">{isPdf && pdfControls}</div>
-        {/* (at the right also where the centre, which fills the bar, is hidden) */}
-        <div className="dg-bar-end" style={{ marginLeft: "auto" }}>
+        <div className="dg-bar-end">
           {isPdfReady && (
             <button type="button" className="dg-btn dg-btn-icon" aria-label="Find" title="Find" aria-pressed={pdf.find.isOpen} onClick={() => pdf.setFindOpen(!pdf.find.isOpen)}>
               <SearchIcon />
@@ -243,7 +242,7 @@ export function StudioBar({
           )}
           {/* Before the history: what comes and goes with the mode moves none of the buttons after it. */}
           {openItem && (
-            <button type="button" className="dg-btn dg-hide-md" aria-disabled={ariaDisabled(readOnly)} onClick={guardAriaDisabled(openItem.onSelect)}>
+            <button type="button" className="dg-btn dg-hide-lg" aria-disabled={ariaDisabled(readOnly)} onClick={guardAriaDisabled(openItem.onSelect)}>
               Open PDF
             </button>
           )}
@@ -262,7 +261,7 @@ export function StudioBar({
           <button ref={exportButton} type="button" className="dg-btn dg-hide-lg" aria-haspopup="menu" aria-expanded={openMenu === "export"} onClick={() => setOpenMenu(openMenu === "export" ? null : "export")}>
             Export
           </button>
-          <button type="button" className="dg-btn dg-btn-icon dg-hide-sm" aria-label={themeLabel} title={themeLabel} onClick={themeItem.onSelect}>
+          <button type="button" className="dg-btn dg-btn-icon dg-hide-lg" aria-label={themeLabel} title={themeLabel} onClick={themeItem.onSelect}>
             <ThemeIcon />
           </button>
           {hasMargins && (
@@ -273,7 +272,7 @@ export function StudioBar({
             </button>
           )}
           {endSlot}
-          {/* `dg-only-lg`, as Clear and Export leave the bar at `lg`: with `dg-only-md` they would be nowhere in between. */}
+          {/* `dg-only-lg`, as Open PDF, Clear, Export and the theme leave the bar at `lg`: with `dg-only-md` they would be nowhere in between. */}
           <button
             ref={moreButton}
             type="button"
@@ -306,7 +305,7 @@ export function StudioBar({
           {exportItems.map((item) => (
             <MenuItem key={item.id} item={item} close={close} />
           ))}
-          <MenuItem item={themeItem} close={close} className="dg-only-sm" />
+          <MenuItem item={themeItem} close={close} />
           <MenuItem item={clearItem} close={close} />
           {overflowMenuItems.length > 0 && <div className="dg-menu-rule" role="separator" />}
         </div>

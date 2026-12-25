@@ -118,7 +118,8 @@ export interface MarkTextCache {
 }
 
 export function createMarkTextCache(): MarkTextCache {
-  const texts = new Map<PageId, Map<ShapeId, { readonly print: string; readonly text: string }>>();
+  /** `stale`: the page's words changed since. What was read is shown until it is read again, so no quote blinks. */
+  const texts = new Map<PageId, Map<ShapeId, { readonly print: string; readonly text: string; stale?: true }>>();
   /** `pages`: those whose marks were read from the layer. */
   const layers = new WeakMap<HTMLElement, { index: TextLayerIndex | null; scale: number; readonly pages: Set<PageId> }>();
   const listeners = new Set<() => void>();
@@ -141,7 +142,7 @@ export function createMarkTextCache(): MarkTextCache {
         new MutationObserver(() => {
           own.index = null;
           // (other words may be under its marks now, where these are what they were)
-          own.pages.forEach((page) => texts.delete(page));
+          own.pages.forEach((page) => texts.get(page)?.forEach((found) => void (found.stale = true)));
           notify();
         }).observe(layer, { childList: true, characterData: true, subtree: true });
       }
@@ -157,7 +158,7 @@ export function createMarkTextCache(): MarkTextCache {
       const isStale = shape.type === "text-markup" && shape.textStale;
       if (shape.type === "text" || (own.text && !isStale)) return own;
       const found = texts.get(pageId)?.get(shape.id);
-      if (found?.print !== getMarkFingerprint(shape)) return { text: found?.text || own.text, textSource: "pending" };
+      if (found?.print !== getMarkFingerprint(shape) || found.stale) return { text: found?.text || own.text, textSource: "pending" };
       return found.text ? { text: found.text, textSource: "text-layer" } : own;
     },
     write,

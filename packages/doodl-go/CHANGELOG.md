@@ -7,6 +7,7 @@ A new studio, "Folio", with a new API. Nothing of the old one is kept under its 
 - Change: `<DoodleGo />` looks different, has its styles in `@n-uf/doodl-go/styles.css`, which you import, and needs no Tailwind.
 - Change: the PDF mode is `pdf={pdfMode()}` from `@n-uf/doodl-go/pdf`, with `@n-uf/doodl-go/pdf.css`. Without it nothing of a PDF package is in your bundle, and the studio has the text mode alone.
 - Change: the pdf.js worker is set up when the first file opens and not by an import. `pdfMode({ worker })` says where it comes from.
+- Change: `ensurePdfWorker` is async, and gives a `Promise<PdfWorkerResult>`: importing `@n-uf/doodl-go/pdf` loads neither `react-pdf` nor `pdfjs-dist`, so it leaves a worker you have set up alone.
 - Change: there is no sample PDF any more. Without a file the PDF mode shows a button to open one, or your `slots.empty`.
 - Change: props by their new names: `initialMode` is `defaultMode`, `initialTheme` is `defaultTheme` (now `"system"`), `initialTool` is `defaultTool`, `initialPdfSource` is `defaultPdfSource`, `textLayerContent` is `textContent`, `toolbarExtensions` is `slots.topbarStart`, `hideModeToggle` is `modes={["text"]}` or `modes={["pdf"]}`, and `onShapesChange` is `onDocumentChange`. `initialFitMode` is an option of `pdfMode()`. `initialPdfScale`, `applyInitialFit` and `subtitle` are gone.
 - Change: the ref. `importJSON` gives `{ ok, dropped }` or `{ ok, error }` in place of a boolean; `getMode`, `setMode`, `setTool` and the page getters are on `controller`; `prevPage` and `nextPage` are `goToPage`.

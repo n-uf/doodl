@@ -35,13 +35,15 @@ the parts. Popovers, the toast and the leader line are in the grid too, so nothi
 - **The PDF part comes in by a prop.** `.`, `./headless` and `./blocks` import nothing of a PDF package, statically or not.
   They know the types of `StudioPdfAdapter` and `StudioPdfSlice`. `<DoodleGo />` hands the rest of the `pdfMode()` handle to
   the adapter's desk. The desk goes with its mode, so the file that is open is kept in `<DoodleGo />`.
-- **No import does anything.** The pdf.js worker is set up when a file opens. No script imports a stylesheet; `./pdf` takes
+- **No import does anything.** `react-pdf` and `pdfjs-dist` are loaded, and the worker is set up, when a file opens
+  (`ensurePdfWorker` is async for that): `react-pdf` writes over a host's `workerSrc` as soon as it is imported. No script imports a stylesheet; `./pdf` takes
   its hooks from `@n-uf/doodl-react-pdf/hooks`, as the `/components` of that package import one.
 - **The marker is `.`'s.** `./headless` paints crisp and has no way to `organicMarker`; `<DoodleGo />` gives the controller a
   `markerRenderer`, one function for the whole page. A host's `renderConfig` replaces it and hides the marker's look.
 - **Sizes are the container's.** `STUDIO_BREAKPOINTS` and the `@container` rules have the same steps. No `vh`, nothing `fixed`.
-- **Escape has one order**: popover, find bar, margins over the page, gesture, selection. What opens puts itself on the
-  `EscapeStack`; a popover and the find bar's own field take the key before it gets there.
+- **Escape has one order**: popover, find bar, margins over the page, gesture, selection. What opens, popovers
+  too, registers on the studio's own `EscapeStack`, so a key in one studio closes nothing in another. A popover outside of a
+  `<DoodleGo />` listens for itself, and the find bar's own field takes the key before it gets to the stack.
 - **A state changes colour, never size**, and what appears or goes does so by a transition of `--dg-fast` or `--dg-mid`.
 - **No name of another doodl package is declared again.** `COLLISION_ALLOWLIST` in `scripts/api-report.mjs` is empty.
 
@@ -49,4 +51,4 @@ the parts. Popovers, the toast and the leader line are in the grid too, so nothi
 
 `src/__tests__/bundle-purity.test.ts` measures six bundles and the three stylesheets against their ceilings, looks for what
 must not be in each in the files esbuild read and in the imports it left, and loads the built files in Node to see that an
-import does nothing. A ceiling is raised there, with the reason, never worked around.
+import does nothing, `./pdf` also beside the real `react-pdf` and `pdfjs-dist`. A ceiling is raised there, with the reason, never worked around.

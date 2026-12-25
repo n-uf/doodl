@@ -256,6 +256,9 @@ describe("useMarkIndex", () => {
     // The text of a node, and other nodes in its place
     const [first, second] = layers.get("1")!.children;
     first!.firstChild!.nodeValue = "Updated phrase";
+    // (told of it, and not yet at the frame that reads: the words are still there, so no quote blinks)
+    await act(async () => void (await Promise.resolve()));
+    expect(hook.now.entries.map(({ text, textSource }) => [text, textSource])).toEqual([["Original phrase", "pending"], ["bravo", "pending"], ["charlie", "text-layer"]]);
     await frames();
     expect(texts()).toEqual(["Updated phrase", "bravo", "charlie"]);
     second!.replaceChildren(document.createTextNode("tango"));

@@ -384,6 +384,24 @@ describe("PropertyStrip", () => {
     expect(popover.dataset.dgOpen).toBe("false");
   });
 
+  it("arranges from the strip, or from one button where there is no room for six", () => {
+    strip();
+    const popover = one<HTMLDivElement>('.dg-popover[aria-label="Arrange"]');
+    expect(all('.dg-strip [aria-label="Arrange"]')).toHaveLength(0);
+    add(rect("a"), rect("b", 300));
+    select("a");
+    const group = (inside: string): string => one<HTMLElement>(inside).closest<HTMLElement>(".dg-group")!.className;
+    expect([group(".dg-strip .dg-arrange"), group('.dg-strip button[aria-label="Arrange"]')]).toEqual(["dg-group dg-hide-md dg-hide-short", "dg-group dg-only-md"]);
+    press(one('.dg-strip button[aria-label="Arrange"]'));
+    expect(popover.dataset.dgOpen).toBe("true");
+    press(named("Bring to front", '.dg-popover[aria-label="Arrange"]'));
+    expect(studio.doc.getSnapshot().pages.get("main")!.map(({ id }) => id)).toEqual(["b", "a"]);
+    // (one presses these more than once)
+    expect(popover.dataset.dgOpen).toBe("true");
+    act(() => studio.doc.clearSelection({ origin: "user" }));
+    expect(popover.dataset.dgOpen).toBe("false");
+  });
+
   it("sets the marker's look, unless the host paints the highlights", () => {
     const markerButton = (): HTMLButtonElement | undefined => all(".dg-strip .dg-btn").find((button) => button.textContent === "Marker look");
     const options: StudioOptions = { defaultTool: "text-highlight" };
@@ -452,8 +470,8 @@ describe("StudioBar", () => {
     bar({ pdfControls: <i className="dg-pages" /> }, { mode: "pdf", pdf: fakePdfMode() });
     const center = one<HTMLElement>(".dg-bar-center");
     expect(["dg-hide-md", "dg-hide-short"].filter((name) => !center.classList.contains(name))).toEqual([]);
-    // (the centre fills the bar: without it the end is still at the right)
-    expect(one<HTMLElement>(".dg-bar-end").style.marginLeft).toBe("auto");
+    // (that the end stays at the right without the centre is a rule of styles.css)
+    expect(one<HTMLElement>(".dg-bar-end").hasAttribute("style")).toBe(false);
     act(() => studio.setPdfSlice(slice()));
     expect(all<HTMLElement>('.dg-menu [role="group"]').map((group) => group.getAttribute("aria-label"))).toEqual(["Page", "View", "Zoom", "Fit"]);
   });

@@ -2,9 +2,6 @@
  * Property test 7: the ready-made studio in real Chromium, with a real PDF, the real pdf.js worker and the package's own
  * stylesheets, at the five sizes of the Folio design in both themes. jsdom has no layout, so sizes, overflow, contrast,
  * where the controls are and what a press hits can be checked here only.
- *
- * `it.fails` marks a defect of `src/` that is known (D1 ... D7 below): it passes while the defect is there, and turns red
- * when it is mended, so that it is then made a plain `it`.
  */
 
 /// <reference types="@vitest/browser-playwright" />
@@ -197,7 +194,7 @@ async function addRects(pageId: string, count: number, prefix = "r"): Promise<vo
   await settle();
 }
 
-/** What was measured, in the run's output: a known defect says by how much. */
+/** What was measured, in the run's output: a test that fails says by how much. */
 const note = (what: string, value: unknown): void => console.log(`[pt7] ${what}: ${JSON.stringify(value)}`);
 
 // --- Colour -------------------------------------------------------------------
@@ -344,9 +341,8 @@ describe.each(SIZES)("at $name", (size) => {
     });
   });
 
-  // D2: margins that are closed stand off to the right of the grid and make it wider than it is (by 326px).
-  const gridTest = size === CARD || size === LAND ? it.fails : it;
-  gridTest("the grid is not wider than itself", async () => {
+  // (`overflow: clip` alone does not do that: Chromium counts what is cut off)
+  it("the grid is not wider than itself", async () => {
     await mount({ size });
     note(`grid ${size.name} scrollWidth/clientWidth`, [grid().scrollWidth, grid().clientWidth]);
     expect(grid().scrollWidth).toBeLessThanOrEqual(grid().clientWidth);
@@ -362,17 +358,14 @@ describe.each(SIZES)("at $name", (size) => {
     }
   });
 
-  // D1: the pages, view, zoom and fit of the bar have no size at which they leave it, so what follows them is off the screen.
-  const barTest = size === DESKTOP ? it : it.fails;
-  barTest("every control of the bar is on the screen", async () => {
+  it("every control of the bar is on the screen", async () => {
     await mount({ size });
     note(`bar ${size.name} off screen`, offScreen(".dg-bar"));
     expect(offScreen(".dg-bar")).toEqual([]);
   });
 
-  // D1b: nor do the arrange buttons (card) and much of the strip (phone, sideways) with a highlight selected.
-  const stripTest = size === DESKTOP || size === TABLET ? it : it.fails;
-  stripTest("every control of the property strip is on the screen", async () => {
+  // (with a highlight, which has the most to set)
+  it("every control of the property strip is on the screen", async () => {
     await mount({ size });
     studioApi().controller.doc.transact("Add", (tx) => tx.add("1", createTextMarkup({ id: "hl", kind: "highlight", rects: [{ x: 30, y: 78, width: 170, height: 28 }], text: "Hello text layer" })), { origin: "user" });
     studioApi().locate("hl");
@@ -413,9 +406,8 @@ describe.each(SIZES)("at $name", (size) => {
     }
   });
 
-  // D7: at 1024 the title is cut to give the PDF's controls room, so the switch is 79px further right in the text mode.
-  const switchTest = size === TABLET ? it.fails : it;
-  switchTest("the mode switch and the first tool stay where they are when the mode changes", async () => {
+  // (a title that is cut to give the PDF's controls room would move the switch beside it)
+  it("the mode switch and the first tool stay where they are when the mode changes", async () => {
     await mount({ size });
     const selector = '.dg-bar [aria-label="Mode"] button, .dg-tools button[aria-label="Select"]';
     const before = boxes(selector);
@@ -538,9 +530,9 @@ describe.each(THEMES)("a PDF of four pages, %s", (theme) => {
   });
 });
 
-// D4: the highlight's `multiply` stays inside its own canvas, so it lies over the letters as paint and not as a marker.
+// (the highlight's own `multiply` stays inside its canvas: the layer has to be multiplied too)
 describe.each(MODES)("highlighted words in the %s mode", (mode) => {
-  it.fails("keep a contrast of 4.5:1", async () => {
+  it("keep a contrast of 4.5:1", async () => {
     await mount({ mode });
     let words: DOMRect;
     if (mode === "pdf") {
@@ -568,18 +560,15 @@ describe.each(MODES)("highlighted words in the %s mode", (mode) => {
 });
 
 describe.each(THEMES)("marks of the studio, %s", (theme) => {
-  // D5: in the dark the line takes the light accent of the chrome, and crosses paper that stays light.
-  const leaderTest = theme === "dark" ? it.fails : it;
-  leaderTest("the leader line is seen on the paper (3:1)", async () => {
+  // (in the dark too it crosses paper that stays light)
+  it("the leader line is seen on the paper (3:1)", async () => {
     await mount({ theme });
     const ratio = contrast(rgba(getComputedStyle(leader()).stroke), rgba(PAPER[theme]));
     note(`leader on paper, ${theme}`, [getComputedStyle(leader()).stroke, ratio]);
     expect(ratio).toBeGreaterThanOrEqual(3);
   });
 
-  // D6: the inks are those of paper also on the dark rail.
-  const inkTest = theme === "dark" ? it.fails : it;
-  inkTest("the inks of the tool icons are seen on the rail (3:1)", async () => {
+  it("the inks of the tool icons are seen on the rail (3:1)", async () => {
     await mount({ theme });
     const ground = backgroundOf(one(".dg-tools"));
     const faint = all<SVGElement>('.dg-tools button[aria-pressed="false"] .dg-tool-ink').flatMap((ink) => {
@@ -591,9 +580,9 @@ describe.each(THEMES)("marks of the studio, %s", (theme) => {
   });
 });
 
-// D3: "Open PDF" and "Find" are there in the PDF mode alone and stand before and between these, which move by their width.
+// ("Open PDF" and "Find" are there in the PDF mode alone)
 describe("the mode switch", () => {
-  it.fails("leaves Undo and Redo where they are", async () => {
+  it("leaves Undo and Redo where they are", async () => {
     await mount();
     const selector = '.dg-bar button[aria-label="Undo"], .dg-bar button[aria-label="Redo"]';
     const before = boxes(selector);
