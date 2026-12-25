@@ -12,6 +12,7 @@ import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
 import { attachFinger, type Finger } from "@n-uf/phone-sim/touch";
+import { answerFor } from "./finger-pressed";
 import { PHONES, PRESETS, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
 import { escapeEndsPress } from "./press-escape";
@@ -305,6 +306,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   /** Ends what listens in the framed page. */
   let held: (() => void)[] = [];
   let finger: Finger | null = null;
+  answerFor(frame, () => finger?.pressed === true);
   let fallback = 0;
   let gone = false;
   function letGo(): void {
@@ -325,7 +327,9 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     win.addEventListener("pagehide", letGo);
     win.addEventListener("pageshow", onReturn);
     held.push(() => win.removeEventListener("pagehide", letGo));
-    for (const [name, value] of Object.entries(FINGERTIP)) win.document.documentElement.style.setProperty(`--phone-sim-finger-${name}`, value);
+    // (a page that is not HTML has a root without a style, or none)
+    const root = win.document.documentElement as HTMLElement | null;
+    for (const [name, value] of Object.entries(FINGERTIP)) root?.style?.setProperty(`--phone-sim-finger-${name}`, value);
     finger = attachFinger(win);
     held.push(finger.destroy);
     // before the next one: an Escape that ends a press goes no further
