@@ -6,7 +6,7 @@
 // Builds two bundles into `node_modules/.cache/doodl-notes-try`, with the core bundled in from its source (so no
 // core build is needed first):
 // - `doodl-notes.js`: the real script-tag entry (`src/doodl-notes.ts`), minified like the one the package ships, and
-//   its add-on `doodl-notes-anywhere.js`;
+//   its add-on `doodl-notes-anywhere.js`, and `doodl-notes.loader.js` (on any page with `?loader`);
 // - `overlay.js`: `mount` and `unmount` as `window.doodlNotesApi`, for pages and tests that mount by hand.
 // It serves them with the fixture pages on a free port in 5320-5329. Stop it with Ctrl-C.
 // The e2e tests import `startTry` from here.
@@ -17,6 +17,7 @@
 // paragraph that reflows), `/hash.html` (a hash-routed app: `#/pricing`, `#/about`; `?routerfirst` loads the router
 // before the overlay), `/inputs.html` (every kind of field the site types into, with the site's own key handlers;
 // `?keys=off` sets `data-keys="off"` on the script tag).
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -30,8 +31,9 @@ const outDir = join(root, "node_modules/.cache/doodl-notes-try");
 
 export const PORTS = [5320, 5321, 5322, 5323, 5324, 5325, 5326, 5327, 5328, 5329];
 
-async function bundle(name, entry, minify) {
+async function bundle(name, entry, minify, define = {}) {
   await build({
+    define,
     entry: { [name]: entry },
     outDir,
     format: ["iife"],
@@ -58,6 +60,9 @@ export async function buildFixture() {
   await bundle("overlay", join(fixtureDir, "entry.ts"), false);
   await bundle("doodl-notes", join(root, "src/doodl-notes.ts"), true);
   await bundle("doodl-notes-anywhere", join(root, "src/doodl-notes-anywhere.ts"), true);
+  // (With the hash of the doodl-notes.js beside it, as in the package.)
+  const hash = createHash("sha384").update(await readFile(join(outDir, "doodl-notes.js"))).digest("base64");
+  await bundle("doodl-notes.loader", join(root, "src/doodl-notes-loader.ts"), true, { __DOODL_NOTES_INTEGRITY__: JSON.stringify(`sha384-${hash}`) });
 }
 
 const PAGES = {
@@ -88,9 +93,11 @@ export async function startTry({ port } = {}) {
         // ?position=top-left: the script tag carries data-position (the corner the dock starts in).
         const position = url.searchParams.get("position");
         if (position && /^[a-z-]{1,20}$/.test(position)) html = html.replace('<script src="/doodl-notes.js"', `<script src="/doodl-notes.js" data-position="${position}"`);
+        // ?loader: the script tag is doodl-notes.loader.js, which loads doodl-notes.js when the notes are wanted.
+        if (url.searchParams.has("loader")) html = html.replace('<script src="/doodl-notes.js"', '<script src="/doodl-notes.loader.js"');
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         res.end(html);
-      } else if (path === "/overlay.js" || path === "/doodl-notes.js" || path === "/doodl-notes-anywhere.js") {
+      } else if (["/overlay.js", "/doodl-notes.js", "/doodl-notes.loader.js", "/doodl-notes-anywhere.js"].includes(path)) {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
         res.end(await readFile(join(outDir, path.slice(1))));
       } else if (path === "/router.js") {
