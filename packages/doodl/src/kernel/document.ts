@@ -10,8 +10,10 @@ import type {
   EffectsController,
   HistoryController,
   HistorySnapshot,
+  ModelSchema,
   PageId,
   RenderConfig,
+  Schema,
   SelectionOptions,
   ShapeId,
   ShapeStyle,
@@ -96,8 +98,13 @@ function rearrange<TShape extends BaseShape>(shapes: readonly TShape[], picked: 
 const clamp = (delta: number, start: number, end: number, size: number): number =>
   Math.min(Math.max(delta, Math.min(-start, 0)), Math.max(size - end, 0));
 
-/** A document of one or many pages. */
-export function createDocument<TShape extends BaseShape>(options: DocumentOptions<TShape>): DoodlDocument<TShape> {
+/**
+ * A document of one or many pages. With a schema of `createModelSchema` it works as any other, and no view can show it.
+ * (The shapes are read off the schema by its second mention: a type parameter's own bound infers nothing.)
+ */
+export function createDocument<TShape extends BaseShape, TSchema extends ModelSchema<TShape> = Schema<TShape>>(
+  options: DocumentOptions<TShape, TSchema> & { readonly schema: ModelSchema<TShape> }
+): DoodlDocument<TShape, TSchema> {
   const { schema, tools = [] } = options;
   const pages = new Map<PageId, Page<TShape>>();
   const index = new Map<ShapeId, Entry<TShape>>();
@@ -334,7 +341,7 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
     });
   };
 
-  const doc: DoodlDocument<TShape> & ClickSink<TShape> = {
+  const doc: DoodlDocument<TShape, TSchema> & ClickSink<TShape> = {
     schema,
     tools,
     [SHAPE_CLICK]: (event) => batch(() => emit("shapeClick", event)),
@@ -581,7 +588,8 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
 
   // Last, so that a plugin finds a whole document.
   const handles = [...(options.history ? [options.history] : []), ...(options.plugins ?? [])].map((plugin) => {
-    const handle = plugin.attach(doc);
+    // (see `DocumentPlugin`: its schema may have no `render`)
+    const handle = plugin.attach(doc as unknown as DoodlDocument<TShape>);
     history ??= handle.history ?? null;
     effects ??= handle.effects ?? null;
     return handle;

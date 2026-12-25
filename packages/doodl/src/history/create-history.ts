@@ -6,6 +6,7 @@ import type {
   HistoryOptions,
   HistoryPlugin,
   HistorySnapshot,
+  ModelSchema,
   PageId,
   ShapeId,
   ShapePatch,
@@ -42,7 +43,7 @@ function append<TShape extends BaseShape>(step: Step<TShape>, patches: readonly 
 }
 
 function createController<TShape extends BaseShape>(
-  doc: DoodlDocument<TShape>,
+  doc: DoodlDocument<TShape, ModelSchema<TShape>>,
   { mode = "document", maxEntries = 100, coalesceMs = 800 }: HistoryOptions
 ): HistoryController<TShape> {
   type Stack = Step<TShape>[];
