@@ -257,7 +257,8 @@ for (const { path, wishes, cards } of GREETINGS) {
         const { cut, off } = await page.evaluate(() => { const e = document.getElementById("words"), a = e.getBoundingClientRect(), b = document.querySelector(".line").getBoundingClientRect(); return { cut: e.scrollHeight - e.clientHeight, off: a.y + a.height / 2 - (b.y + b.height / 2) }; });
         assert.ok(cut <= 1, `${size}: ${words} is cut by ${cut}px`); assert.ok(Math.abs(off) <= 5, `${size}: ${words} stands ${off}px off the middle`);
       }
-      await page.click("#pick");
+      await page.fill("#words", wishes[0]); assert.equal(await page.locator("#words").getAttribute("data-size"), "long", `${size}: an everyday wish is not written small`);
+      await page.fill("#words", "Hi"); await page.click("#pick");
       const list = await page.locator("#wishes").boundingBox(), card = await page.locator("#card").boundingBox();
       assert.ok(list.x >= 0 && list.x + list.width <= width && list.y >= card.y - 1, `${size}: the list stays on the card`);
       await page.locator("#mine").scrollIntoViewIfNeeded(); await page.locator("#mine").click();
@@ -304,12 +305,14 @@ for (const { path, wishes, cards } of GREETINGS) {
     await page.locator("#said[data-wrong] a").waitFor();
     assert.match(await page.locator("#said a").getAttribute("href"), /#card=/); await isShort(page);
     await page.evaluate(() => { window.noClipboard = false; }); await copy(page); await isShort(page);
-    // More ink than a link can hold.
-    const scribble = Array.from({ length: 400 }, (_, i) => ({ ink: 1, size: 0, points: Array.from({ length: 12 }, (_, k) => ({ x: (i * 37 + k * 83) % 1000, y: (i * 91 + k * k * 47) % 1000 })) }));
-    const full = await context.newPage();
-    await full.addInitScript(([key, value]) => localStorage.setItem(key, value), [`doodl-cards:${path}`, JSON.stringify({ card: first.id, words: "", drawings: { [first.id]: writeLink({ card: first.id, words: "", strokes: scribble }, "").url } })]);
-    await full.goto(site.url + path); await full.click("#send");
-    assert.match(await full.locator("#said[data-wrong]").innerText(), /Too much ink/); await isShort(full);
+    // As much ink as makes a long link, and more than a link can hold.
+    for (const [strokes, said] of [[90, /^Copied\. Some chat apps cut links this long\./], [400, /^Too much ink/]]) {
+      const scribble = Array.from({ length: strokes }, (_, i) => ({ ink: 1, size: 0, points: Array.from({ length: 12 }, (_, k) => ({ x: (i * 37 + k * 83) % 1000, y: (i * 91 + k * k * 47) % 1000 })) }));
+      const full = await context.newPage();
+      await full.addInitScript(([key, value]) => localStorage.setItem(key, value), [`doodl-cards:${path}`, JSON.stringify({ card: first.id, words: "", drawings: { [first.id]: writeLink({ card: first.id, words: "", strokes: scribble }, "").url } })]);
+      await full.goto(site.url + path); await full.click("#send");
+      await full.getByText(said).waitFor(); await isShort(full);
+    }
     assert.deepEqual(errors, []);
     await context.close();
   });
