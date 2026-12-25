@@ -10,4 +10,6 @@ it("can be imported with no document and no window, and unmounting there does no
   expect(notes.mount).toBeTypeOf("function");
   expect(() => notes.unmount()).not.toThrow();
   await import("../react");
+  expect((await import("../lazy")).mountLazy).toBeTypeOf("function");
+  await import("../doodl-notes-loader");
 });
