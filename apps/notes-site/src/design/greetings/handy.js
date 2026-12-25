@@ -35,8 +35,9 @@ export function handy(doc, { page, onText }) {
   }
   doc.on("selectionChange", place);
   // (Out of the way of a drag. A press on the picture is over a moment before the document knows.)
-  $("canvas").addEventListener("pointerdown", () => { bar.dataset.off = ""; });
-  for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => setTimeout(() => { if (!("off" in bar.dataset)) return; place(); void bar.offsetWidth; delete bar.dataset.off; }));
+  $("canvas").addEventListener("pointerdown", (event) => { if (event.button === 0 && event.isPrimary) bar.dataset.off = ""; });
+  // (A menu, or another window, takes the end of a press away.)
+  for (const end of ["pointerup", "pointercancel", "contextmenu", "blur"]) addEventListener(end, () => setTimeout(() => { if (!("off" in bar.dataset)) return; place(); void bar.offsetWidth; delete bar.dataset.off; }));
 
   const own = (act) => { isOwn = true; try { act(); } finally { isOwn = false; } };
   const ids = (shapes) => shapes.map(({ id }) => id);
@@ -57,7 +58,9 @@ export function handy(doc, { page, onText }) {
 
   $("smaller").addEventListener("click", () => grow(1 / STEP)); $("larger").addEventListener("click", () => grow(STEP)); $("copy").addEventListener("click", more);
   $("front").addEventListener("click", () => own(() => doc.bringToFront(ids(held()))));
-  $("drop").addEventListener("click", () => { doc.deleteSelection(); setTimeout(() => $("undo").focus({ preventScroll: true })); }); // (the bar is gone, and with it the button that had the focus)
+  /** Away with it. The bar goes too, and if the focus was in it, that goes on to what brings it back. */
+  function drop() { const had = bar.contains(document.activeElement), isGone = doc.deleteSelection(); if (isGone && had) setTimeout(() => $("undo").focus({ preventScroll: true })); return isGone; }
+  $("drop").addEventListener("click", drop);
   change.addEventListener("click", () => { const [shape] = held(); if (shape) onText(shape.id); });
 
   return {
@@ -66,7 +69,7 @@ export function handy(doc, { page, onText }) {
     key(event) {
       const isCommand = event.metaKey || event.ctrlKey, by = ARROWS[event.key];
       if (isCommand && !event.altKey && event.key.toLowerCase() === "d") return more();
-      if ((event.key === "Delete" || event.key === "Backspace") && !isCommand) return doc.deleteSelection();
+      if ((event.key === "Delete" || event.key === "Backspace") && !isCommand) return drop();
       if (!by || isCommand || event.altKey) return false;
       const step = event.shiftKey ? 40 : 8; if (!doc.nudgeSelection(by[0] * step, by[1] * step)) return false; place(); return true;
     },
