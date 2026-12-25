@@ -34,10 +34,10 @@ function put(card) {
   for (const [svg, what] of [[scene, "card"], [hint, "hint"]]) svg.firstElementChild.setAttribute("href", `#${what}-${card.value}`);
   scene.setAttribute("aria-label", card.dataset.picture);
 }
-/** Say it under the button, and to a screen reader; `link`: the card, to be opened. */
-function say(text, { wrong = false, link } = {}) {
+/** Say it under the button, and to a screen reader, in two lines at most; `link`: the card, to be opened by the words `label`. */
+function say(text, { wrong = false, link, label = "See what they will get", after = "." } = {}) {
   const line = document.createElement("span"); line.textContent = text;
-  if (link) { const a = document.createElement("a"); a.href = link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "See what they will get"; line.append(" ", a, "."); }
+  if (link) { const a = document.createElement("a"); a.href = link; a.target = "_blank"; a.rel = "noopener"; a.textContent = label; line.append(" ", a, after); }
   said.toggleAttribute("data-wrong", wrong); said.replaceChildren(line);
 }
 
@@ -46,11 +46,11 @@ function receive({ card, words: wish, strokes, whole }) {
   const read = $("read"), again = $("again"), shapes = strokes.map(toShape);
   put(cards.find(({ value }) => value === card) ?? cards[0]); document.title = "Somebody drew you a card";
   canvas.setAttribute("aria-label", "The drawing"); read.textContent = wish; fit(read, wish); document.fonts.ready.then(() => fit(read, wish)); again.toggleAttribute("data-idle", !shapes.length || calm);
-  if (!whole) say("The end of this link is missing, so a part of the card is too. Ask for the whole link.", { wrong: true });
+  if (!whole) say("A part of this card is missing: its link was cut. Ask for all of it.", { wrong: true });
 
   let shown = shapes, frame = 0;
   const draw = () => { const px = Math.round(picture.clientWidth * Math.min(devicePixelRatio || 1, 3)); if (canvas.width !== px) canvas.width = canvas.height = px; paint(canvas, shown); };
-  new ResizeObserver(draw).observe(picture); addEventListener("resize", draw); // (a zoom, or another screen, changes the pixels and not the size)
+  new ResizeObserver(() => { draw(); fit(read, wish); }).observe(picture); addEventListener("resize", draw); // (a zoom, or another screen, changes the pixels and not the size)
   if (calm) return;
   /** Each stroke takes the time a hand would need; the whole drawing takes nine seconds at most. */
   const length = ({ points }) => points.reduce((sum, { x, y }, i) => sum + (i ? Math.hypot(x - points[i - 1].x, y - points[i - 1].y) : 0), 0);
@@ -91,7 +91,7 @@ function make() {
   // Each card of the shelf is a page of one document, so each keeps its own drawing and its own undo.
   const doc = createDocument({ schema, pages: cards.map(({ value }) => ({ id: value, size: { width: SIDE, height: SIDE }, shapes: before(value) })), tools: [pen, eraserTool], tool: pen.id, history: createHistory({ mode: "per-page" }) });
   let card = cards.find(({ value }) => value === kept.card) ?? cards[0], view, chosen = false;
-  /** What the visitor changed in this window: `card`, `words`, and `#<card>` for a drawing. */
+  /** What the visitor changed in this window and is not kept yet: `card`, `words`, and `#<card>` for a drawing. */
   const touched = new Set();
   const chosenPen = () => document.querySelector('input[name="pen"]:checked'), size = () => Number(document.querySelector('input[name="size"]:checked').value);
   const strokes = (id = card.value) => doc.getPageSnapshot(id).map(toStroke);
@@ -138,7 +138,7 @@ function make() {
     clearTimeout(saving); saving = 0;
     const now = stored(), drawings = { ...now.drawings };
     for (const { value: id } of cards) if (touched.has(`#${id}`)) { const drawn = strokes(id); if (drawn.length) drawings[id] = writeLink({ card: id, words: "", strokes: drawn }, "").url; else delete drawings[id]; }
-    try { localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, words: touched.has("words") ? words.value : now.words, drawings })); } catch { /* the card is still here, as long as the page is */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ card: touched.has("card") ? card.value : now.card, words: touched.has("words") ? words.value : now.words, drawings })); touched.clear(); } catch { /* the card is still here, as long as the page is */ }
   }
   addEventListener("pagehide", save);
 
@@ -180,14 +180,14 @@ function make() {
   send.addEventListener("click", async () => {
     if (isSharing) return;
     const { url, fits } = writeLink({ card: card.value, words: words.value.trim(), strokes: strokes() }, location.origin + location.pathname);
-    if (fits === "no") return say("There is too much ink on this card for one link. Rub some of it out and try again.", { wrong: true });
+    if (fits === "no") return say("Too much ink for one link. Rub some of it out and try again.", { wrong: true });
     if (finger && navigator.share) {
       isSharing = true;
-      try { await navigator.share({ title: document.title, url }); if (fits === "long") say("That link is long, and some chat apps cut it.", { link: url }); return; } catch (error) { if (error?.name === "AbortError") return; } finally { isSharing = false; }
+      try { await navigator.share({ title: document.title, url }); if (fits === "long") say("It is a long link, and some chat apps cut it.", { link: url }); return; } catch (error) { if (error?.name === "AbortError") return; } finally { isSharing = false; }
     }
-    try { await navigator.clipboard.writeText(url); } catch { return say("The browser did not copy the link. Open the card and copy its address.", { wrong: true, link: url }); }
+    try { await navigator.clipboard.writeText(url); } catch { return say("The link was not copied.", { wrong: true, link: url, label: "Open the card", after: " and copy its address." }); }
     send.dataset.done = ""; clearTimeout(soon); soon = setTimeout(() => delete send.dataset.done, 2200); if (!calm) cheer(send);
-    say(fits === "well" ? "The link is copied. Paste it to somebody." : "The link is copied, but it is long and some chat apps cut it.", { link: url });
+    say(fits === "well" ? "The link is copied. Paste it to somebody." : "Copied. It is a long link, and some chat apps cut it.", { link: url });
   });
 
   open(card); wrote(); document.fonts.ready.then(() => fit(words, words.value));
