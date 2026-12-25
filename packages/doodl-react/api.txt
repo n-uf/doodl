@@ -6,6 +6,9 @@
 
 ## .
 value ANNOTATION_TOOL_DEFINITIONS
+value ANNOTATION_TYPE_ICONS
+value ANNOTATION_TYPE_LABELS
+value ANNOTATION_TYPE_ORDER
 value CanvasPool
 value DRAW_TOOL_ICONS
 value DoodlCanvas
@@ -15,10 +18,13 @@ value PageAnnotationLayer
 value TextEditor
 value annotationCanvasPool
 value annotationSchema
+value compareAnnotationTypes
 value createAnnotationDocument
 value createAnnotationTools
 value createCanvasPool
 value formatShortcut
+value getAnnotationDisplayInfo
+value getAnnotationType
 value getToolDefinition
 value getToolTooltip
 value getToolsByCategory
@@ -38,6 +44,7 @@ value useDoodlDocument
 value usePageShapes
 value usePageView
 value useProvidedDocument
+type AnnotationDisplayInfo
 type AnnotationDocumentOptions
 type AnnotationShape
 type AnnotationToolDefinition
