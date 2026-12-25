@@ -5,6 +5,7 @@
   "buildCommand": "cd ../.. && pnpm --filter doodl-notes-site build",
   "outputDirectory": "dist",
   "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in main|develop|promote/*|release/*) exit 1 ;; *) exit 0 ;; esac",
+  "git": { "deploymentEnabled": { "**": false, "main": true, "develop": true, "promote/*": true, "release/*": true } },
   "trailingSlash": true,
   "headers": [
     { "source": "/_design/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
