@@ -86,13 +86,13 @@
 }
 
 @layer doodl-go.base {
-  /* Two boxes: the root takes the host's size (640px with none), the shell is the container and never collapses. */
+  /* Two boxes: the root is 640px high unless the host gives a height or has it fill, the shell is the container in it. */
   :where(.dg-root) {
-    display: flex; flex-direction: column; width: 100%; height: var(--dg-height, 100%); min-height: var(--dg-min-height, 360px); position: relative; overflow: hidden;
+    display: flex; flex-direction: column; width: 100%; height: var(--dg-height, var(--dg-default-height, 640px)); min-height: var(--dg-min-height, 360px); position: relative; overflow: hidden;
     isolation: isolate; font: 400 13px/1.45 var(--dg-font-sans); color: var(--dg-ink); background: var(--dg-chrome); -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   }
   .dg-root[data-dg-fill="true"] { height: 100%; }
-  .dg-shell { flex: 1 1 var(--dg-default-height, 640px); min-height: 0; min-width: 0; width: 100%; border: 0; padding: 0; container: dg-studio / size; position: relative; }
+  .dg-shell { flex: 1 1 auto; min-height: 0; min-width: 0; width: 100%; border: 0; padding: 0; container: dg-studio / size; position: relative; }
 
   /* Resets reach only the package's own elements, never the host's content on the sheet. */
   :where(.dg-root, .dg-root [class*="dg-"]), :where(.dg-root [class*="dg-"])::before, :where(.dg-root [class*="dg-"])::after { box-sizing: border-box; }
@@ -146,7 +146,7 @@
   .dg-bar-start, .dg-bar-center, .dg-bar-end, .dg-set { display: flex; align-items: center; gap: 1px; flex: none; }
   .dg-bar-start { flex: 0 1 auto; min-width: 150px; gap: 8px; }
   .dg-bar-center { flex: 1 0 auto; justify-content: center; gap: 10px; }
-  .dg-bar-end { gap: 4px; }
+  .dg-bar-end { gap: 4px; margin-left: auto; }
   .dg-title { min-width: 0; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 17px/1.2 var(--dg-font-serif); }
 
   /* PropertyStrip and ArrangeControls */
@@ -316,7 +316,7 @@
 
   /* Sizes: the steps of STUDIO_BREAKPOINTS, measured on the shell */
   @container dg-studio (width < 1320px) { .dg-hide-xl { display: none !important; } }
-  @container dg-studio (width >= 1180px) { .dg-only-lg { display: none !important; } }
+  @container dg-studio (width >= 1180px) and (height >= 440px) { .dg-only-lg { display: none !important; } }
   @container dg-studio (width < 1180px) {
     .dg-hide-lg { display: none !important; }
     .dg-bar, .dg-bar-center { gap: 6px; }

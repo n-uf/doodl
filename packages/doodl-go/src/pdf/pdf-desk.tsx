@@ -2,7 +2,7 @@
 
 /**
  * The PDF on the desk: opening one, its worker, loading and errors, and its pages with their annotations.
- * Nothing of pdf.js is set up before there is a `source`.
+ * Nothing of react-pdf or pdf.js is loaded before there is a `source`.
  */
 
 import type { Bounds, DoodlDocument, PageView } from "@n-uf/doodl";
@@ -15,17 +15,21 @@ import {
   type PdfSource,
   type PdfViewMode,
 } from "@n-uf/doodl-react-pdf";
-import React, { Component, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { Document, Page } from "react-pdf";
+import React, { Component, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { PdfDocumentLike } from "./pdf-hydrate";
 import { OpenFileIcon } from "./pdf-icons";
-import { ensurePdfWorker, type PdfWorkerOption } from "./worker";
+import { ensurePdfWorker, loadReactPdf, type PdfWorkerOption, type ReactPdfModule } from "./worker";
 
 /**
  * react-pdf 11 suspends while a PDF loads and throws its failure; this desk shows both itself, as with react-pdf 10,
  * whose props do not have `suspense` (hence spread).
  */
 const DOCUMENT_OWN_LOADING = { suspense: false };
+
+/** What pdf.js calls the reason for a second question (`PasswordResponses.INCORRECT_PASSWORD`) */
+const INCORRECT_PASSWORD = 2;
+
+const messageOf = (reason: unknown): string => (reason instanceof Error ? reason.message : String(reason));
 
 /** What every page's layer takes from the desk. Tool, style and events are the document's own. */
 type PdfLayerProps = Pick<
@@ -91,14 +95,56 @@ class PdfDocumentErrorBoundary extends Component<{ onError: (error: unknown) => 
   }
 }
 
+interface PdfPasswordPrompt {
+  callback: (password: string | null) => void;
+  reason: number;
+}
+
+/** It stays until the PDF is open, so a wrong password changes its words and nothing else. */
+function PdfPasswordForm({ prompt, onCancel }: { prompt: PdfPasswordPrompt; onCancel: () => void }): React.ReactElement {
+  const input = useRef<HTMLInputElement>(null);
+  const textId = useId();
+  // (asked again: the wrong one is there to be typed over)
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, [prompt]);
+  const isWrong = prompt.reason === INCORRECT_PASSWORD;
+  return (
+    <form
+      className="dg-state"
+      role="region"
+      aria-label="PDF password"
+      onSubmit={(e) => {
+        e.preventDefault();
+        prompt.callback(input.current!.value);
+      }}
+    >
+      <p id={textId} className="dg-state-title" role={isWrong ? "alert" : undefined}>
+        {isWrong ? "Incorrect password. Try again." : "Enter the password to open this PDF."}
+      </p>
+      <input ref={input} type="password" className="dg-field" aria-label="PDF password" aria-describedby={textId} aria-invalid={isWrong} autoComplete="off" autoFocus />
+      <div className="dg-row">
+        <button type="submit" className="dg-btn dg-btn-solid">
+          Unlock
+        </button>
+        <button type="button" className="dg-btn dg-btn-outline" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 interface PdfDeskPageProps extends PdfLayerProps, Pick<PdfDeskProps, "doc" | "scale" | "locatePulse" | "onTextLayerChange" | "viewRef"> {
+  PageComponent: ReactPdfModule["Page"];
   pageNumber: number;
   /** The size to hold until the page has its own */
   expected: PageDimensions | null;
   onSize: (dimensions: PageDimensions, pageNumber: number) => void;
 }
 
-function PdfDeskPage({ pageNumber, expected, onSize, doc, scale, locatePulse, onTextLayerChange, viewRef, ...layer }: PdfDeskPageProps): React.ReactElement {
+function PdfDeskPage({ PageComponent, pageNumber, expected, onSize, doc, scale, locatePulse, onTextLayerChange, viewRef, ...layer }: PdfDeskPageProps): React.ReactElement {
   const paperRef = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState<PageDimensions | null>(null);
   const [textLayerEl, setTextLayerEl] = useState<HTMLElement | null>(null);
@@ -134,7 +180,7 @@ function PdfDeskPage({ pageNumber, expected, onSize, doc, scale, locatePulse, on
         // (held at its size, so nothing jumps while pdf.js paints)
         style={{ position: "relative", minWidth: size ? size.width * scale : undefined, minHeight: size ? size.height * scale : undefined }}
       >
-        <Page
+        <PageComponent
           pageNumber={pageNumber}
           scale={scale}
           renderTextLayer
@@ -195,20 +241,47 @@ export function PdfDesk({
   const { readOnly } = layer;
   // (a strategy written in the JSX is another object with every render)
   const workerKey = JSON.stringify(worker);
-  const fresh = { source, workerKey, attempt: 0, workerReady: false, error: null as string | null, numPages: 0 };
+  const fresh = {
+    source,
+    workerKey,
+    attempt: 0,
+    reactPdf: null as ReactPdfModule | null,
+    workerReady: false,
+    error: null as string | null,
+    passwordPrompt: null as PdfPasswordPrompt | null,
+    numPages: 0,
+  };
   /** One opening of one PDF. Another source or worker begins anew, and takes down what the last one showed. */
   const [run, setRun] = useState(fresh);
   if (run.source !== source || run.workerKey !== workerKey) setRun(fresh);
   const [expected, setExpected] = useState<PageDimensions | null>(null);
-  const { attempt, workerReady, error, numPages } = run;
-  const fail = (reason: unknown): void => setRun((now) => ({ ...now, error: reason instanceof Error ? reason.message : String(reason) }));
+  const { attempt, reactPdf, workerReady, error, passwordPrompt, numPages } = run;
+  const DocumentComponent = reactPdf?.Document;
+  const fail = (reason: unknown): void => setRun((now) => ({ ...now, error: messageOf(reason), passwordPrompt: null }));
 
   const latest = useLatest({ worker, onPdfError });
   useEffect(() => {
     if (source == null) return;
-    const result = ensurePdfWorker(latest.current.worker);
-    setRun((now) => ({ ...now, workerReady: result.ready, error: result.ready ? null : result.error }));
-    if (result.ready) return result.cleanup;
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+    const open = async (): Promise<void> => {
+      try {
+        const loaded = await loadReactPdf();
+        if (cancelled) return;
+        const result = await ensurePdfWorker(latest.current.worker);
+        if (result.ready) cleanup = result.cleanup;
+        // (closed while it was set up)
+        if (cancelled) return cleanup?.();
+        setRun((now) => ({ ...now, reactPdf: loaded, workerReady: result.ready, error: result.ready ? null : result.error }));
+      } catch (reason) {
+        if (!cancelled) setRun((now) => ({ ...now, error: messageOf(reason) }));
+      }
+    };
+    void open();
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
   }, [source, workerKey, attempt, latest]);
   useEffect(() => {
     if (error !== null) latest.current.onPdfError?.(error);
@@ -238,21 +311,28 @@ export function PdfDesk({
         aria-label="PDF pages"
         tabIndex={0}
       >
-        {source != null && workerReady &&error === null && (
+        {source != null && DocumentComponent && workerReady && error === null && (
           <PdfDocumentErrorBoundary onError={fail}>
-            <Document
+            <DocumentComponent
               file={source}
               loading={null}
               error={null}
               onSourceError={fail}
               onLoadError={fail}
+              // (without it react-pdf asks with `window.prompt`. pdf.js asks once more after a cancel, and may do so for
+              // an opening that is over: neither is a question any more)
+              onPassword={(callback, reason) =>
+                setRun((now) =>
+                  now.error === null && now.source === source && now.workerKey === workerKey && now.attempt === attempt ? { ...now, passwordPrompt: { callback, reason }, error: null } : now
+                )
+              }
               onLoadSuccess={(pdf) => {
                 // (in order, and before any is shown)
                 for (let p = 1; p <= pdf.numPages; p++) {
                   if (!doc.pageIds.includes(pdfPageId(p))) doc.setPage(pdfPageId(p));
                 }
                 setExpected(null);
-                setRun((now) => ({ ...now, numPages: pdf.numPages }));
+                setRun((now) => ({ ...now, numPages: pdf.numPages, passwordPrompt: null }));
                 onPdfLoad?.(pdf.numPages, pdf);
               }}
               {...DOCUMENT_OWN_LOADING}
@@ -263,6 +343,7 @@ export function PdfDesk({
                     <PdfDeskPage
                       key={pageNumber}
                       {...layer}
+                      PageComponent={reactPdf.Page}
                       doc={doc}
                       pageNumber={pageNumber}
                       scale={scale}
@@ -278,7 +359,7 @@ export function PdfDesk({
                   ))}
                 </div>
               )}
-            </Document>
+            </DocumentComponent>
           </PdfDocumentErrorBoundary>
         )}
       </div>
@@ -315,6 +396,14 @@ export function PdfDesk({
           </button>
           {openButton("Open another PDF", "dg-btn-outline")}
         </div>
+      ) : passwordPrompt ? (
+        <PdfPasswordForm
+          prompt={passwordPrompt}
+          onCancel={() => {
+            setRun((now) => ({ ...now, passwordPrompt: null, error: "Password required to open this PDF." }));
+            passwordPrompt.callback(null);
+          }}
+        />
       ) : (
         numPages === 0 && (
           <div className="dg-state" role="status">

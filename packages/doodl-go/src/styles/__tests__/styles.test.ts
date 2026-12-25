@@ -192,18 +192,24 @@ describe("styles.css", () => {
     expect([...used.height].sort((a, b) => a - b)).toEqual(BREAKPOINTS.height);
   });
 
-  it("has the two boxes: a root that takes the host's size, and a shell that is the container", () => {
+  it("has the two boxes: a root with a height of its own unless it fills the host's, and a shell that is the container", () => {
     const base = block(styles, "@layer doodl-go.base");
     expect(declarations(block(base, ":where(.dg-root) {"))).toMatchObject({
-      display: "flex", "flex-direction": "column", width: "100%", height: "var(--dg-height, 100%)",
+      display: "flex", "flex-direction": "column", width: "100%", height: "var(--dg-height, var(--dg-default-height, 640px))",
       "min-height": "var(--dg-min-height, 360px)", position: "relative", overflow: "hidden",
     });
+    expect(declarations(block(base, '.dg-root[data-dg-fill="true"] {'))).toEqual({ height: "100%" });
     expect(declarations(block(base, ".dg-shell {"))).toMatchObject({
-      flex: "1 1 var(--dg-default-height, 640px)", "min-height": "0", "min-width": "0", width: "100%",
+      flex: "1 1 auto", "min-height": "0", "min-width": "0", width: "100%",
       border: "0", padding: "0", container: "dg-studio / size", position: "relative",
     });
     expect(block(styles, ".dg-grid {")).toMatch(/minmax\(0, 1fr\) \/ var\(--dg-tools-w\) minmax\(0, 1fr\)/);
     expect(declarations(block(styles, ".dg-desk {"))["min-height"]).toBe("0");
+  });
+
+  it("keeps the end of the bar at the end, and More where a short studio hides the middle", () => {
+    expect(declarations(block(styles, "\n  .dg-bar-end {"))["margin-left"]).toBe("auto");
+    expect([...styles.matchAll(/@container dg-studio ([^{]+) \{ \.dg-only-lg \{ display: none !important; \} \}/g)].map(([, condition]) => condition)).toEqual(["(width >= 1180px) and (height >= 440px)"]);
   });
 
   it("shows the focus with a 2px accent ring", () => {

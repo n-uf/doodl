@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMarkTextCache } from "../../headless/mark-index";
 import { StudioProvider, useStudioController } from "../../headless/studio-controller";
-import type { StudioController, StudioDocument, StudioOptions } from "../../headless/types";
+import type { StudioController, StudioDocument, StudioImportResult, StudioOptions } from "../../headless/types";
 import * as entry from "../index";
 import { pdfMode, type PdfDocumentLike, type PdfModeDeskProps } from "../index";
 
@@ -21,6 +21,7 @@ const fake = vi.hoisted(() => ({
   /** What `getPage` waits for */
   gate: Promise.resolve(),
 }));
+vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: fake.options }));
 vi.mock("react-pdf", () => ({
   pdfjs: { version: "0", GlobalWorkerOptions: fake.options },
   Document: ({ children, file, onLoadSuccess, onLoadError }: { children: React.ReactNode; file: unknown; onLoadSuccess: (pdf: PdfDocumentLike) => void; onLoadError: (error: Error) => void }) => {
@@ -74,9 +75,12 @@ const Studio = ({ options, ...desk }: PdfModeDeskProps & { options?: Partial<Stu
   );
 };
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+/** Lets react-pdf, which comes with the first source, arrive */
+const settle = () => act(() => vi.dynamicImportSettled());
 /** Renders, and lets the text layers come (a frame later) */
 const render = async (element: React.ReactElement): Promise<void> => {
   await act(async () => root.render(element));
+  await settle();
   await wait(40);
 };
 const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => host.querySelector<T>(selector)!;
@@ -97,11 +101,22 @@ const doc = (): StudioDocument => studio.getDocument("pdf")!;
 const rect = (id: string): RectShape => createRect({ id, x: 0, y: 90, width: 200, height: 30 });
 const mark = (pageId: string, id: string) => act(() => void doc().transact("Add", (tx) => tx.add(pageId, rect(id))));
 
+const importJSON = (json: string, recordHistory = false): StudioImportResult => {
+  let result: StudioImportResult | undefined;
+  act(() => void (result = studio.importJSON(json, { mode: "pdf", recordHistory })));
+  return result!;
+};
+
 /** Pages are 1000 apart; a line of text is 100 from the top of its page */
 const boxOf = (element: Element): DOMRect => {
   const page = Number(element.closest<HTMLElement>("[data-dg-page-number]")?.dataset.dgPageNumber ?? 1);
   const y = (page - 1) * 1000 + (element.matches("span") ? 100 : 0);
   return { x: 0, y, left: 0, top: y, width: 80, height: 20, right: 80, bottom: y + 20 } as DOMRect;
+};
+/** What the boxes measure in their own pixels: `ratio` times what is on the screen */
+const layOut = (ratio: number): void => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80 * ratio);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(20 * ratio);
 };
 
 beforeEach(() => {
@@ -117,6 +132,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     return boxOf(this);
   });
+  layOut(1);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
     return new Proxy({ canvas: this } as Record<string, unknown>, { get: (target, name: string) => (name in target ? target[name] : name === "write" ? undefined : () => ({ width: 1 })) }) as never;
   });
@@ -163,6 +179,105 @@ describe("pdfMode", () => {
     expect(old.state.pages.find(({ id }) => id === "2")!.shapes).toMatchObject([{ id: "old" }]);
     expect(() => adapter.parseState!("{}")).toThrow();
   });
+
+  it("takes no drawing of the text mode for annotations of a PDF, and changes nothing for one", async () => {
+    await render(<Studio source="a.pdf" />);
+    mark("2", "kept");
+    act(() => void studio.getDocument("text")!.transact("Add", (tx) => tx.add("main", rect("drawn"))));
+    const text = studio.exportJSON("text");
+    expect((JSON.parse(text) as { pages: { id: string }[] }).pages.map(({ id }) => id)).toEqual(["main"]);
+    const before = doc().getSnapshot();
+    for (const recordHistory of [false, true]) {
+      expect(importJSON(text, recordHistory)).toEqual({ ok: false, dropped: 0, error: expect.stringContaining('Invalid PDF page id "main"') });
+    }
+    expect(doc().pageIds).toEqual(["1", "2", "3"]);
+    expect(doc().getSnapshot()).toBe(before);
+    expect(doc().getPageSnapshot("2")).toMatchObject([{ id: "kept" }]);
+    expect(importJSON(studio.exportJSON("pdf"))).toEqual({ ok: true, dropped: 0 });
+  });
+});
+
+describe("a document and its files", () => {
+  const cache = () => getMarkTextCache(doc());
+  const known = () => cache().read(rect("on-2"), "2").textSource;
+  const marks = () => doc().pageIds.map((pageId) => doc().getPageSnapshot(pageId).map(({ id }) => id));
+  /** Two marks, a page that is turned to, and a text that was read */
+  const work = async (): Promise<void> => {
+    await render(<Studio source="a.pdf" />);
+    mark("1", "on-1");
+    mark("2", "on-2");
+    act(() => slice().goToPage(2));
+    act(() => cache().write(rect("on-2"), "2", "of a.pdf"));
+    expect(doc().canUndo("2")).toBe(true);
+  };
+  const expectNothingOfIt = (): void => {
+    expect(marks().flat()).toEqual([]);
+    expect(known()).toBe("pending");
+    expect(slice().page).toBe(1);
+    for (const pageId of doc().pageIds) expect(doc().historyState(pageId)).toMatchObject({ canUndo: false, canRedo: false });
+    act(() => void studio.undo());
+    expect(marks().flat()).toEqual([]);
+  };
+
+  it("keeps all of its work while the text mode is there", async () => {
+    await work();
+    act(() => studio.setMode("text"));
+    await render(<Studio source="a.pdf" />);
+    act(() => studio.setMode("pdf"));
+    await settle();
+    expect(slice()).toMatchObject({ status: "ready", page: 2 });
+    expect(marks()).toEqual([["on-1"], ["on-2"], []]);
+    expect(known()).toBe("text-layer");
+    act(() => void studio.undo());
+    expect(marks()).toEqual([["on-1"], [], []]);
+  });
+
+  it("begins anew with another file, also in a read-only studio", async () => {
+    await work();
+    fake.mode = "wait";
+    await render(<Studio source="b.pdf" options={{ readOnly: true }} />);
+    // (before the other one is open: it may have fewer pages)
+    expect(doc().pageIds).toEqual(["1"]);
+    expectNothingOfIt();
+    await render(<Studio source="b.pdf" />);
+    mark("1", "on-b");
+    await render(<Studio source="b.pdf" />);
+    expect(marks()).toEqual([["on-b"]]);
+  });
+
+  it("begins anew with another file after none was open", async () => {
+    await work();
+    await render(<Studio source={null} />);
+    expect(marks()).toEqual([["on-1"], ["on-2"], []]);
+    await render(<Studio source="b.pdf" />);
+    expect(doc().pageIds).toEqual(["1", "2", "3"]);
+    expectNothingOfIt();
+  });
+
+  it("begins anew with a file that is opened from the text mode", async () => {
+    await work();
+    act(() => studio.setMode("text"));
+    await render(<Studio source="b.pdf" />);
+    expect(marks()).toEqual([["on-1"], ["on-2"], []]);
+    act(() => studio.setMode("pdf"));
+    await settle();
+    expect(slice().status).toBe("ready");
+    expectNothingOfIt();
+  });
+
+  it("has its marks back with the same file after none was open", async () => {
+    await work();
+    await render(<Studio source={null} />);
+    await render(<Studio source="a.pdf" />);
+    expect(marks()).toEqual([["on-1"], ["on-2"], []]);
+  });
+
+  it("keeps what was imported before its first file", async () => {
+    await render(<StrictMode><Studio source={null} /></StrictMode>);
+    expect(importJSON(JSON.stringify({ version: 1, pages: [{ pageNumber: 2, shapes: [rect("saved")] }] }))).toEqual({ ok: true, dropped: 0 });
+    await render(<StrictMode><Studio source="a.pdf" /></StrictMode>);
+    expect(marks()).toEqual([[], ["saved"], []]);
+  });
 });
 
 describe("the desk and its controls", () => {
@@ -181,12 +296,16 @@ describe("the desk and its controls", () => {
     act(() => slice().load("a.pdf"));
     expect(onSourceChange).toHaveBeenCalledExactlyOnceWith("a.pdf");
     expect(slice()).toMatchObject({ source: "a.pdf", status: "loading" });
+    await settle();
+    expect(slice()).toMatchObject({ source: "a.pdf", status: "loading" });
     expect(fake.options.workerSrc).toBe("/w.mjs");
     fake.mode = "fail";
-    await act(async () => slice().load("b.pdf"));
+    act(() => slice().load("b.pdf"));
+    await settle();
     expect(slice()).toMatchObject({ status: "error", error: "Invalid PDF structure" });
     fake.mode = "load";
-    await act(async () => $(".dg-state .dg-btn-solid").click());
+    act(() => $(".dg-state .dg-btn-solid").click());
+    await settle();
     expect(slice()).toMatchObject({ status: "ready", error: null, pageCount: 3 });
     act(() => studio.setMode("text"));
     expect(studio.pdf).toBeNull();
@@ -253,6 +372,27 @@ describe("the desk and its controls", () => {
     act(() => void $(".dg-scroll").dispatchEvent(new Event("scroll")));
     await wait(130);
     expect(slice().page).toBe(2);
+  });
+
+  it("scroll as far as is meant, and look at their middle, where something around them is scaled by half", async () => {
+    // (on the screen the boxes are as they were; in their own pixels they are twice that)
+    layOut(2);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(160);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(40);
+    await render(<Studio defaultSource="a.pdf" />);
+    act(() => slice().resetZoom());
+    act(() => slice().goToPage(2));
+    // 1000 on the screen are 2000 here
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 2000 - 24 }));
+    await render(<Studio defaultSource="a.pdf" locatePulse={{ pageNumber: 3, bounds: { x: 0, y: 300, width: 10, height: 20 }, token: 1 }} />);
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 4000 + 310 - 20, left: 5 - 80 }));
+
+    const elementFromPoint = vi.fn(() => $('[data-dg-page-number="3"] span'));
+    document.elementFromPoint = elementFromPoint;
+    act(() => void $(".dg-scroll").dispatchEvent(new Event("scroll")));
+    await wait(130);
+    expect(elementFromPoint).toHaveBeenCalledExactlyOnceWith(40, 10);
+    expect(slice().page).toBe(3);
   });
 
   it("scroll to a located place, again for a new token", async () => {
@@ -345,6 +485,18 @@ describe("the text of marks", () => {
     const pdfDoc = doc();
     act(() => studio.setMode("text"));
     expect(await read("3", undefined, pdfDoc)).toBeNull();
+  });
+
+  it("is unknown still where the page could not be read, and empty where there is none", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await render(<Studio source="a.pdf" initialViewMode="single" />);
+    fake.gate = Promise.reject(new Error("a broken page"));
+    fake.gate.catch(() => {});
+    expect(await read()).toBeNull();
+    fake.gate = Promise.resolve();
+    expect(await read()).toEqual(new Map([["m", "a.pdf 3"]]));
+    const beside = createRect({ id: "m", x: 0, y: 500, width: 10, height: 10 });
+    expect(await hydrateMarkText!(doc(), "3", [beside], new AbortController().signal)).toEqual(new Map([["m", ""]]));
   });
 
   it("is each studio's own", async () => {

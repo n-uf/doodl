@@ -16,13 +16,17 @@ interface DocumentProps {
   suspense?: boolean;
   onLoadSuccess: (pdf: { numPages: number }) => void;
   onLoadError: (error: Error) => void;
+  onPassword: (callback: (password: string | null) => void, reason: number) => void;
 }
 const fake = vi.hoisted(() => ({
+  /** The peers that were imported */
+  loads: [] as string[],
   document: vi.fn<(props: unknown) => void>(),
   mode: "load" as "load" | "throw" | "fail" | "wait",
   options: { workerSrc: "pdf.worker.mjs" } as { workerSrc?: string; workerPort?: unknown },
 }));
-vi.mock("react-pdf", () => ({
+vi.mock("pdfjs-dist", () => (fake.loads.push("pdfjs-dist"), { GlobalWorkerOptions: fake.options }));
+vi.mock("react-pdf", () => (fake.loads.push("react-pdf"), {
   pdfjs: { version: "0", GlobalWorkerOptions: fake.options },
   Document: (props: DocumentProps) => {
     fake.document(props);
@@ -49,7 +53,12 @@ vi.mock("react-pdf", () => ({
 
 let host: HTMLDivElement;
 let root: Root;
-const render = (element: React.ReactElement): Promise<void> => act(async () => root.render(element));
+/** Lets react-pdf, which comes with the first source, arrive */
+const settle = (): Promise<void> => act(() => vi.dynamicImportSettled());
+const render = async (element: React.ReactElement): Promise<void> => {
+  await act(async () => root.render(element));
+  await settle();
+};
 const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => host.querySelector<T>(selector)!;
 const $$ = (selector: string): HTMLElement[] => [...host.querySelectorAll<HTMLElement>(selector)];
 const button = (name: string): HTMLButtonElement => $$("button").find((one) => (one.getAttribute("aria-label") ?? one.textContent!).trim() === name) as HTMLButtonElement;
@@ -95,11 +104,13 @@ describe("PdfDesk", () => {
   const pages = () => $$(".dg-paper").map((paper) => paper.dataset.dgPageNumber);
   const frames = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
-  it("offers to open a PDF, and sets up nothing before", async () => {
+  // (the first test of this file: a module is imported once)
+  it("offers to open a PDF, and loads and sets up nothing before", async () => {
     const onSelectFile = vi.fn();
     const fileInputRef = createRef<HTMLInputElement>();
     await render(<PdfDesk {...desk({ source: null, onSelectFile, fileInputRef })} />);
     expect($(".dg-state-title").textContent).toBe("No PDF open");
+    expect(fake.loads).toEqual([]);
     expect(fake.document).not.toHaveBeenCalled();
     expect(fake.options.workerSrc).toBe("pdf.worker.mjs");
     expectClasses();
@@ -134,14 +145,18 @@ describe("PdfDesk", () => {
     expect(button("Open another PDF")).toBeDefined();
     fake.options.workerSrc = "/host.mjs";
     press(button("Retry"));
-    await act(async () => {});
+    await settle();
     expect($("[role=alert]")).toBeNull();
     expect(pages()).toEqual(["1"]);
   });
 
-  it("shows its own loading state", async () => {
+  it("shows its own loading state, also while react-pdf itself is loaded", async () => {
     fake.mode = "wait";
-    await render(<PdfDesk {...desk()} />);
+    act(() => root.render(<PdfDesk {...desk()} />));
+    expect(fake.document).not.toHaveBeenCalled();
+    expect($(".dg-state[role=status] .dg-progress")).not.toBeNull();
+    await settle();
+    expect(fake.loads).toEqual(["pdfjs-dist", "react-pdf"]);
     expect(fake.document).toHaveBeenCalledWith(expect.objectContaining({ suspense: false, file: "/a.pdf" }));
     expect($(".dg-state[role=status] .dg-progress")).not.toBeNull();
     expect($(".dg-scroll").dataset.dgOpen).toBe("false");
@@ -158,8 +173,92 @@ describe("PdfDesk", () => {
     expectClasses();
     fake.mode = "load";
     press(button("Retry"));
-    await act(async () => {});
+    await settle();
     expect(pages()).toEqual(["1"]);
+  });
+
+  describe("for a PDF with a password", () => {
+    const form = () => $<HTMLFormElement>("form.dg-state[role=region][aria-label='PDF password']");
+    const field = () => $<HTMLInputElement>("input[type=password].dg-field");
+    /** What react-pdf was given last */
+    const given = () => fake.document.mock.lastCall![0] as DocumentProps;
+    const ask = (callback: (password: string | null) => void, reason: number, by = given()) => act(() => by.onPassword(callback, reason));
+    const windowPrompt = vi.fn();
+    beforeEach(() => {
+      fake.mode = "wait";
+      windowPrompt.mockClear();
+      vi.stubGlobal("prompt", windowPrompt);
+    });
+    afterEach(() => expect(windowPrompt).not.toHaveBeenCalled());
+
+    it("asks for it on the desk, again for a wrong one, and is gone once the PDF is open", async () => {
+      const callback = vi.fn();
+      await render(<PdfDesk {...desk()} />);
+      expect(form()).toBeNull();
+      ask(callback, 1);
+      expect(form().textContent).toContain("Enter the password to open this PDF.");
+      expect($(".dg-state[role=status]")).toBeNull();
+      expect(field().getAttribute("aria-label")).toBe("PDF password");
+      expect(document.activeElement).toBe(field());
+      expectClasses();
+      for (const one of $$("form, form *")) expect(one.getAttribute("class"), one.outerHTML).toMatch(/\bdg-/);
+
+      type(field(), "guess");
+      press(button("Unlock"));
+      expect(callback).toHaveBeenCalledExactlyOnceWith("guess");
+      const before = field();
+      const again = vi.fn();
+      ask(again, 2);
+      expect(form().textContent).toContain("Incorrect password. Try again.");
+      expect($("form [role=alert]")).not.toBeNull();
+      // (the same field, with the wrong one selected)
+      expect(field()).toBe(before);
+      expect(document.activeElement).toBe(field());
+      expect([field().selectionStart, field().selectionEnd]).toEqual([0, 5]);
+      type(field(), "right");
+      press(button("Unlock"));
+      expect(again).toHaveBeenCalledExactlyOnceWith("right");
+      expect(callback).toHaveBeenCalledTimes(1);
+      act(() => given().onLoadSuccess({ numPages: 3 }));
+      expect(form()).toBeNull();
+      expect(pages()).toEqual(["1"]);
+    });
+
+    it("takes Cancel for an answer, and asks again after Retry", async () => {
+      const callback = vi.fn();
+      const onPdfError = vi.fn();
+      await render(<PdfDesk {...desk({ onPdfError })} />);
+      const first = given();
+      ask(callback, 1);
+      press(button("Cancel"));
+      expect(callback).toHaveBeenCalledExactlyOnceWith(null);
+      expect(form()).toBeNull();
+      expect($(".dg-state[role=alert]").textContent).toContain("Password required to open this PDF.");
+      expect(onPdfError).toHaveBeenCalledExactlyOnceWith("Password required to open this PDF.");
+      // (pdf.js takes `null` for a password, and asks once more)
+      ask(vi.fn(), 1, first);
+      expect(form()).toBeNull();
+      expect($(".dg-state[role=alert]")).not.toBeNull();
+
+      press(button("Retry"));
+      await settle();
+      ask(vi.fn(), 1, first);
+      expect(form()).toBeNull();
+      ask(vi.fn(), 1);
+      expect(form()).not.toBeNull();
+    });
+
+    it("forgets the question with its file", async () => {
+      const shown = desk();
+      await render(<PdfDesk {...shown} />);
+      const first = given();
+      ask(vi.fn(), 1);
+      await render(<PdfDesk {...shown} source="/b.pdf" />);
+      expect(form()).toBeNull();
+      ask(vi.fn(), 1, first);
+      expect(form()).toBeNull();
+      expect($(".dg-state[role=status]")).not.toBeNull();
+    });
   });
 
   it("shows one page or all of them, and gives the document its pages", async () => {
@@ -224,6 +323,20 @@ describe("PdfDesk", () => {
     await show(null);
     for (const { terminate } of made) expect(terminate).toHaveBeenCalledTimes(1);
     expect(fake.options.workerPort).toBeNull();
+  });
+});
+
+describe("a desk that goes while its PDF is being opened", () => {
+  it("makes no worker, and says nothing", async () => {
+    const create = vi.fn(() => ({ terminate: vi.fn() }) as unknown as Worker);
+    const onPdfError = vi.fn();
+    const doc = createAnnotationDocument({ history: { mode: "per-page" }, pages: [{ id: "1" }] });
+    act(() => root.render(<PdfDesk doc={doc} source="/a.pdf" scale={1} worker={{ type: "port", create }} onPdfError={onPdfError} />));
+    act(() => root.render(null));
+    await settle();
+    expect(create).not.toHaveBeenCalled();
+    expect(fake.options.workerPort).toBeUndefined();
+    expect(onPdfError).not.toHaveBeenCalled();
   });
 });
 

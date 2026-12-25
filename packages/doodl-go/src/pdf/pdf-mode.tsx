@@ -10,6 +10,7 @@ import { annotationSchema, createAnnotationDocument } from "@n-uf/doodl-react";
 import { parsePdfAnnotations, pdfPageId, pdfPageNumber, type PageDimensions, type PdfFitMode, type PdfSource, type PdfViewMode } from "@n-uf/doodl-react-pdf";
 import { useCyclingFitMode, usePdfFind, usePdfViewportScale } from "@n-uf/doodl-react-pdf/hooks";
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { normalizeScaledDelta } from "../headless/container-tier";
 import { getMarkTextCache } from "../headless/mark-index";
 import { useStudioContext } from "../headless/studio-controller";
 import type { PdfModeHandle, StudioDocument, StudioPdfAdapter, StudioPdfSlice } from "../headless/types";
@@ -47,17 +48,39 @@ export interface PdfModeDeskProps extends PdfModeOptions {
 
 /** The PDF that is open over a document, while its desk is there */
 const pdfByDoc = new WeakMap<StudioDocument, PdfDocumentLike>();
-/** The source a document's texts were read from: a desk that comes back with it keeps them, and the page */
-const sourceByDoc = new WeakMap<StudioDocument, PdfSource>();
+/** The file a document's marks are on. It outlasts a desk that is closed: the next file is another one still. */
+const loadedSourceByDoc = new WeakMap<StudioDocument, Exclude<PdfSource, null>>();
+/** The source a desk had last: one that comes back with it keeps the texts that were read, and the page */
+const lastSourceByDoc = new WeakMap<StudioDocument, PdfSource>();
+
+/** Takes away all that was of another file: marks, texts, pages and undo. The host's own step, also of a read-only document. */
+function resetPdfDocument(doc: StudioDocument): void {
+  getMarkTextCache(doc).clear();
+  pdfByDoc.delete(doc);
+  doc.transact(
+    "Reset",
+    (tx) => {
+      for (const pageId of doc.pageIds) for (const shape of doc.getPageSnapshot(pageId)) tx.remove(shape.id);
+    },
+    { origin: "host", recordHistory: false }
+  );
+  const first = pdfPageId(1);
+  if (!doc.pageIds.includes(first)) doc.setPage(first);
+  doc.setActivePage(first);
+  for (const pageId of [...doc.pageIds]) if (pageId !== first) doc.removePage(pageId);
+  doc.clearHistory();
+}
 
 /** Scrolls the desk, and nothing around it, to the top of a page or to a place in the middle. A page that is not there is none. */
 function reveal(box: HTMLElement | null, page: number, scale: number, bounds?: Bounds, isInstant = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches): void {
   const paper = box?.querySelector(`[data-dg-page-number="${page}"]`)?.getBoundingClientRect();
   if (!box || !paper) return;
   const desk = box.getBoundingClientRect();
+  // (a box scrolls in its own pixels, also where something around the studio is scaled by a CSS transform)
+  const { dx, dy } = normalizeScaledDelta(box, paper.left - desk.left, paper.top - desk.top);
   box.scrollTo?.({
-    top: box.scrollTop + paper.top - desk.top + (bounds ? (bounds.y + bounds.height / 2) * scale - box.clientHeight / 2 : -24),
-    left: bounds && box.scrollLeft + paper.left - desk.left + (bounds.x + bounds.width / 2) * scale - box.clientWidth / 2,
+    top: box.scrollTop + dy + (bounds ? (bounds.y + bounds.height / 2) * scale - box.clientHeight / 2 : -24),
+    left: bounds && box.scrollLeft + dx + (bounds.x + bounds.width / 2) * scale - box.clientWidth / 2,
     behavior: isInstant ? "auto" : "smooth",
   });
 }
@@ -92,11 +115,16 @@ function PdfModeDesk(props: PdfModeDeskProps): React.ReactElement {
   const isSingle = viewMode === "single";
 
   useLayoutEffect(() => {
-    if ((sourceByDoc.get(doc) ?? null) !== source) {
-      getMarkTextCache(doc).clear();
-      doc.setActivePage(pdfPageId(1));
+    if (source !== null) {
+      const loaded = loadedSourceByDoc.get(doc);
+      if (loaded !== undefined && loaded !== source) resetPdfDocument(doc);
+      else if (lastSourceByDoc.get(doc) !== source) {
+        getMarkTextCache(doc).clear();
+        doc.setActivePage(pdfPageId(1));
+      }
+      loadedSourceByDoc.set(doc, source);
     }
-    sourceByDoc.set(doc, source);
+    lastSourceByDoc.set(doc, source);
     return () => void pdfByDoc.delete(doc);
   }, [doc, source]);
 
@@ -137,8 +165,8 @@ function PdfModeDesk(props: PdfModeDeskProps): React.ReactElement {
     const onScroll = (): void => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        const { x, y } = desk.getBoundingClientRect();
-        const paper = document.elementFromPoint(x + desk.clientWidth / 2, y + desk.clientHeight / 2)?.closest<HTMLElement>("[data-dg-page-number]");
+        const { left, top, width, height } = desk.getBoundingClientRect();
+        const paper = document.elementFromPoint(left + width / 2, top + height / 2)?.closest<HTMLElement>("[data-dg-page-number]");
         if (paper) doc.setActivePage(paper.dataset.dgPageNumber!);
       }, 100);
     };
@@ -263,7 +291,14 @@ function PdfModeControls(): React.ReactElement | null {
 
 const STUDIO_PDF_ADAPTER: StudioPdfAdapter = {
   createDocument: (init) => createAnnotationDocument({ ...init, history: { mode: "per-page" }, pages: [{ id: pdfPageId(1) }], toolColors: "document" }),
-  parseState: parsePdfAnnotations,
+  parseState(json) {
+    const result = parsePdfAnnotations(json);
+    // (before anything is changed: a drawing of the text mode has no place on a PDF)
+    for (const { id } of result.state.pages) {
+      if (pdfPageNumber(id) === null) throw new Error(`Invalid PDF page id "${id}": PDF annotations require positive integer page numbers.`);
+    }
+    return result;
+  },
   Desk: PdfModeDesk,
   Controls: PdfModeControls,
   async hydrateMarkText(doc, pageId, shapes, signal) {
@@ -271,15 +306,19 @@ const STUDIO_PDF_ADAPTER: StudioPdfAdapter = {
     const pageNumber = pdfPageNumber(pageId);
     if (!pdf || pageNumber == null) return null;
     const texts = new Map<ShapeId, string>();
+    let hydrated = false;
     await hydrateUnmountedPdfPages({
       pdf,
       pages: [{ pageNumber, shapes: shapes.map((shape) => ({ id: shape.id, bounds: getBoxBounds(annotationSchema.getDef(shape.type)!.getOBB(shape)) })) }],
       concurrency: 2,
       signal,
-      onPageHydrated: ({ textByShapeId }) => shapes.forEach(({ id }) => texts.set(id, textByShapeId[id] ?? "")),
+      onPageHydrated: ({ textByShapeId }) => {
+        hydrated = true;
+        shapes.forEach(({ id }) => texts.set(id, textByShapeId[id] ?? ""));
+      },
     });
-    // (closed while it was read: these are not the texts of what is open now)
-    return !signal.aborted && pdfByDoc.get(doc) === pdf ? texts : null;
+    // (a page that could not be read says nothing of its marks, and one that was closed meanwhile is not what is open now)
+    return hydrated && !signal.aborted && pdfByDoc.get(doc) === pdf ? texts : null;
   },
 };
 
