@@ -78,7 +78,7 @@ import type { Mark } from "./marks";
 import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
 import { attrs, el } from "./dom";
 import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes, openImportPanel } from "./import";
-import { cleanPageUrl, createNotesDocument, parseNotes, serializeNotes } from "./notes";
+import { parseNotes, serializeNotes } from "./notes";
 import type { Note, NoteBox, NoteShape, NotesDocument, TextQuoteSelector } from "./notes";
 import { openNoteList } from "./note-list";
 import type { NoteList } from "./note-list";
@@ -87,15 +87,15 @@ import type { ToastOptions } from "./toast";
 import { openNoteView } from "./note-view";
 import type { NoteView } from "./note-view";
 import { OVERLAY_CSS } from "./overlay-css";
+import { createNotesStore } from "./overlay-sync";
 import { COLORS, DEFAULT_COLOR, YELLOW, colorOf, defaultColor } from "./palette";
 import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
 import { homeSpot, loadSettings, saveSettings } from "./settings";
 import type { Corner } from "./settings";
 import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, readAddonFragment, takeFragment } from "./share";
-import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, storageKey, storedText, withoutStatus } from "./storage";
-import { mergeNotes as mergeTabs, sync } from "./sync";
-import type { Tombs } from "./sync";
+import { pagePath, withoutStatus } from "./storage";
+import { mergeNotes as mergeTabs } from "./sync";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
 import { action, ariaKeys, comboLabel, isApple, smallScreen, touchOnly, touchQuery } from "./ui";
@@ -312,6 +312,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     return ids.length > 0 ? new Set(ids) : NO_IDS;
   };
 
+  /** What the overlay listens to for as long as it is there goes with this. (The keys and presses it listens to now and then: `syncKeys`.) */
+  const lifetime = new AbortController();
+
   // ── The host and its shadow root ──
   const host = document.createElement("doodl-notes");
   const root = host.attachShadow({ mode: "open" });
@@ -355,7 +358,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     syncTheme();
     menu?.setChecked("dark-switch", darkOn());
   };
-  systemDark?.addEventListener?.("change", onSystemTheme);
+  systemDark?.addEventListener?.("change", onSystemTheme, { signal: lifetime.signal });
 
   // ── A share link's notes: the fragment is taken off the address first, before anything reads the path ──
   const fragment = takeFragment();
@@ -363,47 +366,20 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const addonFragment = readAddonFragment();
 
   // ── The notes of the current path, restored from storage ──
-  let path = pagePath(window.location);
-  let document_: NotesDocument = createNotesDocument({ url: window.location.href, title: document.title });
-  let notes: Note[] = document_.notes;
-  /** The notes as this tab last took them in from storage, or wrote them (see `sync.ts`). */
-  let base: Note[] = [];
-  /** The saved text this tab last took in or wrote: a pull of the same text has nothing new to take. */
-  let lastText: string | null = null;
-  /** Something that came from another tab is not shown yet (something is going on here). */
-  let unshown = false;
-  /** When each note was last undone back into this tab (ms): an older copy of the list of deleted notes does not delete it again. */
-  const revived: Tombs = {};
-  /** What to tell the person once the UI exists (a problem found while restoring). */
-  let restoreProblem: string | undefined;
-  /** The URL and title of the path, recorded when it is opened. */
-  let recorded = { url: cleanPageUrl(window.location.href), title: document.title };
-  function openPath(next: string): void {
-    path = next;
-    recorded = { url: cleanPageUrl(window.location.href), title: document.title };
-    const loaded = loadNotes(next);
-    if (loaded.kind === "ok") {
-      document_ = loaded.document;
-    } else {
-      document_ = createNotesDocument(recorded);
-      if (loaded.kind === "unreadable") {
-        restoreProblem = "The notes saved for this page could not be read, so they were not loaded. They are still in this browser's storage.";
-      }
-    }
-    notes = document_.notes;
-    base = [...notes, ...unsupported()];
-    lastText = storedText(next);
-  }
-  /**
-   * The page the notes are of. While the page is still on `path` the live URL and title are used (an app sets its
-   * title after the route changes). Once the page has moved on (a route change deferred while a comment is typed)
-   * the URL and title recorded for `path` are used, so notes are never written with another path's address.
-   */
-  function pageInfo(): { url: string; title?: string } {
-    if (pagePath(window.location) === path) recorded = { url: cleanPageUrl(window.location.href), title: document.title };
-    return recorded.title ? { url: recorded.url, title: recorded.title } : { url: recorded.url };
-  }
-  openPath(path);
+  const store = createNotesStore({
+    quiet: () => stepAllowed() && !activeView && !session?.gesturing() && !session?.drawing() && !dragOn(),
+    flushTyping: () => flushTyping(),
+    onNotes() {
+      showNotes();
+      // (The add-ons too: what another tab of this page changed goes on from here, as this tab's own changes do.)
+      tellChanged();
+      reloadMarks();
+    },
+    onFull: () => notify("Notes could not be saved (storage is full or blocked). Use Copy for agent or Download notes to keep them.", { kind: "error" }),
+  });
+  const { notes } = store;
+  /** (Told once there is something to tell it with.) */
+  const restoreProblem = store.open(pagePath(window.location));
   /** The id of the note whose comment box is open: the note is one of `notes` already. */
   let writing: string | undefined;
   /** The note whose comment box is open, as it is now. */
@@ -585,13 +561,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Shared notes are only read here: drawing needs a mouse, and this device has touch only. */
   const reading = (): boolean => shared !== undefined && !adding && touchOnly();
   /** A tablet got a mouse, or lost it: the dock, its menu and the notes are for the other kind of device now. */
-  const touch = touchQuery();
   const onTouch = (): void => {
     closeMenu();
     syncDock();
     layer.refresh();
   };
-  touch?.addEventListener?.("change", onTouch);
+  touchQuery()?.addEventListener?.("change", onTouch, { signal: lifetime.signal });
   // (Not `.status`: that is the import panel's message line.)
   const sharedText = el<HTMLSpanElement>("span", { className: "shared" });
   const sharedBar = el<HTMLDivElement>(
@@ -663,7 +638,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const addons = createAddons({
     ...(addonFragment ? { fragment: addonFragment } : {}),
     notes: () => notes,
-    path: () => path,
+    path: () => store.path,
     dragging: () => session?.gesturing() === true,
     merge: (change) => mergeFromAddon(change),
     tellSite,
@@ -808,7 +783,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── The notes: "Notes (N)" in the dock, and the list it opens (the one place lost notes are told) ──
   /** The notes of a newer kind come from a file: their `comment` can be anything, and only a string is shown. */
   const unsupportedTexts = (): string[] =>
-    (document_.unsupported ?? []).map((raw) => `${typeof raw.comment === "string" ? raw.comment : ""} (made by a newer doodl, can't show)`);
+    store.unsupported().map((raw) => `${typeof raw.comment === "string" ? raw.comment : ""} (made by a newer doodl, can't show)`);
   function syncNotesButton(): void {
     syncDock();
   }
@@ -817,7 +792,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function syncDock(): void {
     // (With ⌘ held the layer stays as it is for a drawing tool: the pins do not step out until a mark is pressed.)
     layer.setMode(!adding ? "rest" : holding() ? "adding" : tool === "select" && state === "drawing" ? "select" : tool === "highlight" ? "highlight" : "adding");
-    const total = notes.length + sharedNotes().length + (document_.unsupported?.length ?? 0);
+    const total = notes.length + sharedNotes().length + store.unsupported().length;
     // The import panel stands where the dock is read; `launcher: false` leaves only the bar that adding turns it into.
     // (Shown before the dock is updated: a bar that is first shown is measured, and turns if it must, there, not in its
     // own ResizeObserver, where the page's window gets a loop error.)
@@ -865,84 +840,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
   showNotes();
   if (restoreProblem) notify(restoreProblem, { kind: "error" });
-  restoreProblem = undefined;
-
-  // ── Autosave: the notes JSON, 500 ms after the last change, never with `status` ──
-  let saveTimer: number | undefined;
-  let storageWarned = false;
-  let pullTimer: number | undefined;
-  /** Nothing is being pressed, dragged or typed, and no note is open: what came from another tab can be shown. */
-  const quiet = (): boolean => stepAllowed() && !activeView && !session?.gesturing() && !session?.drawing() && !dragOn();
-  /** Wait for quiet (looking only at that, not at storage), then take in what came from the other tab. */
-  const poll = (): void => {
-    pullTimer = window.setTimeout(() => (quiet() ? reconcile(false, true) : poll()), 250);
-  };
-  /** The notes of a kind this version cannot show, as notes to merge (they are kept by id, like the others). */
-  function unsupported(): Note[] {
-    return (document_.unsupported ?? []) as unknown as Note[];
-  }
-  /**
-   * This tab's notes and the saved ones are made one (see `sync.ts`). `save`: a save that was waiting; otherwise another tab
-   * saved (`pull`). What is stored is always merged with this tab's notes, also while something is going on here; what the
-   * merge brings in is shown only when it is quiet, and waits for that otherwise. `force`: also when the text is the same.
-   */
-  const reconcile = (save: boolean, force = save): void => {
-    window.clearTimeout(pullTimer);
-    const text = storedText(path);
-    if (!force && !unshown && text === lastText) return;
-    const read = loadNotes(path);
-    // (A cleared or unreadable copy is not another tab's work: this tab keeps its notes, and writes them with its next save.)
-    if (read.kind !== "ok" && !save) {
-      lastText = text;
-      return;
-    }
-    // (The document first: it takes in what was typed in the last moment.)
-    const mine = overlay.getDocument();
-    const theirs = read.kind === "ok" ? ((read.document.unsupported ?? []) as unknown as Note[]) : [];
-    const kinds = new Set([...theirs, ...unsupported()].map((note) => note.id));
-    const done = sync({ base, notes: [...notes, ...unsupported()], revived }, read.kind === "ok" ? { notes: [...read.document.notes, ...theirs], deleted: read.deleted } : undefined, save, quiet(), Date.now(), MAX_NOTES, (saved) =>
-      // (The notes of a kind this version cannot show are in the list, and go back into the file's notes with the others.)
-      saveNotes(path, { ...mine, notes: saved.notes, unsupported: [] }, saved.deleted),
-    );
-    unshown = !!done.later;
-    if (unshown) poll();
-    if (done.base) base = [...done.base];
-    if (done.show) {
-      const other = done.show.filter((note) => kinds.has(note.id));
-      notes.splice(0, notes.length, ...done.show.filter((note) => !kinds.has(note.id)));
-      if (other.length) document_.unsupported = other as unknown as NotesDocument["unsupported"];
-      showNotes();
-      // (The add-ons too: what another tab of this page changed goes on from here, as this tab's own changes do.)
-      tellChanged();
-      reloadMarks();
-    }
-    lastText = storedText(path);
-    if (done.failed && !storageWarned) {
-      storageWarned = true;
-      notify("Notes could not be saved (storage is full or blocked). Use Copy for agent or Download notes to keep them.", { kind: "error" });
-    }
-  };
-  const writeNow = (): void => reconcile(true);
-  /** Write now if a save is waiting (the page is closing, the path changed, or the overlay is unmounted). */
-  const flushSave = (): void => {
-    if (saveTimer === undefined) return;
-    window.clearTimeout(saveTimer);
-    saveTimer = undefined;
-    window.removeEventListener("pagehide", flushSave);
-    writeNow();
-  };
-  const scheduleSave = (): void => {
-    if (saveTimer !== undefined) window.clearTimeout(saveTimer);
-    else window.addEventListener("pagehide", flushSave);
-    saveTimer = window.setTimeout(flushSave, AUTOSAVE_DELAY_MS);
-  };
-  // Another tab saved (any change in storage: a pull that finds nothing new does nothing), or this page came back (from the back/forward cache or a tab brought to the front: it turns visible): take it in.
-  const pull = (): void => reconcile(false);
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key === storageKey(path) || event.key === null) pull();
-  };
-  window.addEventListener("storage", onStorage);
-  document.addEventListener("visibilitychange", pull);
 
   // ── Single-page apps: each path has its own notes ──
   /** Save this path's notes and swap to the notes of `next`, re-resolving them on the page. */
@@ -952,25 +849,24 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // A comment is being typed on a note of this path: leave it alone. The swap happens when the field closes
       // (the note is saved under this path first), or is dropped if the page came back to this path. What is typed
       // is saved now, so it is in storage whatever happens next.
-      deferredPath = next === path ? undefined : next;
+      deferredPath = next === store.path ? undefined : next;
       flushTyping();
       return;
     }
     deferredPath = undefined;
-    if (next === path) return;
+    if (next === store.path) return;
     stop();
-    flushSave();
+    store.flush();
     // What was done on the page left behind cannot be undone from the next one: the history is for one path, one visit.
     history.clear();
     if (toastStep) toast.hide();
-    openPath(next);
+    const problem = store.open(next);
     // (What others do was on the page that was left.)
     peers.clear();
     peerDrafts.clear();
     shared = undefined;
     showNotes();
-    if (restoreProblem) notify(restoreProblem, { kind: "error" });
-    restoreProblem = undefined;
+    if (problem) notify(problem, { kind: "error" });
     addons.pathChanged();
   }
   /** A path change seen while the comment field was open. */
@@ -1035,8 +931,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const merged = mergeNotes(overlay.getDocument(), text);
     if (merged.ok && merged.added > 0) {
       applyLocalMutation((before) => {
-        document_ = merged.document;
-        notes = document_.notes;
+        store.adopt(merged.document);
         record(`import ${merged.added} ${merged.added === 1 ? "note" : "notes"}`, before);
       }, false);
     }
@@ -1053,8 +948,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (text.length > MAX_IMPORT_CHARS) throw new Error("over the limit");
       // The same rules as an import: ids on the page (known notes and notes of a newer kind) are not taken twice, and
       // the page never holds more than MAX_NOTES.
-      const unsupported = document_.unsupported ?? [];
-      const mine = new Set<unknown>([...notes, ...unsupported].map((item) => item.id));
+      const unsupported = store.unsupported();
+      const mine = new Set([...notes, ...unsupported].map((item) => item.id));
       const fresh = withoutStatus(parseNotes(text).notes).filter((note) => !mine.has(note.id));
       if (notes.length + unsupported.length + fresh.length > MAX_NOTES) throw new Error("too many notes");
       if (!fresh.length) return;
@@ -1227,7 +1122,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         return (notes[index] = { ...old, comment });
       }, false);
     }
-    if (leaving && !unmounted) flushSave();
+    if (leaving && !unmounted) store.flush();
   }
 
   /**
@@ -1239,7 +1134,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function applyLocalMutation(mutate: (before: Note[]) => Note | void, marks = true): void {
     const changed = mutate([...notes]);
     showNotes();
-    scheduleSave();
+    store.save();
     tellChanged();
     if (changed && activeView?.id === changed.id) activeView.box.update(changed);
     if (marks) reloadMarks();
@@ -1302,7 +1197,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const gone = new Set(ids);
     // (The limits of an import: a page never holds more than this, whoever adds it. Over them storage would be full, and
     // the person's own notes could not be saved.)
-    let room = MAX_NOTES - notes.length - (document_.unsupported?.length ?? 0);
+    let room = MAX_NOTES - notes.length - store.unsupported().length;
     let space = MAX_IMPORT_CHARS - notes.reduce((sum, note) => sum + charsOf(note), 0);
     let refused = false;
     const taken = put.filter((note) => {
@@ -1333,7 +1228,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     history.rebase(taken, ids, new Set(known.keys()));
     notes.splice(0, notes.length, ...next);
     // (A save that is waiting is not put off: changes from elsewhere may come one after the other for a long time.)
-    if (saveTimer === undefined) scheduleSave();
+    if (!store.waiting) store.save();
     // (The site is told by `tellSite`, once the add-ons know what changed: reading the document saves what is typed, which
     // is a change of the person's, and must not be mixed up with this one.)
     // A box that is open on a note that is gone closes; one that is open on a changed note shows it (what is typed in it
@@ -1435,7 +1330,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function restore(next: readonly Note[]): void {
     const was = notes.map((note) => note.id);
     const ids = new Set(next.map((note) => note.id));
-    for (const id of ids) if (!was.includes(id)) revived[id] = Date.now();
+    for (const id of ids) if (!was.includes(id)) store.revive(id);
     const had = new Map(notes.map((note) => [note.id, note.comment]));
     for (const { id, comment } of next) if (had.has(id) && had.get(id) !== comment) wrote(id, comment);
     applyLocalMutation(() => {
@@ -2034,7 +1929,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       onColor: (color) => setWritingColor(note.id, color),
       avoid: keepClear,
     });
-    scheduleSave();
+    store.save();
     tellChanged();
     announce(`Note ${notes.length} added`);
   }
@@ -2238,7 +2133,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       }
       // The page went to another path while the note was open (the route change waits for the comment to be done): the note
       // is of the page it was opened on, and where it would be anchored now is the new page's.
-      if (deferredPath !== undefined || pagePath(window.location) !== path) {
+      if (deferredPath !== undefined || pagePath(window.location) !== store.path) {
         session.show(before, session.selection(), false);
         session.message("The page changed: the mark stays where it was");
         cancelledMarks();
@@ -2570,16 +2465,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     startDrawing: () => startAdding(drawTool === "highlight" ? "freehand" : drawTool),
     startHighlighting: () => startAdding("highlight"),
     stopDrawing: stop,
-    getDocument() {
-      // What was typed in an open box in the last moment is in the document (the brief, the copy, the downloads, the
-      // share link and the saves all read it here).
-      flushTyping();
-      return {
-        ...document_,
-        page: { ...pageInfo(), exportedAt: new Date().toISOString() },
-        notes: [...notes],
-      };
-    },
+    getDocument: store.document,
     getBrief,
     async copyForAgent() {
       if (unmounted) return false;
@@ -2625,8 +2511,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     save() {
       if (unmounted) return;
       flushTyping();
-      if (saveTimer !== undefined) flushSave();
-      else writeNow();
+      store.write();
     },
     unmount() {
       if (unmounted) return;
@@ -2635,13 +2520,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // What is typed in an open box is kept (a composition not ended too).
       flushTyping(true);
       addons.destroy();
-      flushSave();
+      store.flush();
       unmounted = true;
-      window.removeEventListener("storage", onStorage);
-      document.removeEventListener("visibilitychange", pull);
-      window.clearTimeout(pullTimer);
-      systemDark?.removeEventListener?.("change", onSystemTheme);
-      touch?.removeEventListener?.("change", onTouch);
+      store.destroy();
+      lifetime.abort();
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
       toast.destroy();
