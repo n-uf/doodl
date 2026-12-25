@@ -73,7 +73,7 @@ const snow: Picture = {
   hint: says(500, 736, "Nobody has written here yet", "middle", "#6a63c4") + `<path d="M190 768C330 756 420 782 560 768S740 760 812 772" stroke="#6a63c4"/>`,
 };
 
-const flake = (s: number) => `<g transform="scale(${s})" fill="none" stroke="#bfe8d3" stroke-width="6" stroke-linecap="round">${[0, 60, 120, 180, 240, 300].map((a) => `<path transform="rotate(${a})" d="M0 0V-50M0-30L-14-43M0-30L14-43"/>`).join("")}</g>`;
+const flake = (s: number) => `<g transform="scale(${s})" fill="none" style="stroke:var(--seam,#bfe8d3)" stroke-width="6" stroke-linecap="round">${[0, 60, 120, 180, 240, 300].map((a) => `<path transform="rotate(${a})" d="M0 0V-50M0-30L-14-43M0-30L14-43"/>`).join("")}</g>`;
 const green: Picture = {
   scene: plain("#0f5a45", "#6cc09e", put(118, 118, 0.7, flake(1)) + put(882, 118, 0.5, flake(1)) + put(118, 882, 0.5, flake(1)) + put(882, 882, 0.7, flake(1), 30)),
   hint: says(500, 490, "All yours"),

@@ -12,6 +12,8 @@ export interface GreetingCard {
   picture: string;
   /** the pen that lies ready, by its name (src/design/greetings/link.js) */
   pen: string;
+  /** a plain card: its own colour by its name in PAPERS (link.js), of which the visitor chooses */
+  paper?: string;
 }
 export interface Greeting {
   path: string;
@@ -21,6 +23,8 @@ export interface Greeting {
   /** the wishes to pick from, beside the visitor's own; the first one stands on the card. At most 60 characters. */
   wishes: readonly [string, ...string[]];
   cards: readonly [GreetingCard, ...GreetingCard[]];
+  /** what this page offers of STICKERS (src/design/greetings/stickers.js), by their ids: ten, in two rows */
+  stickers: readonly string[];
   /** the way to the other page */
   other: { path: string; label: string };
   /** the share card, public/og-*.png (scripts/render-assets.mjs greetings). Raise `?v=` when it changes. */
@@ -37,7 +41,7 @@ export const CHRISTMAS: Greeting = {
     "Merry Christmas, and a quiet, happy New Year.",
     "Wish you were here. There is cake.",
     "May the tree stand straight on the first try.",
-    "May nobody ask you to look at their printer.",
+    "May you get a second dessert, and nobody count.",
     "May there be one chocolate left when you get there.",
   ],
   cards: [
@@ -46,8 +50,9 @@ export const CHRISTMAS: Greeting = {
     { id: "deer", name: "No antlers", picture: "A reindeer with a red nose and a green scarf looks at you. It has no antlers.", pen: "Yellow" },
     { id: "socks", name: "Empty socks", picture: "Three empty stockings, red, yellow and green, hang over a fire.", pen: "White" },
     { id: "snow", name: "Fresh snow", picture: "A wide field of fresh snow under the moon, with one small house far away.", pen: "Red" },
-    { id: "green", name: "Just paper", picture: "A plain sheet of green paper with a stitched edge.", pen: "White" },
+    { id: "green", name: "Just paper", picture: "A plain sheet of paper with a stitched edge.", pen: "White", paper: "Pine" },
   ],
+  stickers: ["eyes", "santa", "moustache", "carrot", "star", "heart", "gift", "cane", "holly", "flake"],
   other: { path: "/new-year/", label: "New Year cards" },
   image: { url: `${SITE_URL}/og-christmas.png?v=2`, width: 1200, height: 630, alt: "Three paper Christmas cards that somebody has drawn on: a tree with a star, a snowman with a face and a hat, a reindeer with antlers" },
 };
@@ -61,8 +66,8 @@ export const NEW_YEAR: Greeting = {
     "Happy New Year! I drew this myself, as you can tell.",
     "Happy New Year! May it be kind to you.",
     "Wish you were here. There is cake.",
-    "May next year need fewer corrections than this one.",
-    "May the final version be final.",
+    "May the good days outnumber the Mondays.",
+    "May your plans survive until February.",
     "May you write the right year by the third of January.",
   ],
   cards: [
@@ -71,8 +76,9 @@ export const NEW_YEAR: Greeting = {
     { id: "clock", name: "No hands", picture: "A big paper clock without hands.", pen: "Red" },
     { id: "list", name: "No plans", picture: "A clipboard with a list. It says: Next year I will. Its four lines are empty.", pen: "Coal" },
     { id: "cat", name: "No hat", picture: "A dark cat with a red collar and half-closed eyes. It is not impressed. It has no party hat.", pen: "Yellow" },
-    { id: "violet", name: "Just paper", picture: "A plain sheet of violet paper with confetti in its corners.", pen: "White" },
+    { id: "violet", name: "Just paper", picture: "A plain sheet of paper with confetti in its corners.", pen: "White", paper: "Violet" },
   ],
+  stickers: ["eyes", "party", "moustache", "bow", "shades", "balloon", "cheers", "spark", "star", "heart"],
   other: { path: "/christmas/", label: "Christmas cards" },
   image: { url: `${SITE_URL}/og-new-year.png?v=2`, width: 1200, height: 630, alt: "Three paper New Year cards that somebody has drawn on: a town with fireworks, the year with a 7 drawn at its end, a cat with a party hat" },
 };
