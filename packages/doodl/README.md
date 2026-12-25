@@ -111,7 +111,7 @@ import { drawingTools } from "@n-uf/doodl/shapes";
 export const tools = [selectTool(), ...drawingTools];
 ```
 
-Vite and webpack then put the tools into a file of their own, about a fifth of the lean bundle. esbuild's `splitting`
+Vite and webpack then put the tools into a file of their own, about a quarter of the lean bundle. esbuild's `splitting`
 does not: it keeps all that an entry of the package exports in the first file.
 
 ## Drawing tools and the selection
