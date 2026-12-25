@@ -485,12 +485,35 @@ describe("property 7: a partial erase", () => {
 
   it("with the layer gone, keeps every box that is left and the whole text, and says that it is stale", async () => {
     let pieces = 0;
+    let untouched = 0;
+    const anyTaken = fc.oneof(
+      { weight: 3, arbitrary: fc.record({ overlap: fc.constant(true as const), at: fc.double({ min: 0, max: 0.99, noNaN: true }), length: fc.integer({ min: 1, max: 20 }) }) },
+      { weight: 1, arbitrary: fc.record({ overlap: fc.constant(false as const), side: fc.constantFrom("before" as const, "after" as const), offset: fc.nat(200), length: fc.integer({ min: 1, max: 20 }) }) }
+    );
     await fc.assert(
-      fc.property(fc.record({ from: fc.nat(200), length: fc.integer({ min: 2, max: 60 }) }), fc.record({ from: fc.nat(200), length: fc.integer({ min: 1, max: 20 }) }), fc.constantFrom("removed", "emptied", "hidden"), (marked, taken, how) => {
+      fc.property(fc.record({ from: fc.nat(200), length: fc.integer({ min: 2, max: 60 }) }), anyTaken, fc.constantFrom("removed", "emptied", "hidden"), (marked, taken, how) => {
         const rig = setup(pdfLines(TEXT), { selectionMode: "host", interceptErase: true });
         const { text } = rig.controller.getIndex();
         const [start, end] = rangeOf(text, marked);
-        const [from, to] = rangeOf(text, taken);
+        const [from, to] =
+          start < end
+            ? taken.overlap
+              ? rangeOf(text, { from: start + Math.floor(taken.at * (end - start)), length: taken.length })
+              : (() => {
+                  const beforeRoom = start;
+                  const afterRoom = text.length - end;
+                  const pickBefore = (taken.side === "before" && beforeRoom > 0) || afterRoom === 0;
+                  if (pickBefore && beforeRoom > 0) {
+                    const startAt = taken.offset % beforeRoom;
+                    return rangeOf(text, { from: startAt, length: Math.min(taken.length, beforeRoom - startAt) });
+                  }
+                  if (afterRoom > 0) {
+                    const startAt = end + (taken.offset % afterRoom);
+                    return rangeOf(text, { from: startAt, length: Math.min(taken.length, text.length - startAt) });
+                  }
+                  return rangeOf(text, { from: taken.offset, length: taken.length });
+                })()
+            : [0, 0];
         if (start < end && from < to) {
           select(rig, start, end);
           rig.controller.commitTextSelection();
@@ -506,8 +529,10 @@ describe("property 7: a partial erase", () => {
           const expected = subtractHighlightRects(before!.rects, pending!.rects);
           const left = rig.markups();
           expect(left.flatMap(({ rects }) => rects)).toEqual(expected);
-          if (to <= start || from >= end) expect(left).toEqual([before]);
-          else {
+          if (to <= start || from >= end) {
+            expect(left).toEqual([before]);
+            untouched++;
+          } else {
             const { anchor: _anchor, ...rest } = before!;
             left.forEach((shape, i) => {
               expect(shape).toEqual({ ...rest, id: i ? expect.any(String) : before!.id, rects: shape.rects, textStale: true });
@@ -523,6 +548,7 @@ describe("property 7: a partial erase", () => {
       { numRuns: 60 }
     );
     expect(pieces).toBeGreaterThan(20);
+    expect(untouched).toBeGreaterThan(0);
   });
 });
 
