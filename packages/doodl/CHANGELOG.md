@@ -1,6 +1,6 @@
 # @n-uf/doodl
 
-## Unreleased
+## 27.1.1 — 2026-12-25
 
 - Fix: an app that loads its tools later (a module of its own with `selectTool` or `drawingTools`, loaded by `import()`) now has them in a later file with Vite and webpack. They were in the first file all the same, as the package was one file for each entry. The ES module build has a file for each module now; the entries, the CommonJS files and the types are where they were.
 - New: `isSame`, which compares the data of shapes by value.
