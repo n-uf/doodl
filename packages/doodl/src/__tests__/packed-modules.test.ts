@@ -100,7 +100,9 @@ describe("the built files", () => {
     `;
     const { stdout } = await run(process.execPath, ["--input-type=module", "--eval", code], { cwd: app });
     const loaded = JSON.parse(stdout) as Record<string, [string[], string[]]>;
-    expect(Object.keys(loaded)).toHaveLength(8);
+    expect(Object.keys(loaded)).toHaveLength(10);
+    expect(loaded["@n-uf/doodl/render"]?.[0]).toContain("createRenderer");
+    expect(loaded["@n-uf/doodl/models"]?.[0]).toContain("createModelSchema");
     for (const [id, [imported, required]] of Object.entries(loaded)) {
       expect(imported.length, id).toBeGreaterThan(0);
       expect(required, id).toEqual(imported);
@@ -168,10 +170,26 @@ describe("an app that loads a part of the package later", { timeout: 60_000 }, (
        export const tools = drawingTools;`
     );
     const isTool = (file: string): boolean => /^shapes\/(?:tools\/|presets\/.*-tools)/.test(file);
-    expect(start.get("shapes/freehand.mjs")).toBeGreaterThan(500);
+    for (const half of ["model", "paint"]) expect(start.get(`shapes/freehand/${half}.mjs`), half).toBeGreaterThan(500);
     expect([...start.keys()].filter(isTool)).toEqual([]);
     for (const name of ["presets/drawing-tools", "tools/rect-tool", "tools/ellipse-tool", "tools/draw-line", "tools/draw-ink"]) {
       expect(later.get(`shapes/${name}.mjs`), name).toBeGreaterThan(0);
     }
+  });
+
+  it("shows a drawing with the painters alone, and has the models and the editor in the later chunk", async () => {
+    const { start, later } = await split(
+      "show",
+      `import { createRenderer, standardPainters } from "@n-uf/doodl/render";
+       globalThis.app = { renderer: createRenderer(standardPainters), edit: () => import("./edit.js") };`,
+      `import { createDoodl, selectTool } from "@n-uf/doodl";
+       import { standardShapes, standardTools } from "@n-uf/doodl/shapes";
+       export const open = (canvas) => createDoodl(canvas, { shapes: standardShapes, tools: [selectTool(), ...standardTools] });`
+    );
+    const isPart = (file: string): boolean => /^(?:render\/|kernel\/(?:by-type|paint-loop|behavior|geometry|styles)\.|shapes\/(?:presets\/standard-painters|common\/(?:paint|box-paint|metrics|path-points)|[\w-]+\/(?:paint|outline|layout))\.)/.test(file);
+    expect([...start.keys()].filter((file) => !isPart(file))).toEqual([]);
+    for (const name of ["shapes/text/model", "shapes/common/path-geometry", "kernel/document", "view/mount-view"]) expect(later.get(`${name}.mjs`), name).toBeGreaterThan(500);
+    // The editor paints with what is there already: nothing comes twice.
+    expect([...later.keys()].filter((file) => start.has(file))).toEqual([]);
   });
 });

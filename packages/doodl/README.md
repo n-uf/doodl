@@ -14,6 +14,8 @@ Vanilla-first canvas drawing and annotation library.
 > - `serializeState(doc)` gives the object to save.
 > - `parseState(input, schema)` reads version 2, version 1 and a bare list of version 1 shapes. It throws for what is
 >   no saved drawing, or was saved by a newer version. A shape that is not valid is left out and is in `dropped`.
+> - `parseV2State(input, schema)` is the same for version 2 alone, and throws for version 1: for an app that never saved
+>   with 26.x, whose bundle then has nothing of the conversion.
 > - `repairState(input, schema)` takes what can be read from a damaged file, and never throws.
 > - `migrateV1State` and `migrateV1Shapes` convert version 1 data without checking the shapes.
 >
@@ -33,12 +35,14 @@ pnpm add @n-uf/doodl
 
 ## Entries
 
-The package has eight, and no import has a side effect (`"sideEffects": false`): a bundle holds what you import.
+The package has ten, and no import has a side effect (`"sideEffects": false`): a bundle holds what you import.
 
 | Entry | What is in it |
 | --- | --- |
 | `@n-uf/doodl` | schema, document, view, `createDoodl`, `selectTool`, cursors, `defineShape` and `defineTool` |
 | `@n-uf/doodl/shapes` | the built-in shapes and the tools that draw them |
+| `@n-uf/doodl/render` | showing shapes and nothing else: `createRenderer` and a painter for each built-in shape |
+| `@n-uf/doodl/models` | the built-in shapes without their painting, for a document on a server or in a worker |
 | `@n-uf/doodl/text-layer` | marking and searching the text of a DOM text layer |
 | `@n-uf/doodl/history` | undo and redo |
 | `@n-uf/doodl/keyboard` | undo, redo, delete, escape, select all and nudge by keys |
@@ -88,17 +92,49 @@ const view = mountView(doc, canvas, { pageId: "main" });
 are painted as crisp boxes; for the wavy marker give `renderConfig: { markupRenderer: organicMarker() }`
 (`organicMarker` is in `/shapes`).
 
+### Only showing, or only the data
+
+A page that shows a drawing and edits nothing needs neither a document nor a view. `createRenderer` paints what
+`paintShapes` paints, call for call, and has nothing of how a shape is hit, moved or checked:
+
+```ts
+import { createRenderer, standardPainters } from "@n-uf/doodl/render";
+
+const renderer = createRenderer(standardPainters);
+
+renderer.paint(ctx, shapes, { scale, dpr: devicePixelRatio, offset: { x: 0, y: 0 } });
+```
+
+It has no `clip`, as a painter does not know how far its shape reaches; `paintShapes` has.
+
+On a server or in a worker nobody paints. A schema of models gives a document that does all the others do, but for
+being shown: `mountView` does not take it, and TypeScript says so.
+
+```ts
+import { createDocument } from "@n-uf/doodl";
+import { createModelSchema, standardModels } from "@n-uf/doodl/models";
+
+const doc = createDocument({ schema: createModelSchema(standardModels) });
+```
+
+`rectShape` is `rectModel` and `rectPainter` in one, and so are the others. For a shape of your own `defineModel` and
+`definePainter` are the two halves of `defineShape`, and a whole definition goes where either is asked for. If your
+shape is a box that can be turned, `transformBox(box, op)` says where a change takes it.
+
 ## Size
 
 Gzip (level 9) of a minified bundle:
 
 | What you import | Size |
 | --- | --- |
-| One shape: `createSchema`, `rectShape` | 3.3 kB (3,306 B) |
-| Painting only: `createSchema`, `paintShapes`, `standardShapes` | 8.9 kB (8,920 B) |
-| A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.0 kB (11,049 B) |
-| Lean interactive: `createSchema`, `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.6 kB (21,557 B) |
-| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, `organicMarker`, history, keyboard, text layer, effects and state | 36.8 kB (36,765 B) |
+| Showing one shape: `createRenderer`, `rectPainter` | 2.0 kB (2,047 B) |
+| Showing all shapes: `createRenderer`, `standardPainters` | 5.1 kB (5,104 B) |
+| One shape: `createSchema`, `rectShape` | 3.4 kB (3,365 B) |
+| Painting with the whole shapes: `createSchema`, `paintShapes`, `standardShapes` | 9.1 kB (9,082 B) |
+| A document of models: `createModelSchema`, `createDocument`, `drawingModels` | 9.4 kB (9,388 B) |
+| A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.2 kB (11,154 B) |
+| Lean interactive: `createSchema`, `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.7 kB (21,667 B) |
+| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, `organicMarker`, history, keyboard, text layer, effects and state | 37.0 kB (36,999 B) |
 
 An app that shows a drawing before anybody edits it can load the tools later. Import them in a module of your own, and
 load that one with `import()`:
@@ -163,6 +199,14 @@ doc.effects?.pingBounds(hits, "main", { type: "halo", fill: [255, 230, 0], stagg
 
 An animation of your own is a function that paints one target, or an object with `render`, `renderLayer` (all targets
 of a page at once, under what `render` paints), `duration`, `color` and `fill`.
+
+`effectsPlugin` has all five in the bundle. `createEffects` has only those you give it:
+
+```ts
+import { createEffects, ping } from "@n-uf/doodl/effects";
+
+const plugins = [createEffects({ animations: { ping } })];
+```
 
 ## Cursors
 
