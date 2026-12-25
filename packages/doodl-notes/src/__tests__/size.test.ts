@@ -40,6 +40,14 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.embed.code.split("\n").slice(0, 2)).toEqual([`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`, "Required Notice: Copyright (c) 2026 n-uf */"]);
   }, 120_000);
 
+  // (A page that names no charset may be read as Windows-1252: a raw "⌥" would show as "âŒ¥" there.)
+  it("has nothing but ASCII in doodl-notes.js, so it reads the same in a page of any charset", async () => {
+    const { embed } = (await script.measure()) as { embed: { code: string } };
+    expect([...embed.code].filter((ch) => ch.codePointAt(0)! > 0x7f)).toEqual([]);
+    // (The characters are there, escaped.)
+    expect(embed.code).toContain("\\u2325");
+  }, 120_000);
+
   it("signs both script files, and nothing else", () => {
     const signed = (config as Options[]).filter((each) => each.esbuildPlugins?.some((plugin) => plugin.name === "sign-scripts"));
     expect(signed.map((each) => Object.keys(each.entry as object))).toEqual([["doodl-notes-anywhere"], ["doodl-notes"]]);
