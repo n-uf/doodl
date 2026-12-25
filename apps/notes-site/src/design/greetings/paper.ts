@@ -63,7 +63,9 @@ export const plain = (color: string, seam: string, corners: string): string =>
   `<rect width="1000" height="1000" style="fill:var(--paper,${color});transition:fill .3s ease"/><path d="${sheet(48, 48, 904, 904, 26)}" fill="none" style="stroke:var(--seam,${seam})" stroke-width="5" stroke-linecap="round" stroke-dasharray="20 19"/>${corners}`;
 
 /** The hint: words in handwriting, an arrow, and the dashed outline of what is missing. */
-export const says = (x: number, y: number, words: string, anchor: "start" | "middle" | "end" = "middle", color = "#fff"): string => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}">${words}</text>`;
+export const says = (x: number, y: number, words: string, anchor: "start" | "middle" | "end" = "middle", color = "#fff"): string => `<text x="${x}" y="${y}" text-anchor="${anchor}" style="fill:${color}">${words}</text>`;
+/** On a plain card, whose paper may be a light one (`--hint`: show.js). */
+export const allYours = says(500, 505, "All yours", "middle", "var(--hint,#fff)");
 export const dashes = (d: string, color = "#fff"): string => `<path d="${d}" stroke="${color}" stroke-dasharray="17 19"/>`;
 /** A curved arrow with its head at the end: from, the bend, to. */
 export function arrow([x0, y0]: readonly [number, number], [bx, by]: readonly [number, number], [x, y]: readonly [number, number], color = "#fff"): string {
