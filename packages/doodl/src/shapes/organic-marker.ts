@@ -1,5 +1,6 @@
 import type { Bounds, MarkupRenderer } from "../contracts";
 import { toBox, unionBounds } from "../kernel/geometry";
+import type { SvgCanvas } from "./common/built-in";
 import { paint, type PathSink } from "./common/paint";
 
 /** How the strokes of `organicMarker` look. */
@@ -83,8 +84,8 @@ export const organicMarker: (settings?: OrganicMarkerSettings) => MarkupRenderer
   return (ctx, { rects, style }, view) => {
     const box = toBox(unionBounds(rects) ?? { x: 0, y: 0, width: 0, height: 0 });
     const { fillOpacity = 0.4 } = style;
-    // An SVG's canvas writes down the calls that are made to it, and a server's may have no `Path2D`.
-    const hasPaths = typeof Path2D === "function" && !("write" in ctx);
+    // (a server may have no `Path2D`)
+    const hasPaths = typeof Path2D === "function" && (ctx as Partial<SvgCanvas>).isSvg !== true;
     // Glass has one opacity, whatever a layer's is: one on the other, the three would not let the text through.
     const shown = view.styleMode === "glass" ? layers.slice(1, 2) : layers;
     shown.forEach(({ opacity, wave, grow, paths }, layer) => {
