@@ -24,7 +24,7 @@ For React image annotation, doodl has one component, `<ImageAnnotation />` from 
 ## Annotate an image in React
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom
 ```
 
 ```tsx
@@ -260,7 +260,7 @@ A (55 words): As the drawing part of one. doodl draws and exports the boxes, pol
 Install the two packages, pin the version and draw a box on an image of your own.
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom
 ```
 
 ## Related

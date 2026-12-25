@@ -280,7 +280,7 @@ A (52 words): `importJSON` and `parseState` throw an error when the text is no s
 Install the core and try the round trip. Pin the version, since the format is not final.
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0
+pnpm add @n-uf/doodl@27.1.1
 ```
 
 ## Related

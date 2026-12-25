@@ -64,21 +64,21 @@ The text tools also work on plain HTML, not only on PDF text layers. Pass `withT
 
 - `@n-uf/doodl`: the core. Shapes, documents, views, undo, text marking, export and JSON, each an entry of its own. No dependencies.
 - `@n-uf/doodl-react`: `<DoodlCanvas />`, `<ImageAnnotation />`, a layer for pages, and hooks. Needs React 19.
-- `@n-uf/doodl-react-pdf`: `PdfAnnotationViewer`, `usePdfAnnotations`, find and a PDF.js worker helper. Needs React 19, and `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438.
+- `@n-uf/doodl-react-pdf`: `PdfAnnotationViewer`, `usePdfAnnotations`, find and a PDF.js worker helper. Needs React 19, and `react-pdf` 11 with `pdfjs-dist` 6, or 10 with 5.
 - `@n-uf/doodl-go`: the ready-made UI with toolbar, style bar, and PDF and TEXT modes. It runs the studio on this page.
 
-All four share one version, currently 27.1.0. Versions are dates (year.month.release), not semantic versions.
+All four share one version, currently 27.1.1. Versions are dates (year.month.release), not semantic versions.
 
 ## Install
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0 @n-uf/doodl-react@27.1.0 react react-dom
+pnpm add @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.1 react react-dom
 ```
 
 For PDFs and the ready-made UI:
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@27.1.0 @n-uf/doodl-go@27.1.0 react-pdf@11.1.0 pdfjs-dist@6.5.438
+pnpm add @n-uf/doodl-react-pdf@27.1.1 @n-uf/doodl-go@27.1.1 react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
 Core only, no framework:
@@ -129,7 +129,7 @@ Install `@n-uf/doodl` from npm, pin the exact version, and start with the [docum
 See it in use: [doodl-notes, a website annotation tool](https://doodl-notes.n-uf.com/) built on doodl.
 
 ```bash
-pnpm add @n-uf/doodl@27.1.0
+pnpm add @n-uf/doodl@27.1.1
 ```
 
 ## Related
@@ -140,4 +140,4 @@ pnpm add @n-uf/doodl@27.1.0
 - [React image annotation](/docs/react-image-annotation)
 - [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries)
 
-updated: 2026-12-24
+updated: 2026-12-25
