@@ -1015,7 +1015,7 @@ function findQuote(ctx: ResolveContext, quote: TextQuoteSelector, box: NoteBox):
 }
 
 /** The one element of the page that a selector matches (none of the overlay's), or null: also for one that is no selector. */
-export const elementOf = (doc: Document, selector: string, ignore: IgnoreOption): Element | null => uniqueMatch(doc, selector, makeIgnorer(ignore));
+export const elementOf = (selector: string, ignore: IgnoreOption): Element | null => uniqueMatch(document, selector, makeIgnorer(ignore));
 
 function uniqueMatch(doc: Document, selector: string, ignorer: Ignorer): Element | null {
   let list: NodeListOf<Element>;

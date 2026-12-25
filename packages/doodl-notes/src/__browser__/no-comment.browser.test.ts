@@ -39,7 +39,6 @@ describe("a note with no comment", () => {
     it(`reads "(no comment)" in the list of notes (${label}), and keeps the text of a note that has one`, () => {
       const root = shadow();
       const list = openNoteList({
-        doc: document,
         root,
         notes: [noteWith(comment), noteWith("  Make it stand out  ")],
         stateOf: () => undefined,
@@ -59,7 +58,6 @@ describe("a note with no comment", () => {
     it(`reads "(no comment)", muted, in the open note's box (${label})`, () => {
       const root = shadow();
       const view = openNoteView({
-        doc: document,
         root,
         note: noteWith(comment),
         number: 1,

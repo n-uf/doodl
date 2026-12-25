@@ -32,12 +32,11 @@ export interface Menu {
   destroy(): void;
 }
 
-export function openMenu(options: { doc: Document; root: ParentNode; label: string; items: readonly MenuItem[] }): Menu {
-  const { doc } = options;
+export function openMenu(options: { root: ParentNode; label: string; items: readonly MenuItem[] }): Menu {
   const buttons = options.items.map((item) => {
-    const button = el<HTMLButtonElement>(doc, "button", { type: "button", className: `item quiet ${item.name}` }, icon(doc, item.icon, 18), el(doc, "span", { textContent: item.label }));
+    const button = el<HTMLButtonElement>("button", { type: "button", className: `item quiet ${item.name}` }, icon(item.icon, 18), el("span", { textContent: item.label }));
     if (item.title) button.title = item.title;
-    if (item.note) button.append(el(doc, "small", { className: "muted", textContent: item.note }));
+    if (item.note) button.append(el("small", { className: "muted", textContent: item.note }));
     button.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemcheckbox");
     if (item.checked !== undefined) button.setAttribute("aria-checked", String(item.checked));
     if (item.disabled) button.setAttribute("aria-disabled", "true");
@@ -47,7 +46,7 @@ export function openMenu(options: { doc: Document; root: ParentNode; label: stri
     };
     return button;
   });
-  const menu = el<HTMLDivElement>(doc, "div", { className: "menu" }, ...buttons);
+  const menu = el<HTMLDivElement>("div", { className: "menu" }, ...buttons);
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", options.label);
   menu.addEventListener("keydown", (event) => {

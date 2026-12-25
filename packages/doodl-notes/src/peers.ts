@@ -44,8 +44,8 @@ const NS = "http://www.w3.org/2000/svg";
  * A cursor of the core as an element. Its markup is read tag by tag and not given to the browser as HTML, so a page that
  * requires Trusted Types does not block it.
  */
-function drawingOf(doc: Document, cursor: CursorDescriptor, color: string): SVGElement {
-  const svg = doc.createElementNS(NS, "svg");
+function drawingOf(cursor: CursorDescriptor, color: string): SVGElement {
+  const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   let at: Element = svg;
   for (const [, closes, tag, attributes, empty] of cursor.svg(color).matchAll(/<(\/?)([a-z]+)([^>]*?)(\/?)>/gi)) {
@@ -53,7 +53,7 @@ function drawingOf(doc: Document, cursor: CursorDescriptor, color: string): SVGE
       at = at.parentElement ?? svg;
       continue;
     }
-    const part = doc.createElementNS(NS, tag!);
+    const part = document.createElementNS(NS, tag!);
     for (const [, name, value] of attributes!.matchAll(/([\w-]+)="([^"]*)"/g)) part.setAttribute(name!, value!);
     at.append(part);
     if (!empty) at = part;
@@ -62,21 +62,19 @@ function drawingOf(doc: Document, cursor: CursorDescriptor, color: string): SVGE
 }
 
 export function createPeers(
-  doc: Document,
   root: ShadowRoot,
   host: HTMLElement,
   cursorOf: (toolId: string) => CursorDescriptor,
   /** These notes are in someone's hand now. */
   onHeld: (ids: ReadonlySet<string>) => void,
 ): Peers {
-  const win = doc.defaultView as Window;
   const peers = new Map<string, Peer>();
   let layer: HTMLElement | undefined;
   let frame = 0;
   let held = "";
 
   const later = (): void => {
-    frame ||= win.requestAnimationFrame(() => {
+    frame ||= window.requestAnimationFrame(() => {
       frame = 0;
       // (The page moved under them: they go with it, and do not glide after it.)
       for (const peer of peers.values()) place(peer, false);
@@ -85,19 +83,19 @@ export function createPeers(
   /** Listen to the page only while there is something to keep in its place. */
   const watch = (on: boolean): void => {
     const set = on ? "addEventListener" : "removeEventListener";
-    win[set]("scroll", later, { capture: true, passive: true });
-    win[set]("resize", later);
+    window[set]("scroll", later, { capture: true, passive: true });
+    window[set]("resize", later);
   };
 
   function make(entry: PeerEphemeral): Peer {
     if (!layer) {
-      layer = el<HTMLDivElement>(doc, "div", { className: "peers", inert: true });
+      layer = el<HTMLDivElement>("div", { className: "peers", inert: true });
       root.append(layer);
       watch(true);
     }
-    const canvas = el<HTMLCanvasElement>(doc, "canvas");
-    const pointer = el<HTMLDivElement>(doc, "div", { className: "pointer", hidden: true });
-    const element = el<HTMLDivElement>(doc, "div", { className: "peer" }, canvas, pointer);
+    const canvas = el<HTMLCanvasElement>("canvas");
+    const pointer = el<HTMLDivElement>("div", { className: "pointer", hidden: true });
+    const element = el<HTMLDivElement>("div", { className: "peer" }, canvas, pointer);
     layer.append(element);
     return { entry, element, canvas, pointer, look: "" };
   }
@@ -106,7 +104,7 @@ export function createPeers(
     const { entry, element, canvas, pointer } = peer;
     pointer.classList.toggle("glide", glide);
     const { anchor, cursor } = entry;
-    if (!peer.anchor?.isConnected) peer.anchor = elementOf(doc, anchor.selector, host);
+    if (!peer.anchor?.isConnected) peer.anchor = elementOf(anchor.selector, host);
     const rect = peer.anchor?.getBoundingClientRect();
     // (Their page is in another state than this one: nothing is drawn over what is shown here.)
     element.hidden = !rect || !rect.width || !rect.height || isHidden(peer.anchor!, [rect]);
@@ -116,7 +114,7 @@ export function createPeers(
     const bounds = marksExtent(marks);
     canvas.hidden = !bounds;
     if (bounds) {
-      const dpr = win.devicePixelRatio || 1;
+      const dpr = window.devicePixelRatio || 1;
       canvas.style.transform = `translate(${rect.left + bounds.x * scale}px,${rect.top + bounds.y * scale}px)`;
       const ctx = fitCanvas(canvas, bounds, scale, dpr);
       if (ctx) schema.render(ctx, marks, { scale, dpr });
@@ -133,17 +131,17 @@ export function createPeers(
     const look = JSON.stringify([tool, color, label]);
     if (look === peer.look) return;
     peer.look = look;
-    const name = el<HTMLSpanElement>(doc, "span", { textContent: label, hidden: !label });
+    const name = el<HTMLSpanElement>("span", { textContent: label, hidden: !label });
     name.dir = "auto";
     peer.pointer.style.setProperty("--c", color);
     peer.pointer.style.setProperty("--c-fg", inkOn(color));
-    peer.pointer.replaceChildren(drawingOf(doc, cursorOf(tool), color), name);
+    peer.pointer.replaceChildren(drawingOf(cursorOf(tool), color), name);
   }
 
   function drop(peer: Peer, now = false): void {
     if (now) return peer.element.remove();
     peer.element.classList.add("gone");
-    win.setTimeout(() => {
+    window.setTimeout(() => {
       peer.element.remove();
       if (peers.size === 0) close();
     }, FADE_MS);
@@ -153,7 +151,7 @@ export function createPeers(
     layer.remove();
     layer = undefined;
     watch(false);
-    if (frame) win.cancelAnimationFrame(frame);
+    if (frame) window.cancelAnimationFrame(frame);
     frame = 0;
   }
   function syncHeld(): void {

@@ -198,10 +198,9 @@ const ESC_TAIL = " · Esc to finish";
 
 const count = (n: number): string => `${n} ${n === 1 ? "note" : "notes"}`;
 
-export function createDock(doc: Document, handlers: DockHandlers, place: DockPlace): Dock {
-  const win = doc.defaultView as Window;
+export function createDock(handlers: DockHandlers, place: DockPlace): Dock {
   const button = (className: string, label: string, children: Node[], onclick: () => void): HTMLButtonElement => {
-    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className }, ...children);
+    const made = el<HTMLButtonElement>("button", { type: "button", className }, ...children);
     // A button that is off is greyed with `aria-disabled` (not `disabled`): it stays focusable and keeps its tooltip, and a
     // press does nothing. One that says what it is waiting for (see `need`) says it above the bar then.
     made.onclick = () => {
@@ -222,10 +221,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   };
 
   // ── Idle: icons only, each a square button with its name as the accessible name and the tooltip (which names the key, see `setKeys`) ──
-  const launcher = button("primary launcher", "Add note", [icon(doc, "plus")], handlers.add);
+  const launcher = button("primary launcher", "Add note", [icon("plus")], handlers.add);
   // Undo and redo, one pair in the idle bar and one in the adding bar.
   const historyButton = (name: "undo" | "redo", press: () => void): HTMLButtonElement => {
-    const made = button(`quiet ${name}`, "", [icon(doc, name)], press);
+    const made = button(`quiet ${name}`, "", [icon(name)], press);
     made.dataset.icon = name;
     return made;
   };
@@ -234,29 +233,29 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     { undo: historyButton("undo", handlers.undo), redo: historyButton("redo", handlers.redo) },
   ] as const;
   // The count is a small number on the list icon; the amber dot at the other corner says a note is not found.
-  const listText = el<HTMLSpanElement>(doc, "span", { className: "count" });
-  const warn = el<HTMLElement>(doc, "i", { className: "warn" });
-  const list = button("quiet notes-list", "", [icon(doc, "list"), listText, warn], handlers.list);
+  const listText = el<HTMLSpanElement>("span", { className: "count" });
+  const warn = el<HTMLElement>("i", { className: "warn" });
+  const list = button("quiet notes-list", "", [icon("list"), listText, warn], handlers.list);
   // "Show note text": a switch (pressed while the comments are on the page), next to the list.
-  const showText = button("quiet show-text", "", [icon(doc, "text")], handlers.text);
+  const showText = button("quiet show-text", "", [icon("text")], handlers.text);
   // The same icon as the menu's "Copy share link": the two do the same thing.
-  const share = button("quiet share", "", [icon(doc, "link")], handlers.share);
+  const share = button("quiet share", "", [icon("link")], handlers.share);
   share.dataset.icon = "link";
   // Copy for agent: the copy icon and the word "AI" (hidden from a screen reader: the name says it) on a tint.
-  const ai = el<HTMLSpanElement>(doc, "span", { className: "ai", textContent: "AI" });
+  const ai = el<HTMLSpanElement>("span", { className: "ai", textContent: "AI" });
   ai.setAttribute("aria-hidden", "true");
-  const copy = button("quiet copy", "", [icon(doc, "copy"), ai], handlers.copy);
+  const copy = button("quiet copy", "", [icon("copy"), ai], handlers.copy);
   // The one button of the menu, with and without notes.
-  const handoff = button("quiet handoff", "More", [icon(doc, "chevron")], handlers.menu);
+  const handoff = button("quiet handoff", "More", [icon("chevron")], handlers.menu);
   handoff.title = "More";
   handoff.ariaHasPopup = "menu";
-  const idle = el<HTMLDivElement>(doc, "div", { className: "group idle" }, launcher, history[0].undo, history[0].redo, list, showText, share, handoff);
+  const idle = el<HTMLDivElement>("div", { className: "group idle" }, launcher, history[0].undo, history[0].redo, list, showText, share, handoff);
 
   // ── Adding ──
   /** A note's box is open (the view's `busy`): a click on a tool takes no focus, so the caret stays in the box's field. */
   let writing = false;
   const tools = ADD_TOOLS.map(({ tool, icon: name }) => {
-    const made = button("tool", "", [icon(doc, name)], () => handlers.tool(tool));
+    const made = button("tool", "", [icon(name)], () => handlers.tool(tool));
     made.dataset.tool = tool;
     // (Cancelling the press keeps the focus where it is in every browser: Safari and Firefox on macOS give a clicked button
     // none at all, Chromium gives it, and either way the next letters typed must reach the field.)
@@ -264,22 +263,22 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     return made;
   });
   const dots = COLORS.map(({ value }) => {
-    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className: "swatch", onclick: () => handlers.color(value) });
+    const made = el<HTMLButtonElement>("button", { type: "button", className: "swatch", onclick: () => handlers.color(value) });
     made.style.setProperty("--c", value);
     made.dataset.color = value;
     return made;
   });
-  const done = action(doc, "Done", { kind: "primary", name: "done", onclick: handlers.done });
+  const done = action("Done", { kind: "primary", name: "done", onclick: handlers.done });
   done.dataset.action = "done";
-  const rule = (): HTMLElement => el(doc, "i", { className: "rule" });
-  const colors = el<HTMLDivElement>(doc, "div", { className: "swatches" }, ...dots);
+  const rule = (): HTMLElement => el("i", { className: "rule" });
+  const colors = el<HTMLDivElement>("div", { className: "swatches" }, ...dots);
   colors.setAttribute("role", "group");
   colors.setAttribute("aria-label", "Colour");
-  const adding = el<HTMLDivElement>(doc, "div", { className: "group adding" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
+  const adding = el<HTMLDivElement>("div", { className: "group adding" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
 
   // The tail of the idle bar: the add-ons' buttons, then Copy for agent, the very last control (the add-ons' buttons are
   // replaced as they change, `copy` stays at the end). The adding bar has none of it.
-  const addons = el<HTMLDivElement>(doc, "div", { className: "group addons" }, copy);
+  const addons = el<HTMLDivElement>("div", { className: "group addons" }, copy);
   /** The adding bar is the one shown (the tail is for the idle bar only). */
   let addingNow = false;
   /** The person minimized the dock; it is folded to the strip while it is idle (the adding bar is whole whatever this says). */
@@ -291,19 +290,19 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     strip.hidden = !folded();
   };
 
-  const grip = gripFor(doc, "Move the notes bar", true);
+  const grip = gripFor("Move the notes bar", true);
   // Minimized, the idle bar is a strip at the side edge: its parts are hidden and this one button fills it (hidden otherwise).
   const strip = button("strip", "Show notes", [], handlers.show);
   strip.title = "Show notes";
   strip.hidden = true;
-  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding, addons, strip);
+  const bar = el<HTMLDivElement>("div", { className: "dock" }, grip, idle, adding, addons, strip);
   bar.setAttribute("role", "toolbar");
 
-  const tip = el<HTMLDivElement>(doc, "div", { className: "tip", hidden: true });
-  const hint = el<HTMLDivElement>(doc, "div", { className: "hint", hidden: true }, el(doc, "span", { textContent: "Mark what should change on this page, then copy it for your coding agent." }));
+  const tip = el<HTMLDivElement>("div", { className: "tip", hidden: true });
+  const hint = el<HTMLDivElement>("div", { className: "hint", hidden: true }, el("span", { textContent: "Mark what should change on this page, then copy it for your coding agent." }));
   hint.setAttribute("role", "region");
   hint.setAttribute("aria-label", "First steps");
-  hint.append(action(doc, "Got it", { name: "got-it", onclick: handlers.dismissHint }));
+  hint.append(action("Got it", { name: "got-it", onclick: handlers.dismissHint }));
 
   let said: string | undefined;
   /** The button whose reason for being off is what is said now. */
@@ -312,13 +311,13 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   let copiedTimer: number | undefined;
   let tipKind: keyof typeof TIPS | undefined;
   /** The key that makes any tool Select while it is held (`hold.ts`): ⌘ on a Mac, Ctrl elsewhere. */
-  const holdKey = isApple(win) ? "⌘" : "Ctrl";
+  const holdKey = isApple() ? "⌘" : "Ctrl";
   const showTip = (): void => {
     // (The reason goes as soon as it is not true any more, or its button is not there: while adding, or in a strip.)
     if (why && !(why.dataset.off && why.offsetWidth)) said = why = undefined;
     // (With the keys on, a drawing tool's line says the spring-loaded Select; Select's own line is what it does.)
     const hold = shortcuts && tipKind !== "select" ? ` · hold ${holdKey} to select` : "";
-    const tail = touchOnly(win) ? "" : hold + ESC_TAIL;
+    const tail = touchOnly() ? "" : hold + ESC_TAIL;
     tip.textContent = said ?? (tipKind ? TIPS[tipKind] + tail : "");
     tip.hidden = !tip.textContent;
   };
@@ -328,8 +327,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     said = text;
     showTip();
     handlers.announce(text);
-    win.clearTimeout(messageTimer);
-    messageTimer = win.setTimeout(() => {
+    window.clearTimeout(messageTimer);
+    messageTimer = window.setTimeout(() => {
       said = undefined;
       showTip();
     }, 4000);
@@ -337,7 +336,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
 
   // Undo and redo name their key in the tooltip, in both bars ("Undo: delete note 3 (Ctrl+Z)"; ⌘Z, ⇧⌘Z on a Mac). At
   // rest the keys work only with the focus inside the overlay; the tooltip still says them (they are the same keys).
-  const apple = isApple(win);
+  const apple = isApple();
   // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
   const historyKeys = [
     ["undo", "Undo", apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", "Control+Z Meta+Z"],
@@ -361,7 +360,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     }
   };
 
-  const reduced = (): boolean => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  const reduced = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
   let lastAdding = false;
   let lastTool: AddTool | undefined;
   let lastColor: string | undefined;
@@ -405,7 +404,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
    */
   const standsUp = (): boolean => {
     if (!spot.up) return false;
-    const { width, height } = viewportSize(doc);
+    const { width, height } = viewportSize();
     if (width < UP_MIN_WIDTH) return false;
     // (A bar that is growing has the animation's height, and one that is hidden has none: both keep the last answer.)
     if (running || !bar.offsetWidth) return upright;
@@ -425,12 +424,12 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const sides = (s: DockSpot): { top: boolean; left: boolean } => ({ top: s.corner.startsWith("top"), left: s.corner.endsWith("left") });
   /** Keep a spot's offsets on screen (8 px margin). */
   const kept = (s: DockSpot): DockSpot => {
-    const { width, height } = viewportSize(doc);
+    const { width, height } = viewportSize();
     return { ...s, dx: clampTo(s.dx, SCREEN_MARGIN, width - size.width - SCREEN_MARGIN), dy: clampTo(s.dy, SCREEN_MARGIN, height - size.height - SCREEN_MARGIN) };
   };
   /** The spot of a bar whose top-left is at (left, top): the nearest corner (by the bar's centre) and the distance from it. */
   const spotAt = (left: number, top: number): DockSpot => {
-    const { width, height } = viewportSize(doc);
+    const { width, height } = viewportSize();
     const isTop = top + size.height / 2 < height / 2;
     const isLeft = left + size.width / 2 < width / 2;
     return {
@@ -446,7 +445,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // (A strip is kept on the screen at the start place too: a window can be lower than the strip and its margin.)
     const placed = isHome(spot) && !folded() ? spot : kept(spot);
     const shown = folded() ? { ...placed, dx: 0 } : placed;
-    const { width, height } = viewportSize(doc);
+    const { width, height } = viewportSize();
     // A side start: the standing bar is placed by its top (`hung`), and moves up by what is missing while a longer bar
     // does not fit below it. Its strip is in the middle of the height where the idle bar can stand, and else where the
     // flat bar is.
@@ -507,7 +506,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // (A browser takes the focus off a hidden button before or after this, or not at all: it is on the button, or on the
     // page's body. Anything else that has it, in the overlay or a field of the page, keeps it.)
     if (focused && !focused.offsetWidth) {
-      if ([null, doc.body, focused].includes(((bar.getRootNode() as ShadowRoot).activeElement ?? doc.activeElement) as HTMLElement | null)) handoff.focus({ preventScroll: true });
+      if ([null, document.body, focused].includes(((bar.getRootNode() as ShadowRoot).activeElement ?? document.activeElement) as HTMLElement | null)) handoff.focus({ preventScroll: true });
       focused = undefined;
     }
   };
@@ -529,14 +528,13 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     hung = undefined;
     grown();
   };
-  win.addEventListener("resize", recentre, { passive: true });
+  window.addEventListener("resize", recentre, { passive: true });
   // The bar's own size (it has none until it is on the page: a standing bar is measured then; fonts and a wrapped row
   // change it too): what sits by it is put again. (Not while it grows: its size is then the animation's.) The first call
   // comes with the first frame, and one more when styles that are late change the size.
-  const Observer = (win as Window & typeof globalThis).ResizeObserver;
-  const sized = Observer
-    ? new Observer(() => {
-        framed ||= win.getComputedStyle(bar).position === "fixed";
+  const sized = window.ResizeObserver
+    ? new window.ResizeObserver(() => {
+        framed ||= window.getComputedStyle(bar).position === "fixed";
         if (!running) reclamp();
       })
     : undefined;
@@ -567,7 +565,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const turn = (want: boolean): boolean => {
     if (!!spot.up === want) return false;
     // A window with no room beside the bar for the panels is not one it can stand in: the person is not asked for it there.
-    if (want && viewportSize(doc).width < UP_MIN_WIDTH) return false;
+    if (want && viewportSize().width < UP_MIN_WIDTH) return false;
     const was = upright;
     spot = { corner: spot.corner, dx: spot.dx, dy: spot.dy, ...(want ? { up: true as const } : {}) };
     orient();
@@ -586,7 +584,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       held = undefined;
     },
     move(dx, dy, pointer) {
-      const { width, height } = viewportSize(doc);
+      const { width, height } = viewportSize();
       let left: number;
       let top: number;
       if (pointer) {
@@ -771,15 +769,14 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         each.classList.toggle("bare", text === undefined && discs.length === 0);
         each.classList.toggle("people", discs.length > 0);
         each.replaceChildren(
-          ...(discs.length === 0 && drawn ? [icon(doc, drawn)] : []),
+          ...(discs.length === 0 && drawn ? [icon(drawn)] : []),
           ...(discs.length
             ? [
                 el(
-                  doc,
                   "span",
                   { className: "discs" },
                   ...discs.map(({ text: letters, color }) => {
-                    const disc = el(doc, "i", { className: "disc", textContent: letters });
+                    const disc = el("i", { className: "disc", textContent: letters });
                     disc.style.background = color;
                     return disc;
                   }),
@@ -787,7 +784,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
               ]
             : []),
           // (Its text is a `span`: a bar that stands up leaves it out beside an icon or the discs.)
-          ...(text === undefined ? [] : [el(doc, "span", { textContent: text })]),
+          ...(text === undefined ? [] : [el("span", { textContent: text })]),
         );
         return each;
       });
@@ -834,20 +831,20 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     },
     flashCopied() {
       // The button's icon is a check for a moment (the name stays "Copy for agent"; the live region says it was copied).
-      copy.replaceChildren(icon(doc, "check"), ai);
+      copy.replaceChildren(icon("check"), ai);
       copy.dataset.copied = "";
-      win.clearTimeout(copiedTimer);
-      copiedTimer = win.setTimeout(() => {
-        copy.replaceChildren(icon(doc, "copy"), ai);
+      window.clearTimeout(copiedTimer);
+      copiedTimer = window.setTimeout(() => {
+        copy.replaceChildren(icon("copy"), ai);
         delete copy.dataset.copied;
       }, 1500);
     },
     message: say,
     destroy() {
-      win.clearTimeout(copiedTimer);
-      win.clearTimeout(messageTimer);
+      window.clearTimeout(copiedTimer);
+      window.clearTimeout(messageTimer);
       drag.destroy();
-      win.removeEventListener("resize", recentre);
+      window.removeEventListener("resize", recentre);
       sized?.disconnect();
       // (A bar that leaves the page has its growth cancelled, which must not put it anywhere any more.)
       running = undefined;

@@ -55,9 +55,9 @@ export type LoadResult =
   /** Something is stored but is not a notes document this library can read. */
   | { kind: "unreadable" };
 
-function getStorage(win: Window): Storage | undefined {
+function getStorage(): Storage | undefined {
   try {
-    return win.localStorage ?? undefined;
+    return window.localStorage ?? undefined;
   } catch {
     return undefined;
   }
@@ -67,17 +67,17 @@ function getStorage(win: Window): Storage | undefined {
 export const withoutStatus = (notes: readonly Note[]): Note[] => notes.map(({ status: _status, ...rest }) => rest);
 
 /** The saved text of a path as it is, to tell that it has not changed (null when there is none or storage is blocked). */
-export function storedText(win: Window, path: string): string | null {
+export function storedText(path: string): string | null {
   try {
-    return getStorage(win)?.getItem(storageKey(path)) ?? null;
+    return getStorage()?.getItem(storageKey(path)) ?? null;
   } catch {
     return null;
   }
 }
 
 /** The saved notes of a path, with every `status` dropped. */
-export function loadNotes(win: Window, path: string): LoadResult {
-  const storage = getStorage(win);
+export function loadNotes(path: string): LoadResult {
+  const storage = getStorage();
   if (!storage) return { kind: "none" };
   let raw: string | null;
   try {
@@ -103,8 +103,8 @@ export function loadNotes(win: Window, path: string): LoadResult {
 }
 
 /** Write the notes of a path, and the list of deleted ones (`deleted`: only here, never in a file that is exported). Returns false when storage is blocked or full. */
-export function saveNotes(win: Window, path: string, document: NotesDocument, deleted?: Tombs): boolean {
-  const storage = getStorage(win);
+export function saveNotes(path: string, document: NotesDocument, deleted?: Tombs): boolean {
+  const storage = getStorage();
   if (!storage) return false;
   try {
     storage.setItem(storageKey(path), serializeNotes({ ...document, notes: withoutStatus(document.notes), deleted } as NotesDocument, 0));

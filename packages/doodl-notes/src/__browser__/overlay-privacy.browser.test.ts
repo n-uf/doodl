@@ -62,21 +62,21 @@ describe("the flow the words are read from", () => {
 
 describe("wordsUnder", () => {
   it("reads the words of an ordinary paragraph", () => {
-    const words = wordsUnder(page.doc, page.get("#plain"), [markOver("#plain")], canvas);
+    const words = wordsUnder(page.get("#plain"), [markOver("#plain")], canvas);
     expect(words).toContain("Plain page words about delivery");
   });
 
   it.each(["#editor", "#rich", "#rich p", "#rich a", "#draft", "#who", "#msg", "#topic", "#contact"])(
     "reads nothing from a layer that holds user input: %s",
     (selector) => {
-      expect(wordsUnder(page.doc, page.get(selector), [markOver(selector)], canvas)).toBeUndefined();
+      expect(wordsUnder(page.get(selector), [markOver(selector)], canvas)).toBeUndefined();
     },
   );
 
   it("never returns the typed text, even for a mark that covers the whole form and the editor", () => {
     const marks = ["#contact", "#editor", "#plain"].map(markOver);
     for (const selector of ["#contact", "#editor", "main"]) {
-      const words = wordsUnder(page.doc, page.get(selector), marks, canvas) ?? "";
+      const words = wordsUnder(page.get(selector), marks, canvas) ?? "";
       expect(words).not.toContain("hunter2");
       expect(words).not.toContain("Typed");
     }
@@ -84,7 +84,7 @@ describe("wordsUnder", () => {
 
   it("reads nothing when the document is in design mode", () => {
     page.doc.designMode = "on";
-    expect(wordsUnder(page.doc, page.get("#plain"), [markOver("#plain")], canvas)).toBeUndefined();
+    expect(wordsUnder(page.get("#plain"), [markOver("#plain")], canvas)).toBeUndefined();
   });
 
   it("holdsUserInput is true for controls, editable regions and layers that contain one", () => {

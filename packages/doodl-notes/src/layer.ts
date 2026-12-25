@@ -261,7 +261,6 @@ export interface NotesLayer {
 }
 
 export function createNotesLayer(
-  doc: Document,
   root: ShadowRoot,
   host: HTMLElement,
   /** Called after every placement with the notes that are not as they were: "lost" (not on the page), "moved" (the content there changed) or "hidden" (inside something that is closed now). */
@@ -273,15 +272,14 @@ export function createNotesLayer(
   /** What the notes' texts ask of the overlay (without it they are not moved or edited). */
   texts?: LabelHooks,
   /** The part of the window's height a note is brought to: all of it or, on a small screen, what the bars and the list leave free. */
-  span: () => Span = () => [0, viewportSize(doc).height],
+  span: () => Span = () => [0, viewportSize().height],
   /** The "2 notes inside" button was pressed (`ids`: the notes inside, in the order of their numbers). */
   onInside: (ids: readonly string[]) => void = ([id]) => onOpen(id!),
 ): NotesLayer {
-  const win = doc.defaultView as Window & typeof globalThis;
-  const container = el<HTMLElement>(doc, "div", { className: "notes" });
+  const container = el<HTMLElement>("div", { className: "notes" });
   root.append(container);
 
-  const labels = createNoteLabels(doc, texts);
+  const labels = createNoteLabels(texts);
   const entries = new Map<string, Entry>();
   /** The buttons for the notes that are inside something closed, by what they are on. */
   const rollups = new Map<Element, Rollup>();
@@ -315,14 +313,14 @@ export function createNotesLayer(
 
   const schedule = (): void => {
     if (frame || destroyed) return;
-    frame = win.requestAnimationFrame(() => {
+    frame = window.requestAnimationFrame(() => {
       frame = 0;
       place();
     });
   };
 
   const placeNow = (): void => {
-    if (frame) win.cancelAnimationFrame(frame);
+    if (frame) window.cancelAnimationFrame(frame);
     frame = 0;
     place();
   };
@@ -336,7 +334,7 @@ export function createNotesLayer(
    */
   const retheme = (): void => {
     if (themeTimer !== undefined || destroyed || !watching) return;
-    themeTimer = win.setTimeout(rethemed, THEME_MS);
+    themeTimer = window.setTimeout(rethemed, THEME_MS);
   };
   /**
    * The look at the page's theme: the halos are read again if an attribute other than `style` changed (`themeForce`),
@@ -348,12 +346,12 @@ export function createNotesLayer(
   function rethemed(): void {
     themeTimer = undefined;
     if (destroyed || !watching) return;
-    const running = themeTransitions(doc);
+    const running = themeTransitions();
     if (running.length > 0) {
       void Promise.allSettled(running.map((animation) => animation.finished)).then(retheme);
       return;
     }
-    const key = pageThemeKey(doc);
+    const key = pageThemeKey();
     if (!themeForce && key === themeKey) return;
     themeForce = false;
     themeKey = key;
@@ -363,15 +361,15 @@ export function createNotesLayer(
   const startWatching = (): void => {
     if (watching) return;
     watching = true;
-    resizeObserver = new win.ResizeObserver(schedule);
-    const mutations = new win.MutationObserver((records) => {
+    resizeObserver = new window.ResizeObserver(schedule);
+    const mutations = new window.MutationObserver((records) => {
       // A batch of nothing but `style` changes may be an animation (a carousel, a marquee) that changes the
       // style every frame: it never starts a frame. It starts one trailing check instead (see `softCheck`).
       if (records.every((record) => record.type === "attributes" && record.attributeName === "style")) return lookSoon();
       schedule();
     });
     mutationObserver = mutations;
-    mutations.observe(doc.documentElement, {
+    mutations.observe(document.documentElement, {
       subtree: true,
       childList: true,
       characterData: true,
@@ -381,25 +379,25 @@ export function createNotesLayer(
     // The page's theme: an attribute of <html> or <body> (`data-theme`, a `style` that sets the colours, a class) and the
     // system's dark mode. The texts' halos are read again, once, a little after the last change (no subtree, so it
     // costs nothing while the page works inside its body).
-    themeObserver = new win.MutationObserver((records) => {
+    themeObserver = new window.MutationObserver((records) => {
       if (records.some((record) => record.attributeName !== "style")) themeForce = true;
       retheme();
     });
-    for (const root of [doc.documentElement, doc.body]) if (root) themeObserver.observe(root, { attributes: true });
-    themeQuery = win.matchMedia?.("(prefers-color-scheme: dark)");
+    for (const root of [document.documentElement, document.body]) if (root) themeObserver.observe(root, { attributes: true });
+    themeQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
     themeQuery?.addEventListener?.("change", retheme);
     // The root's size changes when content above an anchor changes (a lazy image loads, a banner opens).
-    resizeObserver.observe(doc.documentElement);
-    win.addEventListener("resize", schedule, { passive: true });
-    win.addEventListener("load", schedule);
+    resizeObserver.observe(document.documentElement);
+    window.addEventListener("resize", schedule, { passive: true });
+    window.addEventListener("load", schedule);
     // (What fades or folds is there, or gone, when it has ended.)
-    for (const type of ENDINGS) doc.addEventListener(type, lookSoon, { capture: true, passive: true });
-    void doc.fonts?.ready.then(schedule);
+    for (const type of ENDINGS) document.addEventListener(type, lookSoon, { capture: true, passive: true });
+    void document.fonts?.ready.then(schedule);
   };
 
   /** Look at the anchors a little later (`softCheck`), however many changes come until then. */
   function lookSoon(): void {
-    if (softTimer === undefined && !destroyed) softTimer = win.setTimeout(softCheck, SOFT_CHECK_MS);
+    if (softTimer === undefined && !destroyed) softTimer = window.setTimeout(softCheck, SOFT_CHECK_MS);
   }
 
   /**
@@ -412,8 +410,8 @@ export function createNotesLayer(
     softTimer = undefined;
     if (destroyed || !watching) return;
     for (const { look, hidden } of entries.values()) if (look && look() !== hidden) return schedule();
-    const sx = win.scrollX;
-    const sy = win.scrollY;
+    const sx = window.scrollX;
+    const sy = window.scrollY;
     for (const [element, last] of placed) {
       if (!element.isConnected || rectKey(element.getBoundingClientRect(), sx, sy) !== last) {
         schedule();
@@ -430,28 +428,28 @@ export function createNotesLayer(
     themeObserver?.disconnect();
     themeQuery?.removeEventListener?.("change", retheme);
     themeQuery = undefined;
-    if (themeTimer !== undefined) win.clearTimeout(themeTimer);
+    if (themeTimer !== undefined) window.clearTimeout(themeTimer);
     themeTimer = undefined;
-    if (softTimer !== undefined) win.clearTimeout(softTimer);
+    if (softTimer !== undefined) window.clearTimeout(softTimer);
     softTimer = undefined;
-    win.clearTimeout(retryTimer);
+    window.clearTimeout(retryTimer);
     retryTimer = undefined;
     observed.clear();
     placed.clear();
-    win.removeEventListener("resize", schedule);
-    win.removeEventListener("load", schedule);
-    for (const type of ENDINGS) doc.removeEventListener(type, lookSoon, true);
+    window.removeEventListener("resize", schedule);
+    window.removeEventListener("load", schedule);
+    for (const type of ENDINGS) document.removeEventListener(type, lookSoon, true);
     for (const host of rollups.keys()) dropRollup(host);
     syncFollowed(); // (there are no notes: it lets go of every scroller)
   };
 
   // ── Pinned notes (`scroller`, `fixed`): placed again when what holds them scrolls ──
   const onScroll = (): void => {
-    if (!followFrame) followFrame = win.requestAnimationFrame(follow);
+    if (!followFrame) followFrame = window.requestAnimationFrame(follow);
   };
 
   /** The note's space is the document (px from its top-left) or, for `fixed`, the viewport: the offset between them. */
-  const offset = (entry: Entry): [number, number] => (entry.note.mode === "fixed" ? [0, 0] : [win.scrollX, win.scrollY]);
+  const offset = (entry: Entry): [number, number] => (entry.note.mode === "fixed" ? [0, 0] : [window.scrollX, window.scrollY]);
 
   /** Where a note's top-left goes for an anchor rectangle (client px), in the space of the note's mode. */
   function spot(entry: Entry, rect: DOMRect, scale: number): { x: number; y: number } {
@@ -465,7 +463,7 @@ export function createNotesLayer(
     const r = entry.canvas.getBoundingClientRect();
     if (entry.element.hidden || (!r.width && !r.height)) return false;
     const [top, bottom] = span();
-    if (r.left < 0 || r.top < top || r.right > viewportSize(doc).width || r.bottom > bottom - (small ? BOX_ROOM : 0)) return false;
+    if (r.left < 0 || r.top < top || r.right > viewportSize().width || r.bottom > bottom - (small ? BOX_ROOM : 0)) return false;
     // (A pixel of rounding is not a mark that is cut off.)
     const { seen } = entry;
     return seen[0] < 1 && seen[1] < 1 && r.width < seen[2] + 1 && r.height < seen[3] + 1;
@@ -479,22 +477,22 @@ export function createNotesLayer(
     return new Promise((resolve) => {
       let timer: number | undefined;
       const wait = (ms: number): void => {
-        win.clearTimeout(timer);
-        timer = win.setTimeout(done, ms);
+        window.clearTimeout(timer);
+        timer = window.setTimeout(done, ms);
       };
       const onScroll = (): void => wait(SCROLL_QUIET_MS);
       // (A little after `scrollend`: another scroller may still be on its way.)
       const onEnd = (): void => wait(40);
-      const cap = win.setTimeout(done, SCROLL_GIVE_UP_MS);
+      const cap = window.setTimeout(done, SCROLL_GIVE_UP_MS);
       function done(): void {
-        win.clearTimeout(timer);
-        win.clearTimeout(cap);
-        win.removeEventListener("scroll", onScroll, true);
-        win.removeEventListener("scrollend", onEnd, true);
+        window.clearTimeout(timer);
+        window.clearTimeout(cap);
+        window.removeEventListener("scroll", onScroll, true);
+        window.removeEventListener("scrollend", onEnd, true);
         resolve();
       }
-      win.addEventListener("scroll", onScroll, { capture: true, passive: true });
-      win.addEventListener("scrollend", onEnd, true);
+      window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+      window.addEventListener("scrollend", onEnd, true);
       // (A scroll that never starts, because the note was nearly there: no waiting for long.)
       wait(SCROLL_QUIET_MS + 100);
     });
@@ -541,7 +539,7 @@ export function createNotesLayer(
     if (!box) return true;
     const [top, bottom] = span();
     // (Where there is little room the mark goes to the top of it, and its box has the rest below.)
-    win.scrollBy({ left: scrollDelta(box.left, box.right, 0, viewportSize(doc).width, true), top: small ? box.top - top - SPAN_MARGIN : scrollDelta(box.top, box.bottom, top, bottom), behavior });
+    window.scrollBy({ left: scrollDelta(box.left, box.right, 0, viewportSize().width, true), top: small ? box.top - top - SPAN_MARGIN : scrollDelta(box.top, box.bottom, top, bottom), behavior });
     return true;
   }
 
@@ -628,7 +626,7 @@ export function createNotesLayer(
         start = now = { x: entry.seat.x + sat.x, y: entry.seat.y + sat.y };
         paintPin(entry, start.x, start.y);
         const mark = entry.canvas.getBoundingClientRect();
-        const { width, height } = viewportSize(doc);
+        const { width, height } = viewportSize();
         // The pin's centre is at the mark's top-left when it has not been moved: the limits are for how far from there.
         const limit = (low: number, high: number, at: number, size: number): [number, number] => {
           const [lo, hi] = [Math.max(low, PIN_RADIUS - at), Math.min(high, size - PIN_RADIUS - at)];
@@ -673,13 +671,13 @@ export function createNotesLayer(
     // The innermost scroller's visible box (inside its borders and scrollbars), in the note's space, as `clip` wants
     // it: top, right, bottom, left, counted from the note's own top-left. (`clip` is the old way, and the shorter.)
     // (What is in sight is that, inside the page or, for `fixed`, the window.)
-    const all = fixed ? viewportSize(doc) : pageSize;
+    const all = fixed ? viewportSize() : pageSize;
     const s = pin?.scrollers[0];
     if (!s) {
       style.clip = "";
       return [-x, -y, all.width - x, all.height - y];
     }
-    const [dx, dy] = fixed ? [0, 0] : [win.scrollX, win.scrollY];
+    const [dx, dy] = fixed ? [0, 0] : [window.scrollX, window.scrollY];
     const r = s.getBoundingClientRect();
     const [l, t] = [r.left + s.clientLeft + dx - x, r.top + s.clientTop + dy - y];
     const [right, bottom] = [l + s.clientWidth, t + s.clientHeight];
@@ -699,9 +697,9 @@ export function createNotesLayer(
   /** At the top right corner of what it is on, half over its edge, and inside the page. */
   function placeRollup({ host, button, pin }: Rollup): void {
     const fixed = pin.mode === "fixed";
-    const [dx, dy] = fixed ? [0, 0] : [win.scrollX, win.scrollY];
+    const [dx, dy] = fixed ? [0, 0] : [window.scrollX, window.scrollY];
     const rect = host.getBoundingClientRect();
-    const right = Math.min(rect.right + dx, fixed ? viewportSize(doc).width : pageSize.width) - INSIDE_INSET;
+    const right = Math.min(rect.right + dx, fixed ? viewportSize().width : pageSize.width) - INSIDE_INSET;
     putAt(button, fixed, pin, Math.max(EDGE, right - button.offsetWidth), Math.max(EDGE, rect.top + dy - INSIDE_HEIGHT / 2));
   }
   /** Show a button on each of these, for the notes it has, and on nothing else. */
@@ -710,7 +708,7 @@ export function createNotesLayer(
     for (const [host, list] of inside) {
       let rollup = rollups.get(host);
       if (!rollup) {
-        const button = el<HTMLButtonElement>(doc, "button", { type: "button", className: "inside", onclick: () => onInside(rollups.get(host)?.ids ?? []) });
+        const button = el<HTMLButtonElement>("button", { type: "button", className: "inside", onclick: () => onInside(rollups.get(host)?.ids ?? []) });
         rollups.set(host, (rollup = { host, button, ids: [], pin: pinOf(host) }));
         container.append(button);
       }
@@ -748,7 +746,7 @@ export function createNotesLayer(
     for (const { pin } of [...entries.values(), ...rollups.values()]) {
       pin?.scrollers.forEach((scroller) => want.add(scroller));
       // The page's own scroll matters to a note on a sticky element only (it moves until it sticks).
-      if (pin?.sticky) want.add(win);
+      if (pin?.sticky) want.add(window);
     }
     for (const target of followed) if (!want.has(target)) target.removeEventListener("scroll", onScroll);
     // Adding a listener that is already there does nothing.
@@ -756,7 +754,7 @@ export function createNotesLayer(
   }
 
   function draw(entry: Entry, scale: number, lost = false): void {
-    const dpr = win.devicePixelRatio || 1;
+    const dpr = window.devicePixelRatio || 1;
     const last = entry.drawn;
     const marks = entry.stretched?.marks ?? entry.marks;
     // A highlight's rectangles can change with the page's layout: it is drawn again at every placement. A note that
@@ -848,20 +846,20 @@ export function createNotesLayer(
     // the container's height stays 0 (see overlay-css.ts), so the notes add no scroll height
     // of their own and no stale height can outlive a page that got shorter.
     container.hidden = true;
-    const pageWidth = doc.documentElement.scrollWidth;
-    const pageHeight = doc.documentElement.scrollHeight;
+    const pageWidth = document.documentElement.scrollWidth;
+    const pageHeight = document.documentElement.scrollHeight;
     container.style.width = `${pageWidth}px`;
     container.hidden = false;
     pageSize = { width: pageWidth, height: pageHeight };
-    small = smallScreen(win);
+    small = smallScreen();
 
     // Read everything first, then write.
     const highlights = list.map((entry) => entry.note.kind === "highlight");
     // (The second targets of drawings are looked up in the same pass, after the first ones.)
     const spanning = list.filter((entry) => entry.note.endTarget);
     const resolved = resolveTargets(
-      [...list.map((entry) => resolvable(entry.note, win)), ...spanning.map(({ note }) => resolvable({ mode: note.mode, target: note.endTarget! }, win))],
-      { document: doc, ignore: host, reach: list.map((entry) => entry.extent), ranges: highlights },
+      [...list.map((entry) => resolvable(entry.note)), ...spanning.map(({ note }) => resolvable({ mode: note.mode, target: note.endTarget! }))],
+      { ignore: host, reach: list.map((entry) => entry.extent), ranges: highlights },
     );
     const endOf = (entry: Entry): Element | undefined => {
       const at = spanning.indexOf(entry);
@@ -870,8 +868,8 @@ export function createNotesLayer(
     };
     /** The notes that are inside something closed, by what stands for them. */
     const inside = new Map<Element, Entry[]>();
-    const sx = win.scrollX;
-    const sy = win.scrollY;
+    const sx = window.scrollX;
+    const sy = window.scrollY;
     // Where the host sits in the document, so placement holds even if <html> is positioned.
     const hostRect = host.getBoundingClientRect();
     originX = hostRect.left + sx;
@@ -893,7 +891,7 @@ export function createNotesLayer(
       const { note } = entry;
       const tag = [
         moved ? "page changed here" : "",
-        crossesBreakpoint(note.viewport.width, win.innerWidth) ? `drawn at ${note.viewport.width} px` : "",
+        crossesBreakpoint(note.viewport.width, window.innerWidth) ? `drawn at ${note.viewport.width} px` : "",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -927,7 +925,7 @@ export function createNotesLayer(
         // (A highlight has no marks to dash: it loses its rectangles, and only its badge shows where its anchor was.)
         states.set(note.id, "lost");
         if (highlight) entry.rects = undefined;
-        const s = win.innerWidth / note.viewport.width;
+        const s = window.innerWidth / note.viewport.width;
         const { box } = note.target;
         const { bounds } = entry;
         // (A `fixed` note was recorded in viewport px: the same arithmetic puts it back inside the page.)
@@ -956,7 +954,7 @@ export function createNotesLayer(
         const stands = visibleAround(element);
         // (Not for something as large as the window, a page behind a dialog say: "inside" would tell nothing. The list has the note.)
         const box = stands?.getBoundingClientRect();
-        if (stands && box && box.width * box.height < win.innerWidth * win.innerHeight) {
+        if (stands && box && box.width * box.height < window.innerWidth * window.innerHeight) {
           watch(stands);
           inside.set(stands, [...(inside.get(stands) ?? []), entry]);
         }
@@ -987,18 +985,18 @@ export function createNotesLayer(
     // The texts' halos, read together now that every text is placed: one layout for all of them. Not while the root or
     // the body fades between two backgrounds: the colour read would be one on the way. The look at the theme, which is
     // already waiting for the end of the transition (or is asked to now), reads them then.
-    if (themeTransitions(doc).length > 0) {
+    if (themeTransitions().length > 0) {
       themeForce = true;
       retheme();
     } else {
       labels.halos();
-      themeKey = pageThemeKey(doc);
+      themeKey = pageThemeKey();
     }
     syncFollowed();
 
     onLost(states);
     if (waiting && retryTimer === undefined) {
-      retryTimer = win.setTimeout(() => {
+      retryTimer = window.setTimeout(() => {
         retryTimer = undefined;
         place();
       }, RETRY_MS);
@@ -1006,7 +1004,7 @@ export function createNotesLayer(
 
     if (resizeObserver) {
       for (const element of observed) {
-        if (!nowObserved.has(element) && element !== doc.documentElement) resizeObserver.unobserve(element);
+        if (!nowObserved.has(element) && element !== document.documentElement) resizeObserver.unobserve(element);
       }
       for (const element of nowObserved) if (!observed.has(element)) resizeObserver.observe(element);
       observed.clear();
@@ -1032,10 +1030,10 @@ export function createNotesLayer(
           const marks = note.kind === "highlight" ? [] : toMarks(note.shapes);
           const extent = note.kind === "highlight" ? { x: 0, y: 0, width: 0, height: 0 } : marksExtent(marks);
           if (!extent) return;
-          const canvas = el<HTMLCanvasElement>(doc, "canvas", { className: note.kind });
-          const badge = el<HTMLButtonElement>(doc, "button", { type: "button", className: "badge", onclick: () => onOpen(note.id) });
-          const tag = el<HTMLElement>(doc, "span", { className: "tag", hidden: true });
-          const element = el<HTMLElement>(doc, "div", { className: note.mode === "fixed" ? "note fix" : "note", hidden: true }, canvas, badge, tag);
+          const canvas = el<HTMLCanvasElement>("canvas", { className: note.kind });
+          const badge = el<HTMLButtonElement>("button", { type: "button", className: "badge", onclick: () => onOpen(note.id) });
+          const tag = el<HTMLElement>("span", { className: "tag", hidden: true });
+          const element = el<HTMLElement>("div", { className: note.mode === "fixed" ? "note fix" : "note", hidden: true }, canvas, badge, tag);
           element.dataset.noteId = note.id;
           container.append(element);
           const made: Entry = {
@@ -1061,7 +1059,7 @@ export function createNotesLayer(
                 return { width: made.bounds.width * scale, height: made.bounds.height * scale, scale };
               },
               visible: () => {
-                const { width, height } = viewportSize(doc);
+                const { width, height } = viewportSize();
                 const { x, y } = canvas.getBoundingClientRect();
                 const [left, top, right, bottom] = made.seen;
                 return { left: Math.max(0, x + left), top: Math.max(0, y + top), right: Math.min(width, x + right), bottom: Math.min(height, y + bottom) };
@@ -1114,7 +1112,7 @@ export function createNotesLayer(
         // (What the page does when it hears that a section opened comes after its event: one more look, a frame later.)
         placeNow();
         if (entry.hidden) {
-          await new Promise((resolve) => win.requestAnimationFrame(resolve));
+          await new Promise((resolve) => window.requestAnimationFrame(resolve));
           placeNow();
         }
         if (destroyed || !entries.has(id)) return false;
@@ -1147,7 +1145,7 @@ export function createNotesLayer(
     },
     flash(id) {
       const entry = entries.get(id);
-      if (!entry || destroyed || win.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !entry.canvas.animate) return;
+      if (!entry || destroyed || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !entry.canvas.animate) return;
       const glow = colorOf(entry.note);
       // (A highlight gets darker, as under the mouse: a shadow would show through its fill and hide the words.)
       const pulse = entry.rects ? "brightness(.6)" : `drop-shadow(0 0 6px ${glow}) drop-shadow(0 0 2px ${glow})`;
@@ -1168,7 +1166,7 @@ export function createNotesLayer(
           continue;
         }
         if (!entry.draft) {
-          entry.draft = el<HTMLElement>(doc, "span", { className: "draft" });
+          entry.draft = el<HTMLElement>("span", { className: "draft" });
           entry.draft.dir = "auto";
           entry.draft.style.translate = entry.tag.style.translate;
           entry.tag.after(entry.draft);
@@ -1233,8 +1231,8 @@ export function createNotesLayer(
     destroy() {
       destroyed = true;
       labels.destroy();
-      if (frame) win.cancelAnimationFrame(frame);
-      if (followFrame) win.cancelAnimationFrame(followFrame);
+      if (frame) window.cancelAnimationFrame(frame);
+      if (followFrame) window.cancelAnimationFrame(followFrame);
       for (const entry of entries.values()) entry.drag?.destroy();
       entries.clear();
       stopWatching();

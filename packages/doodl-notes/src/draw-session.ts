@@ -68,7 +68,6 @@ export interface LiveGesture {
 }
 
 export interface DrawSessionOptions {
-  doc: Document;
   /** Where the canvas goes: the overlay's shadow root. The tools and colours are the dock's. */
   root: ShadowRoot;
   /** The tool and the colour to start with (default: the pen, red). */
@@ -182,11 +181,9 @@ const PAGE = "main";
 const HIT_TOLERANCE = 6;
 
 export function startDrawSession(options: DrawSessionOptions): DrawSession {
-  const { doc: page, root } = options;
-  const win = page.defaultView as Window & typeof globalThis;
-
-  let size = viewportSize(page);
-  const canvas = el<HTMLCanvasElement>(page, "canvas", { className: "draw", ...size });
+  const { root } = options;
+  let size = viewportSize();
+  const canvas = el<HTMLCanvasElement>("canvas", { className: "draw", ...size });
   root.append(canvas);
 
   // ── What is going on ──
@@ -327,7 +324,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     begin(ctx: ToolContext, event: PointerAt): Gesture | null {
       const gesture = swallowed ? null : (tool.begin?.(ctx, event) ?? null);
       if (!gesture) return null;
-      const scroll = { x: win.scrollX, y: win.scrollY };
+      const scroll = { x: window.scrollX, y: window.scrollY };
       let at = event;
       stroke = true;
       live("start", "draw", event);
@@ -338,7 +335,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
           live("move", "draw", next);
         },
         up(next) {
-          const scrolled = win.scrollX !== scroll.x || win.scrollY !== scroll.y;
+          const scrolled = window.scrollX !== scroll.x || window.scrollY !== scroll.y;
           if (scrolled) gesture.cancel();
           else gesture.up(next);
           const small = clickOutside && marks().every((mark) => isSmall(mark));
@@ -475,7 +472,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   let frame = 0;
   const onScroll = (): void => {
     if (stroke || frame) return;
-    frame = win.requestAnimationFrame(() => {
+    frame = window.requestAnimationFrame(() => {
       frame = 0;
       if (stroke || !editing()) return;
       reproject();
@@ -486,7 +483,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   // Capturing: the scroll of an element does not bubble, but a capturing listener on the window sees it (and the
   // page's own), so one listener serves the page and every scroller around a mark, for the session's life.
-  win.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
 
   // ── Scroll rule 1 ──
   // Non-passive, for as long as the session lives: it cancels the wheel during a stroke, and forwards it otherwise.
@@ -496,8 +493,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     const unit = event.deltaMode ? 16 : 1; // lines (or pages: near enough) or pixels
     // The innermost scroller that moves takes the wheel; when none can (all at their end), the page scrolls. An axis
     // that is `hidden` is not scrolled by a wheel (0), so a carousel does not take a vertical wheel.
-    for (const scroller of scrollersAt(page, root.host, event.clientX, event.clientY)) {
-      const { overflowX, overflowY } = win.getComputedStyle(scroller);
+    for (const scroller of scrollersAt(root.host, event.clientX, event.clientY)) {
+      const { overflowX, overflowY } = window.getComputedStyle(scroller);
       const [x, y] = [scroller.scrollLeft, scroller.scrollTop];
       // `instant`: a scroller with `scroll-behavior: smooth` moves at once, so what happened can be told here.
       scroller.scrollBy({
@@ -618,13 +615,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (edit) {
       // The button is up and the release never came, nor a move on the canvas that says so (the view ends the gesture at one): it is
       // replayed for the view, which keeps the mark where it is now.
-      if (!down) canvas.dispatchEvent(new win.PointerEvent("pointerup", { pointerId, pointerType: "mouse", clientX: last.x, clientY: last.y }));
+      if (!down) canvas.dispatchEvent(new window.PointerEvent("pointerup", { pointerId, pointerType: "mouse", clientX: last.x, clientY: last.y }));
       return;
     }
     if (editing()) route();
     setCursor();
   };
-  win.addEventListener("mousemove", onMove, { capture: true, passive: true });
+  window.addEventListener("mousemove", onMove, { capture: true, passive: true });
   const onPress = (event: MouseEvent): void => {
     down = event.buttons !== 0;
   };
@@ -635,16 +632,16 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     down = false;
     if (editing()) route();
   };
-  win.addEventListener("mousedown", onPress, { capture: true, passive: true });
-  win.addEventListener("mouseup", onRelease, { capture: true, passive: true });
+  window.addEventListener("mousedown", onPress, { capture: true, passive: true });
+  window.addEventListener("mouseup", onRelease, { capture: true, passive: true });
 
   const onResize = (): void => {
-    size = viewportSize(page);
+    size = viewportSize();
     view.resize(size);
     // The page may have reflowed: the marks shown for editing follow their content (the notes layer places first).
     if (editing()) onScroll();
   };
-  win.addEventListener("resize", onResize, { passive: true });
+  window.addEventListener("resize", onResize, { passive: true });
   setCursor();
 
   return {
@@ -699,15 +696,15 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      if (frame) win.cancelAnimationFrame(frame);
+      if (frame) window.cancelAnimationFrame(frame);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("mousedown", onMouseDown);
       for (const type of after) canvas.removeEventListener(type, onAfter);
-      win.removeEventListener("scroll", onScroll, true);
-      win.removeEventListener("mousemove", onMove, true);
-      win.removeEventListener("mousedown", onPress, true);
-      win.removeEventListener("mouseup", onRelease, true);
-      win.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("mousemove", onMove, true);
+      window.removeEventListener("mousedown", onPress, true);
+      window.removeEventListener("mouseup", onRelease, true);
+      window.removeEventListener("resize", onResize);
       view.destroy();
       doc.destroy();
       canvas.remove();
