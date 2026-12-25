@@ -339,8 +339,9 @@ async function finger(run) {
 }
 
 /**
- * Escape in the middle of a drag ends the drag and nothing else, wherever the focus was before it; the next one is for
- * what is open in the phone, and the last for the phone.
+ * Escape in the middle of a drag ends the drag and nothing else, wherever the focus was before it, and so it does in a
+ * press that has not moved, with the focus in the phone; the next one is for what is open in the phone, and the last for
+ * the phone.
  */
 async function escapeInDrag(run) {
   const { ok } = run;
@@ -389,6 +390,8 @@ async function escapeInDrag(run) {
   });
   const s = await interrupted(list, [list[0], list[1] - 30], [list[0], list[1] - 60]);
   ok("Escape in a drag over the open list: the list and the phone stay", s.before.list && s.rests.list && (await isOut()), JSON.stringify(s));
+  const still = await interrupted(list, list, list);
+  ok("Escape in a press on the open list that has not moved: the list and the phone stay", still.before.list && still.rests.list && (await isOut()), JSON.stringify(still));
   await page.keyboard.press("Escape");
   await page.waitForTimeout(500);
   ok("the next Escape closes the list, not the phone", !(await read()).list && (await isOut()));
