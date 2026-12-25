@@ -1,5 +1,4 @@
 import type { OrientedBox, Point, ShapeDef, ShapeInit, ShapeStyle, TextMeasurer, TextShape, TransformOp } from "../contracts";
-import type { SvgCanvas } from "../export/svg-canvas";
 import { normalizeAngle, rotatePoint } from "../kernel/geometry";
 import { isPainted } from "../kernel/styles";
 import { hitBox, movePoint, transformBox } from "./common/box";
@@ -110,32 +109,14 @@ function layoutOf(shape: TextShape, measure: TextMeasurer = tableMeasurer): Layo
   return layout;
 }
 
-/** The letters, for a canvas or as SVG. */
+/** The letters. The canvas of `/export` reads the font as `fontOf` writes it, and knows the baseline `"middle"`. */
 function lettersOf(shape: TextShape, { lines, first }: Layout): Mark {
-  const { fontSize, fontFamily, fontWeight = "normal", fontStyle = "normal", textAlign = "left", lineHeight = LINE_HEIGHT } = shape;
+  const { fontSize, textAlign = "left", lineHeight = LINE_HEIGHT } = shape;
   return (ctx, isStroke) => {
-    const { write } = ctx as Partial<SvgCanvas>;
     ctx.font = fontOf(shape);
     ctx.textAlign = textAlign;
     ctx.textBaseline = "middle";
-    lines.forEach((line, i) => {
-      const y = first.y + i * fontSize * lineHeight;
-      if (!write) ctx[isStroke ? "strokeText" : "fillText"](line, first.x, y);
-      else if (line) {
-        const attributes = {
-          x: first.x,
-          // (from the middle of the letters to the line they stand on: not every reader of an SVG knows another baseline)
-          y: y + 0.31 * fontSize,
-          "font-family": fontFamily,
-          "font-size": fontSize,
-          "font-weight": fontWeight,
-          "font-style": fontStyle,
-          "text-anchor": { left: "start", center: "middle", right: "end" }[textAlign],
-          "xml:space": "preserve",
-        };
-        write("text", attributes, isStroke, line);
-      }
-    });
+    lines.forEach((line, i) => ctx[isStroke ? "strokeText" : "fillText"](line, first.x, first.y + i * fontSize * lineHeight));
     return true;
   };
 }
