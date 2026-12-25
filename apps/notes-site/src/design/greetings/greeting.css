@@ -52,7 +52,7 @@ h1 { font-size: max(38px, calc(64 * var(--u))); font-weight: 680; line-height: 1
 /* That holds for the wide scene. So whoever can draw has it at every width, and whoever was sent a wish, too: on a phone it is wider than the window, and is swiped. */
 @media (hover: hover) and (pointer: fine) { .window { max-height: max(300px, 56vw); } }
 .linked .window { max-height: max(300px, 56vw); }
-@media (max-width: 860px) and (hover: hover) and (pointer: fine) { html .card { grid-template-rows: 52px auto max(300px, 46vw) auto; align-content: start; } }
+@media (max-width: 860px) and (hover: hover) and (pointer: fine) { html .card { grid-template-rows: 52px auto max(190px, 50vw) auto; align-content: start; } }
 @media (max-width: 860px) { .linked .window { max-height: none; height: 400px; } .linked .view { width: 920px; } .card:is(.linked *) { grid-template-rows: 52px auto auto auto; align-content: start; } }
 html:not(.linked) .got, .linked .blank, html:not(.js) .side { display: none; }
 .sh { fill: #0a0634; } .shl { stroke: #0a0634; }
@@ -74,7 +74,7 @@ footer { padding: 14px 0 16px; color: var(--soft); font-size: 14px; }
 
 @media (max-width: 860px) {
   .card { grid-template-rows: 52px auto minmax(430px, 1fr) auto; } .band { grid-template-columns: minmax(0, 1fr); padding-bottom: 18px; }
-  .do { flex: 1 1 0; min-width: 0; padding: 0 8px; } .acts { width: 100%; max-width: 440px; } .side { justify-items: stretch; }
+  .do { flex: 1 1 0; min-width: max-content; padding: 0 12px; } .acts { flex-wrap: wrap; width: 100%; max-width: 440px; } .side { justify-items: stretch; }
 }
 @media (max-width: 860px) and (max-height: 540px) { .card { grid-template-rows: 48px auto minmax(300px, 1fr) auto; } }
 @media (prefers-reduced-motion: reduce) {
