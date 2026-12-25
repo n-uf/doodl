@@ -454,8 +454,14 @@ async function backInside(run, haste) {
   const link = (await frame()).locator("#memo a[href^='/docs']").first();
   await link.evaluate((a) => a.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(200);
-  const at = await link.boundingBox();
-  await page.mouse.click(at.x + 6, at.y + 6);
+  // A wrapped inline link's boundingBox() starts in the plain text before it; aim at its first line fragment instead.
+  const spot = await link.evaluate((a) => {
+    const r = [...a.getClientRects()].find((b) => b.width > 1 && b.height > 1) ?? a.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: a.ownerDocument.defaultView.innerWidth };
+  });
+  const screen = await box(page, ".pp-frame");
+  const scale = screen.width / spot.width;
+  await page.mouse.click(screen.x + spot.x * scale, screen.y + spot.y * scale);
   run.ok(`${name}: a link in it opens in it`, (await shows(true)) && new URL(page.url()).pathname === "/phone");
   await page.waitForTimeout(800);
   await page.evaluate(() => history.back());
