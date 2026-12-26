@@ -7,6 +7,18 @@
 /* The right column's three facts, the same way: too wide, they ran past the page's edge. */
 .text .facts { flex-wrap: wrap; }
 
+/* On a phone the picture does not go along to the questions: in one column it stood over every answer, two fifths of
+   the screen with the header. The stage ends in a box of its own (port.ts), as high as the scenes and one screen more,
+   so it leaves with the last scene and the questions begin under it. Its ground goes with it. (--alone tells acts.js.)
+   Elsewhere the box is not there, and the stage stands until the questions' end. */
+.scenes { display: contents; }
+@media (max-width: 640px), (max-width: 999px) and (max-height: 539px) and (hover: none) {
+  .js .scenes { display: block; height: calc(var(--end) + 100svh); }
+  .js .ground { display: none; }
+  .js .stage { background: linear-gradient(164deg, #fff, #f9fafc 50%, #f0f3f8 88%, #f8f9fc); }
+  .js .ask { --alone: 1; --from: 0px; margin-top: 0; padding-top: 40px; scroll-margin-top: 0; }
+}
+
 /* Under 1100 px the tracker lies in the header with its dots 16 to 40 px apart, and the balloon's box, 36 px wide,
    lay over the middle of the next dot and the one before: a press there went to the balloon. Only its picture, 20 px,
    takes the pointer there. */
