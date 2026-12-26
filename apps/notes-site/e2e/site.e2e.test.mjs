@@ -569,7 +569,7 @@ describe("the home", { skip: only("home") }, () => {
         if (leaves) assert.ok(found.stage <= found.ask + 1, `the stage lies over the questions, ${at}`);
         if (leaves && past >= 1) assert.ok(found.stage <= 1, `the stage is still there, ${at}`);
         if (!leaves) assert.ok(found.picture > 0 && found.picture <= found.height, `the picture is gone, ${at}`);
-        assert.equal(found.wider, 0, `the page scrolls sideways, ${at}`);
+        assert.ok(found.wider <= 0, `the page scrolls sideways, ${at}`);
       }
       await check();
       await context.close();
@@ -580,9 +580,16 @@ describe("the home", { skip: only("home") }, () => {
   test("375x812, touch: at the end of the page the picture is gone and covers no question", { skip: ENGINE !== "chromium" && "needs a touch gesture", timeout: 60_000 }, async () => {
     const { page, context, check } = await open("/", { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
     const session = await context.newCDPSession(page);
+    // Low-level touch events instead of Input.synthesizeScrollGesture: on Linux headless shell, synthetic touch scroll
+    // gestures go through SyntheticGestureTargetAura and can leave scrollY at 0.
     for (let i = 0; i < 45; i++) {
-      await session.send("Input.synthesizeScrollGesture", { x: 188, y: 568, yDistance: -260, speed: 1600, gestureSourceType: "touch" });
-      await page.waitForTimeout(150);
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 188, y: 620, id: 0 }] });
+      for (let step = 1; step <= 8; step++) {
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 188, y: 620 - step * 50, id: 0 }] });
+        await page.waitForTimeout(16);
+      }
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(120);
       if (await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY < 2)) break;
     }
     await page.waitForTimeout(1500);
@@ -592,8 +599,18 @@ describe("the home", { skip: only("home") }, () => {
         const y = box.top + box.height / 2;
         return y > 0 && y < innerHeight && !e.contains(document.elementFromPoint(box.left + 40, y));
       });
-      return { covered: covered.map((e) => e.textContent.trim()), picture: document.getElementById("win").getBoundingClientRect().bottom };
+      return {
+        scrollY,
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight,
+        covered: covered.map((e) => e.textContent.trim()),
+        picture: document.getElementById("win").getBoundingClientRect().bottom,
+      };
     });
+    assert.ok(
+      found.scrollHeight - found.innerHeight - found.scrollY < 2,
+      `the swipes did not reach the end of the page: scrollY=${found.scrollY}, scrollHeight=${found.scrollHeight}, innerHeight=${found.innerHeight}`,
+    );
     assert.deepEqual(found.covered, []);
     assert.ok(found.picture <= 0, `the picture still reaches down to ${found.picture}`);
     await check();
