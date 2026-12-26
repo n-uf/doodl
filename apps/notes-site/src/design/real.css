@@ -7,6 +7,10 @@
 /* The right column's three facts, the same way: too wide, they ran past the page's edge. */
 .text .facts { flex-wrap: wrap; }
 
+/* The code field scrolls sideways only: overscroll-behavior: contain also stops a vertical finger swipe from scrolling
+   the page when the gesture starts on it. */
+.get-codes { overscroll-behavior-y: auto; }
+
 /* On a phone the picture does not go along to the questions: in one column it stood over every answer, two fifths of
    the screen with the header. The stage ends in a box of its own (port.ts), as high as the scenes and one screen more,
    so it leaves with the last scene and the questions begin under it. Its ground goes with it. (--alone tells acts.js.)

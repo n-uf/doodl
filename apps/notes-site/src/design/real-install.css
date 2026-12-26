@@ -4,3 +4,6 @@
    row open and empty above the code. The line that says where the tag goes heads the card, or follows it where narrow. */
 .card .get-card.one-way { grid-template: "next" var(--get-row) "field" minmax(0, 1fr) / minmax(0, 1fr); }
 @container (max-width: 469px) { .card .get-card.one-way { grid-template: "field" minmax(0, 1fr) "next" 20px / minmax(0, 1fr); } }
+
+/* Code boxes scroll sideways only: keep vertical finger swipes scrolling the page. */
+.get-codes, .field pre { overscroll-behavior-y: auto; }
