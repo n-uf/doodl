@@ -280,6 +280,8 @@ async function contentsRow({ browser, url, picture, ok }) {
       row.reset === "ct 0" &&
       row.links > 1 &&
       row.matchesSections &&
+      // a section dropped together with its link still matches
+      row.sections >= 10 &&
       row.steps.join() === "ct 1" &&
       row.printed &&
       row.otherResets.length === 0 &&
