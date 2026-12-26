@@ -35,7 +35,7 @@ what can be on one (a sticker is a doodl shape of its own). A card that came lie
 link of the answer is `#card=<id>.<payload>.<id>.<payload>`, the other card behind the own one. `film.js` makes a GIF of a card in the browser and `gif.js`
 writes it, without a library. The bin is the one button that takes something away, and undo and redo lie at the card's edge,
 under the thumb. "Phone view" (a wide window with a mouse) shows the page on `@n-uf/phone-sim`'s phone: `phone.js`, loaded
-when it is asked for, puts the page into a frame, and desk and phone find in this browser's storage what the other made. Each card has a twin in the south (`south` in `greetings.ts`, `warm-christmas.ts`,
+when it is asked for, puts the page into a frame, and the two pages hand the whole card to each other (`window.doodlCards`), so nothing is lost when the browser can keep nothing. Each card has a twin in the south (`south` in `greetings.ts`, `warm-christmas.ts`,
 `warm.ts`): the same scene, with one thing in it that is of a warm state; the page around it does not change. For another
 card: an entry in `greetings.ts`, its twin, a picture of 1000 x 1000 with its hint for both, and four ready drawings in
 `ready.js`. For another greeting also a page of six lines, its colours in `greeting.css`, samples in

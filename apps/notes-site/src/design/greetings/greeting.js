@@ -275,7 +275,8 @@ async function make(back) {
   const isBeside = (e) => opened && !sheetOf(opened).contains(e.target) && !openers.some((opener) => opener.contains(e.target));
   addEventListener("pointerdown", (e) => { if (!isBeside(e)) return; fold(); if (e.target === canvas) e.stopPropagation(); }, true);
   addEventListener("focusin", (e) => { if (isBeside(e)) fold(); });
-  addEventListener("keydown", (e) => { if (e.key === "Escape") { if (opened) fold(true); else doc.clearSelection(); } });
+  // (A key that was of use here is marked so: on the phone the next Escape puts the phone away.)
+  addEventListener("keydown", (e) => { if (e.key !== "Escape" || !(opened || doc.getSelection().ids.length)) return; e.preventDefault(); if (opened) fold(true); else doc.clearSelection(); });
   for (const sheet of [$("wishes"), $("stickers"), $("ideas")]) sheet.addEventListener("keydown", (e) => {
     const across = sheet.id === "stickers" ? 5 : 1, by = { ArrowDown: across, ArrowUp: -across, ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by) return;
     const seen = [...sheet.querySelectorAll("button")].filter(isSeen); e.preventDefault(); seen[(seen.indexOf(document.activeElement) + by + seen.length) % seen.length].focus();
@@ -359,44 +360,73 @@ async function make(back) {
   for (const button of all("[data-send]")) button.addEventListener("click", () => send(button));
   toFilm = current;
 
-  /* ---------- the same page on a phone (phone.js), in a window that has the room. What is made there and here is one card: each finds what the other has kept. ---------- */
-  const phoner = $("phone"), roomy = matchMedia("(min-width: 1020px) and (min-aspect-ratio: 11 / 10) and (hover: hover) and (pointer: fine)"); let booth, isTurning = false;
-  /** Everything that is kept is taken again, as another window left it. */
-  async function adopt() {
-    const it = own(), links = it.pictures ?? {}; if (typeof it.card !== "string") return; // (this browser keeps nothing)
-    const found = new Map(cards.map(({ value }) => [value, keptLink(links[value])])); await lettersFor([...found.values()].flatMap((link) => link?.things ?? []));
-    for (const [id, link] of found) {
-      const paper = link?.paper ?? 0, made = things(id); papers.set(id, paper); if ((made.length || paper ? writeLink({ card: id, paper, things: made }, "").url : undefined) === links[id]) continue;
-      doc.transact("Drawn on the phone", (tx) => { for (const { id: one } of doc.getPageSnapshot(id)) tx.remove(one); for (const shape of toShapes(link?.things ?? [])) tx.add(id, shape); }, { origin: "user" });
+  /* ---------- the same page on a phone (phone.js), in a window that has the room. It is the same card there and here: the two pages hand it to each other, all of it, and not by way of what the browser keeps, which may be full. ---------- */
+  const phoner = $("phone"), foot = document.querySelector("footer"), roomy = matchMedia("(min-width: 1020px) and (min-aspect-ratio: 11 / 10) and (hover: hover) and (pointer: fine)");
+  /** Text, so that nothing of one page stays in the other; to a thousandth of a unit, so that what goes there and back is the same. */
+  const written = (it) => JSON.stringify(it, (_, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v));
+  /** Everything that lies on this desk. */
+  const take = () => (settle(), written({ card: card.value, warm: isWarm(), words: words.value, signature, isClipped: !!to, pictures: cards.map(({ value: id }) => ({ id, paper: papers.get(id), things: things(id) })) }));
+  /** Lay it here as it lies on the other desk. `origin`: "user", and undo takes it back. */
+  async function give(text, origin) {
+    const it = JSON.parse(text); await lettersFor(it.pictures.flatMap((one) => one.things)); settle();
+    for (const { id, paper, things: made } of it.pictures) {
+      if (papers.get(id) !== paper) { papers.set(id, paper); touched.add(`#${id}`); } if (written(things(id)) === written(made)) continue;
+      doc.transact("Drawn on the phone", (tx) => { for (const { id: one } of doc.getPageSnapshot(id)) tx.remove(one); for (const shape of toShapes(made)) tx.add(id, shape); }, { origin });
     }
-    const autograph = keptLink(stored(SIGNATURE).link); if (autograph) signature = { name: autograph.name, sign: autograph.sign };
-    signDoc?.transact("Signed on the phone", (tx) => { for (const { id } of signDoc.getPageSnapshot("sign")) tx.remove(id); for (const line of signature.sign) tx.add("sign", toSign(line)); }, { origin: "host" });
-    const next = cards.find(({ value }) => value === it.card) ?? card; climate("south" in next.dataset || (next.dataset.twin === next.value && it.warm === true)); if (typeof it.words === "string") words.value = it.words.slice(0, MAX_WORDS);
-    open(next); wrote(); signed();
+    if (written(signature) !== written(it.signature)) {
+      signature = it.signature; touched.add("signature");
+      signDoc?.transact("Signed on the phone", (tx) => { for (const { id } of signDoc.getPageSnapshot("sign")) tx.remove(id); for (const line of signature.sign) tx.add("sign", toSign(line)); }, { origin: "host" });
+    }
+    if (to && !it.isClipped) { to = undefined; clip(); }
+    climate(it.warm); words.value = it.words; touched.add("card").add("words"); keep(); open(cards.find(({ value }) => value === it.card) ?? card); wrote(); signed();
+  }
+
+  let booth, isTurning = false, tries = 0;
+  /** What is made on the phone: `met` is its page, once that has what lies here. A page that goes, by a link or a reload, leaves what it had. */
+  function meet() {
+    const address = location.pathname + location.hash; let made = take(), met;
+    const isDesk = (page) => !!page?.doodlCards && page.location.pathname + page.location.hash === address;
+    return {
+      address, latest: () => (isDesk(met) ? met.doodlCards.take() : made),
+      onPage(page) {
+        const hand = async () => { if (isDesk(page)) { await page.doodlCards.give(made); met = page; } };
+        if (page.doodlCards) hand(); else page.addEventListener("doodl-cards:ready", hand, { once: true });
+        page.addEventListener("pagehide", () => { if (met !== page) return; made = page.doodlCards.take(); met = undefined; });
+      },
+    };
+  }
+  const slide = (stand, isIn) => { const steps = [{ opacity: 0, translate: "0 60px", rotate: "3deg" }, { opacity: 1, translate: "0 0", rotate: "0deg" }]; return stand.animate(isIn ? steps : steps.reverse(), { duration: calm ? 0 : isIn ? 520 : 280, easing: isIn ? "cubic-bezier(.22,1,.36,1)" : "cubic-bezier(.5,0,.8,.5)", fill: isIn ? "backwards" : "forwards" }).finished.catch(() => {}); };
+  /** The desk and the phone are never both to be used. */
+  const rest = (isResting) => { desk.inert = foot.inert = isResting; };
+  async function takeOut() {
+    const stand = document.createElement("div"); stand.className = "booth"; rest(true); fold(); settle(); doc.clearSelection(); hush();
+    try {
+      const { phone } = await import(`${phoner.dataset.src}${tries ? `?${tries}` : ""}`); // (a browser may remember that an address failed)
+      const { address, latest, onPage } = meet(); desk.after(stand); scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
+      const held = phone(stand, { address, isLight: !!root.querySelector(".new-year"), onPage, onEscape: () => turnPhone(false) }); booth = { stand, latest, destroy: () => held.destroy() }; root.classList.add("phoned");
+    } catch { tries++; stand.remove(); rest(false); return say("The phone could not be loaded. Try it again.", { wrong: true }); }
+    await slide(stand, true);
+  }
+  async function putAway() {
+    const { stand, latest, destroy } = booth, had = stand.contains(document.activeElement); stand.inert = true;
+    try { await give(latest(), "user"); } catch { /* the desk has what it had */ }
+    rest(false); root.classList.remove("phoned"); if (had) (isSeen(phoner) ? phoner : $("send")).focus({ preventScroll: true });
+    await slide(stand, false); booth = undefined; stand.remove(); destroy();
   }
   async function turnPhone(on) {
     if (isTurning || on === !!booth) return; isTurning = true; phoner.setAttribute("aria-checked", String(on));
-    try {
-      if (on) {
-        fold(); settle(); doc.clearSelection(); hush(); touched.add("card").add("words"); keep(); save();
-        const { phone } = await import(phoner.dataset.src), stand = document.createElement("div"); stand.className = "booth"; desk.after(stand); desk.inert = true; scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
-        booth = { stand, ...phone(stand, { address: location.pathname + location.hash, isLight: !!root.querySelector(".new-year"), onEscape: () => turnPhone(false) }) };
-        root.classList.add("phoned"); await stand.animate({ opacity: [0, 1], translate: ["0 60px", "0 0"], rotate: ["3deg", "0deg"] }, { duration: calm ? 0 : 520, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" }).finished;
-      } else {
-        const { stand, page, destroy } = booth; page()?.dispatchEvent(new Event("doodl-cards:keep")); await adopt(); booth = undefined; desk.inert = false; root.classList.remove("phoned");
-        await stand.animate({ opacity: [1, 0], translate: ["0 0", "0 60px"], rotate: ["0deg", "3deg"] }, { duration: calm ? 0 : 280, easing: "cubic-bezier(.5,0,.8,.5)", fill: "forwards" }).finished; destroy(); stand.remove();
-      }
-    } catch { phoner.setAttribute("aria-checked", String(!!booth)); if (!booth) say("The phone could not be loaded. Try it again.", { wrong: true }); } finally { isTurning = false; }
-    if (booth && !roomy.matches) turnPhone(false);
+    try { await (on ? takeOut() : putAway()); } finally { isTurning = false; phoner.setAttribute("aria-checked", String(!!booth)); }
+    if (on && booth && !roomy.matches) turnPhone(false); // (the window became small meanwhile)
   }
   phoner.addEventListener("click", () => turnPhone(!booth));
   roomy.addEventListener("change", () => { if (!roomy.matches) turnPhone(false); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && booth) turnPhone(false); });
-  addEventListener("doodl-cards:keep", () => { settle(); save(); });
 
   open(card); wrote(); signed(); document.fonts.ready.then(() => { fit(words, words.value); signed(); });
   if (card !== cards[0]) card.closest(".pick").scrollIntoView({ block: "nearest", inline: "center" });
   root.classList.add("ready");
+  // (For the page around the phone, when this is the one on it. Until all of it is laid here, nothing can be made that would be lost.)
+  window.doodlCards = { take, async give(text) { desk.inert = true; try { await give(text, "host"); } finally { desk.inert = false; } } }; dispatchEvent(new Event("doodl-cards:ready"));
 }
 
 /* ---------- which of the two ---------- */

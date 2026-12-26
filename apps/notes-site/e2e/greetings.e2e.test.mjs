@@ -613,6 +613,39 @@ for (const greeting of GREETINGS) {
       for (const { id, box } of await page.locator(".tag button").evaluateAll((all) => all.map((one) => { const { x, right, width: w, height: h } = one.getBoundingClientRect(); return { id: one.id, box: [x, right, w, h] }; }))) assert.ok(box[0] >= 0 && box[1] <= width && box[2] >= 42 && box[3] >= 44, `${id} at ${width}: ${box}`);
     }
     assert.equal(await page.locator("#phone").isVisible(), false, "a phone needs no phone"); assert.deepEqual(errors, []); await context.close();
+  }, FIREFOX && "Playwright's Firefox has no phone");
+
+  /** The phone view of a page: its switch, the page on the phone, and a wait until that has all that lay on the desk. */
+  const phoneOf = (page) => { const glass = page.frameLocator(".booth iframe"); return { turn: page.getByRole("switch", { name: "Phone view" }), glass, met: () => glass.locator("html.ready main:not([inert])").waitFor({ timeout: 20_000 }), gone: () => page.locator(".booth").waitFor({ state: "detached" }) }; };
+  /** A stroke of the mouse on the phone, `at` a part of the picture's height. */
+  async function drawThere(page, glass, at) { const box = await glass.locator("#canvas").boundingBox(), y = box.y + box.height * at; await page.mouse.move(box.x + box.width * 0.2, y); await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.6, y, { steps: 6 }); await page.mouse.up(); }
+
+  test(`${path}: nothing that is made is lost between the desk and the phone`, async () => {
+    // A browser that can keep nothing more, and still has an older card.
+    const { context, page, errors } = await open(path), { turn, glass, met, gone } = phoneOf(page), plain = cards.at(-1); await page.fill("#words", "Old"); await page.reload(); await ready(page); assert.equal(await page.inputValue("#words"), "Old");
+    const full = () => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; }; await context.addInitScript(full); await page.evaluate(full);
+    await pick(page, plain.id); await page.locator('.paper[title="Snow"]').click(); await take(page, "Red"); await draw(page, [200, 200], [500, 200]); await page.fill("#words", "New"); await page.click("#sign"); await page.fill("#name", "Mia"); await page.click("#signing .go");
+    const before = await cardOf(page); await turn.click(); await met(); assert.deepEqual([await glass.locator("#words").inputValue(), await glass.locator(".pick :checked").inputValue()], ["New", plain.id]); await turn.click(); await gone(); assert.deepEqual(await cardOf(page), before);
+    // Put away before it has loaded; and pressed twice.
+    await turn.click(); await turn.click(); await turn.click(); await page.waitForTimeout(100); if (await page.locator(".booth").count()) { if (await turn.getAttribute("aria-checked") === "true") await turn.click(); await gone(); } assert.deepEqual(await cardOf(page), before);
+    // The page on the phone goes to the other cards: what was made on it before is here.
+    await turn.click(); await met(); await drawThere(page, glass, 0.6); await glass.getByRole("link", { name: other.label }).click(); await glass.locator(`header a[href="${path}"]`).waitFor(); await turn.click(); await gone(); let card = await cardOf(page); assert.deepEqual([card.things.length, card.words, card.paper, card.name], [2, "New", before.paper, "Mia"]);
+    // And what is changed there comes back: the paper, the signature, another card.
+    await turn.click(); await met(); await glass.locator('.paper[title="Pine"]').click(); await glass.locator("#sign").click(); await glass.locator("#name").fill("Ann"); await glass.locator("#signing .go").click(); await turn.click(); await gone(); card = await cardOf(page); assert.deepEqual([card.things.length, PAPERS[card.paper || 0].name, card.name], [2, "Pine", "Ann"]);
+    await turn.click(); await met(); await glass.locator(`.pick:has(input[value="${second.id}"])`).click(); await turn.click(); await gone(); assert.equal((await cardOf(page)).card, second.id);
+    assert.deepEqual(errors, []); await context.close();
+  });
+
+  test(`${path}: Escape on the phone closes what is open there, and then the phone; and a phone that does not come leaves the desk`, async () => {
+    const { context, page, errors } = await open(path), { turn, glass, met, gone } = phoneOf(page); await turn.click(); await met();
+    await glass.locator("#pick").click(); await page.keyboard.press("Escape"); await glass.locator("#wishes[inert]").waitFor({ state: "attached" }); await page.waitForTimeout(150); assert.equal(await page.locator(".booth").count(), 1, "the list of wishes had that key");
+    await glass.locator("#words").focus(); await page.keyboard.press("Escape"); await gone(); assert.equal(await page.evaluate(() => document.activeElement.id), "phone", "the focus is not lost"); assert.equal(await page.locator("main").evaluate((main) => main.inert), false);
+    // An answer that lets go of the card it answers, there.
+    await context.close(); const answer = await open(writeLink(SAMPLES[path][1], path).url.replace("#card=", "#back=")), one = phoneOf(answer.page); await one.turn.click(); await one.met(); await one.glass.locator("#unclip").click(); await one.turn.click(); await one.gone(); assert.equal((await cardOf(answer.page)).to, undefined); await answer.context.close();
+    // No phone: it says so, the desk is as it was, and the next press asks for it again.
+    const none = await open(path), late = phoneOf(none.page); await none.page.route("**/greetings-phone.*", (route) => route.abort()); await draw(none.page, [200, 200], [500, 200]); await late.turn.click(); await none.page.locator("#said[data-wrong]").waitFor();
+    assert.deepEqual([await late.turn.getAttribute("aria-checked"), await none.page.locator("main").evaluate((main) => main.inert), await none.page.locator(".booth").count(), (await cardOf(none.page)).things.length], ["false", false, 0, 1]);
+    await none.page.unroute("**/greetings-phone.*"); await late.turn.click(); await late.met(); await late.turn.click(); await late.gone(); assert.deepEqual([errors, answer.errors, none.errors], [[], [], []]); await none.context.close();
   });
 
   test(`${path}: the page is seen on a phone, and one card is made on both`, async () => {
@@ -633,7 +666,7 @@ for (const greeting of GREETINGS) {
   });
 
   test(`${path}: the shelf goes south and back, each card keeps its drawing, and a card from there travels`, async () => {
-    const { context, page, errors } = await open(path), south = page.getByRole("switch"), names = () => page.locator(".pick:visible .name").allTextContents(), value = () => page.inputValue("#words");
+    const { context, page, errors } = await open(path), south = page.getByRole("switch", { name: "Go south" }), names = () => page.locator(".pick:visible .name").allTextContents(), value = () => page.inputValue("#words");
     const wide = [...greeting.south.cards.map(({ name }) => name), cards.at(-1).name]; assert.deepEqual(await names(), cards.map(({ name }) => name)); assert.equal(await south.getAttribute("aria-checked"), "false");
     await take(page, "White"); await draw(page, [200, 150], [500, 150]); await south.click(); await settle(page);
     assert.deepEqual([await south.getAttribute("aria-checked"), await names(), await value()], ["true", wide, greeting.south.wishes[0]]); let card = await cardOf(page); assert.deepEqual([card.card, card.things.length], [greeting.south.cards[0].id, 0]);
