@@ -32,7 +32,7 @@ pnpm add @n-uf/doodl-react-pdf@27.1.1 @n-uf/doodl@27.1.1 @n-uf/doodl-react@27.1.
 
 The command installs `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438, the pair to start with. Without polyfills this `pdfjs-dist` needs Safari or iOS 26.2 or newer. Keep one `pdfjs-dist` copy, because the worker version has to match. To build your app, this pair needs Node 22.13 or newer.
 
-From doodl 27.1.1, `react-pdf` 10 works too. With 27.1.0 and `react-pdf` 10, text marks took the wrong words. We tried 10.5.0 with `pdfjs-dist` 5.4.296 and 11.1.0 with 6.5.438 in Chrome on 25 December 2026. Highlights landed on the words with both, except where `pdfjs-dist` 5.4.296 got its own text layer wrong: at some mixes of type size, zoom and screen, one line of it comes out three times too wide, with or without doodl.
+From doodl 27.1.1, `react-pdf` 10 works too. With 27.1.0 and `react-pdf` 10, text marks took the wrong words or didn't appear. We tried 10.5.0 with `pdfjs-dist` 5.4.296 and 11.1.0 with 6.5.438 in Chrome on 25 December 2026. Highlights landed on the words with both, except where `pdfjs-dist` 5.4.296 got its own text layer wrong: at some mixes of type size, zoom and screen, one line of it comes out three times too wide, with or without doodl.
 
 ```tsx
 import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
