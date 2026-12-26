@@ -2,6 +2,13 @@
  * A framed page in jsdom, and a mouse that @n-uf/phone-sim's finger takes there for the visitor's. The finger answers only
  * to trusted events, and those a test sends are not. So these go in where jsdom's own trusted events do.
  */
+import { afterEach } from "vitest";
+
+const ownAbortController = globalThis.AbortController;
+// what framedPage takes over goes back after each test
+afterEach(() => {
+  globalThis.AbortController = ownAbortController;
+});
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- jsdom's own objects, which have no types */
 const inside = (wrapper: object): any => {
