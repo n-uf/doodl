@@ -602,6 +602,20 @@ for (const greeting of GREETINGS) {
     assert.deepEqual(errors, []); await context.close();
   });
 
+  test(`${path}: what the bin offers holds for as long as it is true, and the keyboard finds it`, async () => {
+    const { context, page, errors } = await open(path), said = () => page.locator("#said").innerText(), offers = () => page.locator("#said button").allInnerTexts(), focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.textContent), plain = cards.at(-1), snow = PAPERS.findIndex(({ name }) => name === "Snow"), start = await said();
+    // The drawing is back: then it is not gone.
+    await pick(page, plain.id); await page.locator('.paper[title="Snow"]').click(); await draw(page, [200, 200], [500, 200]); await page.click("#clear"); await settle(page); assert.deepEqual(await offers(), ["Reset the paper too"]); await page.click("#undo"); await settle(page); assert.equal(await said(), start);
+    // It resets what it says, and nothing that was changed since; a second press on the bin does the same.
+    await page.click("#clear"); await settle(page); await page.fill("#words", "Mine"); assert.equal(await said(), start); await page.click("#clear"); assert.deepEqual(await offers(), ["Bring mine back"]); await page.locator("#said button").click(); let now = await cardOf(page); assert.deepEqual([now.paper, now.words], [snow, "Mine"], "the paper and the wish");
+    // The card's own colour, picked again, is no change.
+    await page.fill("#words", wishes[0]); await page.locator(`.paper[title="${PAPERS[path === "/christmas/" ? 1 : 4].name}"]`).click(); assert.equal(await page.locator("#clear").isDisabled(), true); now = await cardOf(page); assert.equal(now.paper, 0);
+    // A button that can no longer be pressed gives the focus on.
+    await draw(page, [200, 200], [500, 200]); await page.locator("#undo").press("Enter"); await page.waitForFunction(() => document.activeElement.id === "redo"); await page.locator("#redo").press("Enter"); await page.waitForFunction(() => document.activeElement.id === "undo");
+    await page.locator("#clear").press("Enter"); await page.waitForFunction(() => document.activeElement.id === "undo"); await page.fill("#words", "Mine"); await page.locator("#clear").press("Enter"); await page.waitForFunction(() => document.activeElement.textContent === "Bring mine back"); await page.keyboard.press("Enter"); assert.equal(await page.inputValue("#words"), "Mine"); assert.notEqual(await focused(), "");
+    assert.deepEqual(errors, []); await context.close();
+  });
+
   test(`${path}: a step back and forth lie under the thumb, and nothing there takes a card away`, async () => {
     const { context, page, errors } = await open(path, PHONE), count = async () => { await page.locator("#send").tap(); await page.waitForFunction(() => window.shared.length); return readLink(new URL(await page.evaluate(() => window.shared.pop())).hash).things.length; }, off = () => page.evaluate(() => ["undo", "redo"].map((id) => document.getElementById(id).disabled));
     assert.deepEqual(await off(), [true, true]);
