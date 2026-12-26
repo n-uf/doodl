@@ -19,15 +19,19 @@ export interface AttachedCanvas {
   detach?(): void;
 }
 
-/** All that a view can take while it is there, without the calls: those are always the latest. */
-function settingsOf({ pageId: _pageId, onBeforePress: _press, onEditText: _edit, ...settings }: UsePageViewOptions) {
-  return settings;
+/**
+ * All that a view can take while it is there, without the calls: those are always the latest. Whether there is an
+ * `onEditText` at all is a setting, as a view without one does not hold the focus for an editor.
+ */
+function settingsOf({ pageId: _pageId, onBeforePress: _press, onEditText, ...settings }: UsePageViewOptions) {
+  return { ...settings, hasEditText: !!onEditText };
 }
 
-function applySettings<TShape extends BaseShape>(view: PageView<TShape>, options: UsePageViewOptions): void {
+function applySettings<TShape extends BaseShape>(view: PageView<TShape>, options: UsePageViewOptions, editText: NonNullable<PageViewOptions["onEditText"]>): void {
   const { width, height, scale = 1, offset = { x: 0, y: 0 }, ...rest } = settingsOf(options);
-  const { readOnly, boundsPolicy, touch, selectionAdjustingTools, cursors, backgroundColor, maxDpr, minStrokePx } = rest;
-  view.setOptions({ readOnly, boundsPolicy, touch, selectionAdjustingTools, cursors, backgroundColor, maxDpr, minStrokePx });
+  const { readOnly, boundsPolicy, touch, selectionAdjustingTools, cursors, backgroundColor, maxDpr, minStrokePx, hasEditText } = rest;
+  const onEditText = hasEditText ? editText : undefined;
+  view.setOptions({ readOnly, boundsPolicy, touch, selectionAdjustingTools, cursors, backgroundColor, maxDpr, minStrokePx, onEditText });
   view.setTransform({ scale, offset });
   // (last: it paints at once, so a new size and the new pixel ratio that fits it are one write of the buffer)
   if (width !== undefined && height !== undefined) view.resize({ width, height });
@@ -54,6 +58,8 @@ export function useAttachedView<TShape extends BaseShape>(
   useLayoutEffect(() => {
     latest.current = { options, attach };
   });
+  /** The view's `onEditText`, when the caller has one. */
+  const editText: NonNullable<PageViewOptions["onEditText"]> = (target) => latest.current.options.onEditText?.(target);
 
   useLayoutEffect(() => {
     const attached = latest.current.attach();
@@ -61,9 +67,8 @@ export function useAttachedView<TShape extends BaseShape>(
     const next = mountView(doc, attached.canvas, {
       pageId,
       onBeforePress: (event, point) => latest.current.options.onBeforePress?.(event, point),
-      onEditText: (target) => latest.current.options.onEditText?.(target),
     });
-    applySettings(next, latest.current.options);
+    applySettings(next, latest.current.options, editText);
     applied.current = JSON.stringify(settingsOf(latest.current.options));
     setView(next);
     return () => {
@@ -76,7 +81,7 @@ export function useAttachedView<TShape extends BaseShape>(
   useLayoutEffect(() => {
     if (!view || applied.current === settings) return;
     applied.current = settings;
-    applySettings(view, latest.current.options);
+    applySettings(view, latest.current.options, editText);
   }, [view, settings]);
 
   return view;
