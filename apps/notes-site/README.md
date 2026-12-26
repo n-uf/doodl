@@ -26,8 +26,8 @@ After a change to a file in `src/design/` while `dev` runs, run `pnpm --filter d
 **The greeting pages** are for sending, not for finding: `noindex`, not in the sitemap or llms.txt, and only the two link to
 each other. Each is a shelf of cards that miss something: pick one, finish it with `@n-uf/doodl`'s pens, stickers and
 texts (a finger works too), add a wish, sign it, look at the preview, copy the link. Whoever opens it sees that card and
-nothing else, and how it was made. The card is in the address, `#card=<id>.<payload>`, and links that were sent stay out
-there. So a card's id, what stands where in its picture, and the order of the pens, widths and papers in `link.js` and of
+nothing else, and how it was made. The card is in the address, `#card=<id>.<payload>`, with a `/` in every 64 characters
+of the payload (iPhones end a link at a long run of letters and digits), and links that were sent stay out there. So a card's id, what stands where in its picture, and the order of the pens, widths and papers in `link.js` and of
 the stickers in `stickers.js` never change; new ones go to the end. The pages stay up after the holidays: cards and posts
 link to them. `greeting.js` is the desk, `handy.js` the bar beside what is in hand, `show.js` plays a card, `shapes.js` has
 what can be on one (a sticker is a doodl shape of its own). A card that came lies under snow, sand or gold to wipe off

@@ -11,6 +11,9 @@
 // before there were answers takes it for what a chat put behind the link. `#back=<which card>.<payload>` is the desk of
 // who answers that card, and not a card itself.
 //
+// A payload has a `/` after every RUN characters, which says nothing: iPhones and Macs take a text for a link only up to
+// some 300 letters and digits in a row, and the friend would get the page without the card. The first links have none.
+//
 // Everything here is a format that sent links are in: INKS, SIZES and PAPERS, and STICKERS in stickers.js, may grow at
 // their ends, and must not change order. No DOM, so Node reads it too (scripts/site.test.mjs).
 import { simplifyPath } from "@n-uf/doodl/shapes";
@@ -47,6 +50,8 @@ export const PAPERS = [
 /** Chat and mail programs cut long links: Telegram's messages end at 4,096 characters, others at about 8,000. */
 export const GOOD_LINK = 4000;
 export const MAX_LINK = 8000;
+/** The longest run of letters and digits in a link. (Apple's link detector ends the link at a run of some 300.) */
+export const RUN = 64;
 /** The longest wish, name and text on the picture, in characters. */
 export const MAX_WORDS = 60;
 export const MAX_NAME = 24;
@@ -57,7 +62,7 @@ const FORMAT = 2;
 /** How far a line may be off when the link gets too long: at first by nothing that is seen, at most by a pixel of a phone. */
 const LOOSER = [1.2, 2, 3];
 /** (What a chat put behind the link, a full stop or a bracket, is not a part of it.) */
-const KEY = /^#(?:card|back)=([a-z]+)\.([\w-]*)(?:\.([a-z]+)\.([\w-]+))?/;
+const KEY = /^#(?:card|back)=([a-z]+)\.([\w/-]*)(?:\.([a-z]+)\.([\w/-]+))?/;
 const STICKER = 64, TEXT = 128, PRESSED = 32;
 
 /**
@@ -91,7 +96,9 @@ function pack({ paper = 0, words = "", name = "", sign = [], things = [] }, off)
     out.push(TEXT | thing.ink); text(thing.text); step(Math.round(thing.x)); step(Math.round(thing.y)); put(thing.size); put(Math.ceil(thing.wrap)); turn(thing.turn);
   }
   let binary = ""; for (const byte of out) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const payload = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), runs = [];
+  for (let at = 0; at < payload.length; at += RUN) runs.push(payload.slice(at, at + RUN));
+  return runs.join("/");
 }
 
 /**
@@ -119,8 +126,9 @@ export function readLink(hash) {
   return { ...unpack(card, payload), ...(whole && { to: /** @type {Card} */ (to) }) };
 }
 
-/** @param {string} card @param {string} payload */
-function unpack(card, payload) {
+/** @param {string} card @param {string} runs its payload, with or without a `/` between the runs */
+function unpack(card, runs) {
+  const payload = runs.replaceAll("/", "");
   const came = { card, paper: 0, words: "", name: "", sign: /** @type {Stroke[]} */ ([]), things: /** @type {Thing[]} */ ([]), whole: false };
   let at = 0;
   try {
