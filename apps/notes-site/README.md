@@ -33,7 +33,8 @@ link to them. `greeting.js` is the desk, `handy.js` the bar beside what is in ha
 what can be on one (a sticker is a doodl shape of its own). A card that came lies under snow, sand or gold to wipe off
 (`cover.js`). Who answers it does so at `#back=<id>.<payload>`: the same desk, with that card clipped to the new one; the
 link of the answer is `#card=<id>.<payload>.<id>.<payload>`, the other card behind the own one. `film.js` makes a GIF of a card in the browser and `gif.js`
-writes it, without a library. Each card has a twin in the south (`south` in `greetings.ts`, `warm-christmas.ts`,
+writes it, without a library. The bin is the one button that takes something away, and undo and redo lie at the card's edge,
+under the thumb. Each card has a twin in the south (`south` in `greetings.ts`, `warm-christmas.ts`,
 `warm.ts`): the same scene, with one thing in it that is of a warm state; the page around it does not change. For another
 card: an entry in `greetings.ts`, its twin, a picture of 1000 x 1000 with its hint for both, and four ready drawings in
 `ready.js`. For another greeting also a page of six lines, its colours in `greeting.css`, samples in
