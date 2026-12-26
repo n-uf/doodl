@@ -85,6 +85,31 @@ describe("a freehand stroke", () => {
     expect(Object.values(freehandShape.getAABB(none)).every(Number.isFinite)).toBe(true);
   });
 
+  it.each([
+    { closed: false, pathMode: undefined },
+    { closed: true, pathMode: undefined },
+    { closed: false, pathMode: "linear" as const },
+    { closed: true, pathMode: "linear" as const },
+  ])("that never moved is one dot, closed $closed, pathMode $pathMode", ({ closed, pathMode }) => {
+    const at = { x: 5, y: 5 };
+    // no `strokeWidth`: the default of 2
+    const style = { fill: "#ff0", stroke: "#00f" };
+    for (const points of [[at], [at, { ...at }], [at, { ...at }, { ...at }]]) {
+      for (const pressures of [undefined, points.map(() => 0.9)]) {
+        const painted = paintedBy(ink({ points, pressures, closed, pathMode, style }));
+        // (the fill of a closed one has no area, and nothing is stroked as a line)
+        expect(painted.map(({ op }) => op)).toEqual(closed ? ["fill", "fill"] : ["fill"]);
+        const dot = painted.at(-1)!;
+        expect(dot.state.fillStyle).toBe("#00f");
+        for (const p of dot.parts[0]!) expect(Math.hypot(p.x - 5, p.y - 5)).toBeCloseTo(1);
+      }
+    }
+    // pressed more at one end than the other, on the same spot: the ribbon's round end, as wide as the first press
+    const [dot] = paintedBy(ink({ points: [at, { ...at }], pressures: [1, 0], closed: false, pathMode, style }));
+    expect(dot).toMatchObject({ op: "fill", state: { fillStyle: "#00f" } });
+    for (const p of dot!.parts.flat()) expect(Math.hypot(p.x - 5, p.y - 5)).toBeCloseTo(1.8);
+  });
+
   it.each([true, false])("without points can be asked for anything, and saved: closed %s", (closed) => {
     const plain: FreehandShape = { id: "none", type: "freehand", points: [], closed, style: {} };
     const styled: FreehandShape = { ...plain, id: "styled", pressures: [], style: { fill: "#ff0", stroke: "#000", strokeWidth: 4, outline: { stroke: "#f00" } } };

@@ -53,7 +53,10 @@ function render(ctx: CanvasRenderingContext2D, shape: FreehandShape, view: View)
   const { style, closed, pathMode } = shape;
   const halfWidth = pressedWidth(shape, view);
   const isLinear = pathMode === "linear";
-  if (!shape.points.length) return;
+  const [first] = shape.points;
+  if (!first) return;
+  // (a canvas paints nothing of a path without length, so a stroke that never moved is a dot, however many points it has)
+  const isDot = shape.points.every(({ x, y }) => x === first.x && y === first.y);
   paint(
     ctx,
     style,
@@ -62,10 +65,9 @@ function render(ctx: CanvasRenderingContext2D, shape: FreehandShape, view: View)
     (pen) => {
       if (closed) pen.fill(trace(shape));
       if (halfWidth) pen.stroke(traceRibbon(pathPoints(trace(shape)), halfWidth), { width: 0 });
-      else if (shape.points.length === 1) {
+      else if (isDot) {
         const w = strokeWidthOf(style, view);
-        const [p] = shape.points;
-        if (w && p) pen.stroke(traceBox({ cx: p.x, cy: p.y, width: w, height: w, rotation: 0 }, Infinity), { width: 0 });
+        if (w) pen.stroke(traceBox({ cx: first.x, cy: first.y, width: w, height: w, rotation: 0 }, Infinity), { width: 0 });
       } else pen.stroke(trace(shape));
     },
     0,
