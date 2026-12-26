@@ -21,7 +21,7 @@ function say(text, { wrong = false, link, act, label = "See what they will get",
   const line = document.createElement("span"); line.textContent = text;
   if (link) { const a = document.createElement("a"); a.href = link; a.target = "_blank"; a.rel = "noopener"; a.textContent = label; line.append(" ", a, after); }
   if (act) { const button = document.createElement("button"); button.type = "button"; button.textContent = label; button.addEventListener("click", act); line.append(" ", button, after); }
-  said.toggleAttribute("data-wrong", wrong); said.replaceChildren(line);
+  said.toggleAttribute("data-wrong", wrong); said.replaceChildren(line); return line;
 }
 /** Whether it is on the page, and not a part of its other face or of the other climate. */
 const isSeen = (one) => one.offsetParent !== null;
@@ -115,7 +115,9 @@ async function make(back) {
 
   // Each card of the shelf is a page of one document, so each keeps its own picture and its own undo.
   const doc = createDocument({ schema, pages: cards.map(({ value }) => ({ id: value, size: { width: SIDE, height: SIDE }, shapes: toShapes(before.get(value)?.things ?? []) })), tools: [pen, eraserTool, selectTool()], tool: pen.id, history: createHistory({ mode: "per-page" }) });
-  const papers = new Map(cards.map(({ value }) => [value, before.get(value)?.paper ?? 0]));
+  /** (The plain card's own colour is also one of the papers to pick: then it is the card as it was.) */
+  const paperOn = (input, paper) => (String(paper) === input.dataset.plain ? 0 : paper);
+  const papers = new Map(cards.map((input) => [input.value, paperOn(input, before.get(input.value)?.paper ?? 0)]));
   let view, chosen = false;
   const chosenPen = () => document.querySelector('input[name="pen"]:checked').value, size = () => Number(document.querySelector('input[name="size"]:checked').value);
   /** The ink of the pen that is taken: the rubber and the hand have none. */
@@ -174,7 +176,11 @@ async function make(back) {
     clear.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
     ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i))));
     for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } tint(mini.svg, papers.get(id)); }
+    if (offered?.line.isConnected && offered.isOver()) hush();
   }
+  /** An offer under the card stands for as long as the wish and the paper are what it was made for, and `isOver` does not say otherwise. */
+  let offered;
+  function offer(text, label, act, isOver = () => false) { const paper = papers.get(card.value), wish = words.value; offered = { line: say(text, { label, act }), isOver: () => papers.get(card.value) !== paper || words.value !== wish || isOver() }; }
   // (A stroke is in the document a moment before it is over, and until then nothing can be undone.)
   doc.on("change", ({ pageIds }) => { for (const id of pageIds) touched.add(`#${id}`); keep(); queueMicrotask(state); });
   // The hint goes with the first stroke, not with its end; it comes back when there was none.
@@ -196,8 +202,10 @@ async function make(back) {
   addEventListener("pagehide", () => { settle(); save(); });
 
   const isTyping = () => /^(input|textarea)$/.test(document.activeElement?.localName ?? "") && !["radio", "checkbox"].includes(document.activeElement.type);
-  undo.addEventListener("click", () => { settle(); doc.undo(card.value); });
-  redo.addEventListener("click", () => { settle(); doc.redo(card.value); });
+  /** `act` on a press of `button`. When that was the last time it could be pressed, the focus goes on to `next`, or it would be lost. */
+  const press = (button, act, next) => button.addEventListener("click", () => { const had = document.activeElement === button; act(); if (had) setTimeout(() => { if (button.disabled) next()?.focus({ preventScroll: true }); }); });
+  press(undo, () => { settle(); doc.undo(card.value); }, () => redo);
+  press(redo, () => { settle(); doc.redo(card.value); }, () => undo);
   function crumple(label) {
     doc.clearSelection(); view.renderNow(); const gone = inkNow(); gone.className = "leaving"; picture.append(gone); // (what was on the card is crumpled up, and thrown away)
     doc.transact(label, (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" });
@@ -206,13 +214,13 @@ async function make(back) {
   /* The bin is the one thing that takes something away. First the drawing, which undo brings back; then, by the line below or by another press, the wish and the paper: the card is as it was on the shelf. The signature stays, as it is on every card. */
   function renew() {
     const paper = papers.get(card.value), wish = words.value; if (paper) repaper(0); if (wish !== firstWish()) pickWish(firstWish());
-    say("The card is new again.", { label: "Bring mine back", act() { hush(); if (paper) repaper(paper); if (wish !== words.value) pickWish(wish); } });
+    offer("The card is new again.", "Bring mine back", () => { hush(); if (paper) repaper(paper); if (wish !== words.value) pickWish(wish); });
   }
-  clear.addEventListener("click", () => {
+  press(clear, () => {
     fold(); settle(); if (!doc.getPageSnapshot(card.value).length) return renew();
     crumple("Start over"); hush(); const isRepapered = !!papers.get(card.value), isReworded = words.value !== firstWish();
-    if (isRepapered || isReworded) say("The drawing is gone.", { label: `Reset the ${isRepapered && isReworded ? "rest" : isReworded ? "wish" : "paper"} too`, act: renew });
-  });
+    if (isRepapered || isReworded) offer("The drawing is gone.", `Reset the ${isRepapered && isReworded ? "rest" : isReworded ? "wish" : "paper"} too`, renew, () => doc.getPageSnapshot(card.value).length > 0);
+  }, () => said.querySelector("button") ?? undo);
   addEventListener("keydown", (e) => {
     if (isTyping() || opened || root.classList.contains("got")) return; // (under an open sheet nothing changes)
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); settle(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); }
@@ -224,7 +232,7 @@ async function make(back) {
     papers.set(card.value, paper); touched.add(`#${card.value}`); keep(); put(card, paper); $("papers").querySelector(`[value="${paper || card.dataset.plain || 1}"]`).checked = true;
     if (!chosen) { lieReady(); hold(); } state();
   }
-  for (const input of $("papers").querySelectorAll("input")) input.addEventListener("change", () => repaper(Number(input.value)));
+  for (const input of $("papers").querySelectorAll("input")) input.addEventListener("change", () => repaper(paperOn(card, Number(input.value))));
 
   /* The ideas: drawings that are ready, four for each card (ready.js). A press draws one on the card, another one takes it away. */
   const ideas = all(".idea"), laid = new Map(), drawing = new Set();
