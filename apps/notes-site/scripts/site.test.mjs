@@ -12,7 +12,7 @@ import { HOME_FAQ } from "../src/data/faq.ts";
 import { GREETINGS } from "../src/data/greetings.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
-import { INKS, MAX_WORDS, PAPERS, SIZES, backTo, readLink, writeLink } from "../src/design/greetings/link.js";
+import { INKS, MAX_WORDS, PAPERS, RUN, SIZES, backTo, readLink, writeLink } from "../src/design/greetings/link.js";
 import { createGif, indexer, paletteOf } from "../src/design/greetings/gif.js";
 import { READY } from "../src/design/greetings/ready.js";
 import { STICKERS } from "../src/design/greetings/stickers.js";
@@ -130,6 +130,16 @@ test("a card that answers one has it in its link, and a page from before there w
   for (const behind of [".", ".hello.world", ".See.you", " or.so.it", "?a=b.c.d"]) assert.equal(readLink(new URL(alone).hash + behind).to, undefined, behind);
   // The desk where a card is answered: that card, without the one that it answered.
   const desk = backTo(came, "/christmas/"); assert.ok(desk.startsWith(`/christmas/#back=${mine.card}.`)); assert.deepEqual(readLink(desk.slice("/christmas/".length)), rest);
+});
+
+test("a card's link has no long run of letters and digits, at which an iPhone would end it", () => {
+  const longest = (url) => Math.max(...url.split(/[^A-Za-z0-9]/).map(({ length }) => length));
+  const line = (y) => ({ ink: 3, size: 1, points: Array.from({ length: 60 }, (_, i) => ({ x: 20 + 16 * i, y: y + (i % 2) * 14 })) }), things = [100, 300, 500, 700].map(line);
+  const card = { card: "tree", things, to: { card: "snowman", things } }, { url } = writeLink(card, SITE_URL + "/christmas/"), [, own, , theirs] = new URL(url).hash.split(".");
+  assert.ok(own.length > 600 && theirs.length > 600, "long enough to matter"); assert.equal(longest(url), RUN); assert.doesNotMatch(url, /\/$|\/\.|\/\/(?!doodl)/);
+  for (const samples of Object.values(SAMPLES)) for (const sample of samples) assert.ok(longest(writeLink(sample, "").url) <= RUN);
+  // It is the same card as in a link from before, which had nothing between the runs.
+  const { hash } = new URL(url), came = readLink(hash); assert.equal(came.whole, true); assert.equal(came.things.length, 4); assert.equal(came.to.things.length, 4); assert.deepEqual(readLink(hash.replaceAll("/", "")), came);
 });
 
 test("a card's link that was sent on the first day is read for good", () => {
