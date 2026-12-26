@@ -118,6 +118,10 @@ export interface Home {
 export function homePage(source: string, { packages, faq, address }: { packages: boolean; faq: readonly Question[]; address: Address }): Home {
   let body = take(source, /<body>([\s\S]*)<\/body>/);
   body = fill(body, /<div class="asked">/, asked(faq));
+  // The stage and what lies behind it, in a box of their own that ends before the questions: on a phone the stage leaves
+  // with it (real.css). Elsewhere the box is not there.
+  body = edit(body, /<i class="place" id="live-sharing"/, (tag) => `<div class="scenes">${tag}`);
+  body = edit(body, /<section class="ask" id="questions">/, (tag) => `</div>${tag}`);
   body = edit(body, /href="\.\/tool\/doodl-notes\.js"/, 'href="/doodl-notes.js"');
   if (!packages) {
     body = oneWay(body);

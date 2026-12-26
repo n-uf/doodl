@@ -541,8 +541,43 @@ describe("the home", { skip: only("home") }, () => {
     });
   }
 
-  // On a phone the picture for the questions is another size than the one the way there was planned with.
-  test("375x812, touch: at the end of the page the picture covers neither a question nor the header", { skip: ENGINE !== "chromium" && "needs a touch gesture", timeout: 60_000 }, async () => {
+  // A phone: in one column the picture would stand over every question, so it does not go along. The stage leaves with
+  // the last scene and the questions begin under it. A tablet and a desktop keep it, above or beside them.
+  for (const [name, how, leaves] of [
+    ["390x844, touch", PHONE, true],
+    ["390x844, touch, less motion", { ...PHONE, reducedMotion: "reduce" }, true],
+    ["844x390, touch", { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, true],
+    ["768x1024, touch", TABLET, false],
+    ["1440x900", DESK, false],
+  ]) {
+    test(`${name}: ${leaves ? "the picture leaves with the last scene, before the questions" : "the picture goes along to the questions"}`, { timeout: 60_000, skip: how.hasTouch && NO_TOUCH }, async () => {
+      const { page, context, check } = await open("/", how);
+      await takeOver(page);
+      const end = await page.evaluate(() => window.wall.stage.place(6));
+      // Half a screen past the last scene, one screen past it, and the page's end.
+      for (const past of [0.5, 1, 100]) {
+        const found = await page.evaluate(
+          async ([top, screens]) => {
+            scrollTo({ top: top + screens * innerHeight, behavior: "instant" });
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+            return { stage: box("#stage").bottom, picture: box("#win").bottom, ask: box("#questions").top, height: innerHeight, wider: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+          },
+          [end, past],
+        );
+        const at = `${past} screens past the last scene: ${JSON.stringify(found)}`;
+        if (leaves) assert.ok(found.stage <= found.ask + 1, `the stage lies over the questions, ${at}`);
+        if (leaves && past >= 1) assert.ok(found.stage <= 1, `the stage is still there, ${at}`);
+        if (!leaves) assert.ok(found.picture > 0 && found.picture <= found.height, `the picture is gone, ${at}`);
+        assert.equal(found.wider, 0, `the page scrolls sideways, ${at}`);
+      }
+      await check();
+      await context.close();
+    });
+  }
+
+  // The same by a finger, as a visitor gets there.
+  test("375x812, touch: at the end of the page the picture is gone and covers no question", { skip: ENGINE !== "chromium" && "needs a touch gesture", timeout: 60_000 }, async () => {
     const { page, context, check } = await open("/", { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
     const session = await context.newCDPSession(page);
     for (let i = 0; i < 45; i++) {
@@ -557,10 +592,10 @@ describe("the home", { skip: only("home") }, () => {
         const y = box.top + box.height / 2;
         return y > 0 && y < innerHeight && !e.contains(document.elementFromPoint(box.left + 40, y));
       });
-      return { covered: covered.map((e) => e.textContent.trim()), picture: document.getElementById("win").getBoundingClientRect().top, header: document.querySelector("header nav").getBoundingClientRect().bottom };
+      return { covered: covered.map((e) => e.textContent.trim()), picture: document.getElementById("win").getBoundingClientRect().bottom };
     });
     assert.deepEqual(found.covered, []);
-    assert.ok(found.picture >= found.header - 1, `the picture begins at ${found.picture}, over the header`);
+    assert.ok(found.picture <= 0, `the picture still reaches down to ${found.picture}`);
     await check();
     await context.close();
   });

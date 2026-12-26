@@ -371,6 +371,15 @@ test("the home tells the tool that its hint was seen, only where nothing is stor
   assert.equal(run('{"keys":false}'), '{"keys":false}');
 });
 
+// On a phone this box ends the stage before the questions (real.css); e2e/ checks what is then on the screen.
+test("the home's stage stands in a box of its own that is closed before the questions", () => {
+  const page = markup(home).replace(/<!--[\s\S]*?-->/g, "");
+  const [from, stage, to] = ['<div class="scenes">', 'id="stage"', '<section class="ask"'].map((mark) => page.indexOf(mark));
+  assert.ok(from > 0 && from < stage && stage < to, `${from} ${stage} ${to}`);
+  const box = page.slice(from, to);
+  assert.equal(box.match(/<div\b/g).length, box.match(/<\/div>/g).length);
+});
+
 test("an edit that no longer finds its place fails", () => {
   assert.throws(() => edit("<a></a>", /<b>/, ""), /expected 1 times, found 0/);
   assert.throws(() => edit("<b><b>", /<b>/, ""), /found 2/);
