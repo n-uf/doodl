@@ -214,7 +214,7 @@ async function make(back) {
     if (isRepapered || isReworded) say("The drawing is gone.", { label: `Reset the ${isRepapered && isReworded ? "rest" : isReworded ? "wish" : "paper"} too`, act: renew });
   });
   addEventListener("keydown", (e) => {
-    if (isTyping() || opened || root.classList.contains("got")) return; // (under an open sheet nothing changes)
+    if (isTyping() || opened || root.matches(".got, .phoned")) return; // (under an open sheet nothing changes, and beside the phone neither)
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); settle(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); }
     else if (!(e.key.startsWith("Arrow") && document.activeElement?.type === "radio") && inHand.key(e)) e.preventDefault(); // (the arrows choose among the pens there)
   });
@@ -358,6 +358,41 @@ async function make(back) {
   }
   for (const button of all("[data-send]")) button.addEventListener("click", () => send(button));
   toFilm = current;
+
+  /* ---------- the same page on a phone (phone.js), in a window that has the room. What is made there and here is one card: each finds what the other has kept. ---------- */
+  const phoner = $("phone"), roomy = matchMedia("(min-width: 1020px) and (min-aspect-ratio: 11 / 10) and (hover: hover) and (pointer: fine)"); let booth, isTurning = false;
+  /** Everything that is kept is taken again, as another window left it. */
+  async function adopt() {
+    const it = own(), links = it.pictures ?? {}; if (typeof it.card !== "string") return; // (this browser keeps nothing)
+    const found = new Map(cards.map(({ value }) => [value, keptLink(links[value])])); await lettersFor([...found.values()].flatMap((link) => link?.things ?? []));
+    for (const [id, link] of found) {
+      const paper = link?.paper ?? 0, made = things(id); papers.set(id, paper); if ((made.length || paper ? writeLink({ card: id, paper, things: made }, "").url : undefined) === links[id]) continue;
+      doc.transact("Drawn on the phone", (tx) => { for (const { id: one } of doc.getPageSnapshot(id)) tx.remove(one); for (const shape of toShapes(link?.things ?? [])) tx.add(id, shape); }, { origin: "user" });
+    }
+    const autograph = keptLink(stored(SIGNATURE).link); if (autograph) signature = { name: autograph.name, sign: autograph.sign };
+    signDoc?.transact("Signed on the phone", (tx) => { for (const { id } of signDoc.getPageSnapshot("sign")) tx.remove(id); for (const line of signature.sign) tx.add("sign", toSign(line)); }, { origin: "host" });
+    const next = cards.find(({ value }) => value === it.card) ?? card; climate("south" in next.dataset || (next.dataset.twin === next.value && it.warm === true)); if (typeof it.words === "string") words.value = it.words.slice(0, MAX_WORDS);
+    open(next); wrote(); signed();
+  }
+  async function turnPhone(on) {
+    if (isTurning || on === !!booth) return; isTurning = true; phoner.setAttribute("aria-checked", String(on));
+    try {
+      if (on) {
+        fold(); settle(); doc.clearSelection(); hush(); touched.add("card").add("words"); keep(); save();
+        const { phone } = await import(phoner.dataset.src), stand = document.createElement("div"); stand.className = "booth"; desk.after(stand); desk.inert = true; scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
+        booth = { stand, ...phone(stand, { address: location.pathname + location.hash, isLight: !!root.querySelector(".new-year"), onEscape: () => turnPhone(false) }) };
+        root.classList.add("phoned"); await stand.animate({ opacity: [0, 1], translate: ["0 60px", "0 0"], rotate: ["3deg", "0deg"] }, { duration: calm ? 0 : 520, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" }).finished;
+      } else {
+        const { stand, page, destroy } = booth; page()?.dispatchEvent(new Event("doodl-cards:keep")); await adopt(); booth = undefined; desk.inert = false; root.classList.remove("phoned");
+        await stand.animate({ opacity: [1, 0], translate: ["0 0", "0 60px"], rotate: ["0deg", "3deg"] }, { duration: calm ? 0 : 280, easing: "cubic-bezier(.5,0,.8,.5)", fill: "forwards" }).finished; destroy(); stand.remove();
+      }
+    } catch { phoner.setAttribute("aria-checked", String(!!booth)); if (!booth) say("The phone could not be loaded. Try it again.", { wrong: true }); } finally { isTurning = false; }
+    if (booth && !roomy.matches) turnPhone(false);
+  }
+  phoner.addEventListener("click", () => turnPhone(!booth));
+  roomy.addEventListener("change", () => { if (!roomy.matches) turnPhone(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && booth) turnPhone(false); });
+  addEventListener("doodl-cards:keep", () => { settle(); save(); });
 
   open(card); wrote(); signed(); document.fonts.ready.then(() => { fit(words, words.value); signed(); });
   if (card !== cards[0]) card.closest(".pick").scrollIntoView({ block: "nearest", inline: "center" });

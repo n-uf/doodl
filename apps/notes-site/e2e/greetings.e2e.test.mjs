@@ -612,7 +612,24 @@ for (const greeting of GREETINGS) {
       await page.setViewportSize({ width, height: 812 }); await settle(page);
       for (const { id, box } of await page.locator(".tag button").evaluateAll((all) => all.map((one) => { const { x, right, width: w, height: h } = one.getBoundingClientRect(); return { id: one.id, box: [x, right, w, h] }; }))) assert.ok(box[0] >= 0 && box[1] <= width && box[2] >= 42 && box[3] >= 44, `${id} at ${width}: ${box}`);
     }
-    assert.deepEqual(errors, []); await context.close();
+    assert.equal(await page.locator("#phone").isVisible(), false, "a phone needs no phone"); assert.deepEqual(errors, []); await context.close();
+  });
+
+  test(`${path}: the page is seen on a phone, and one card is made on both`, async () => {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 640 }]) {
+      const { context, page, errors } = await open(path, { viewport }), turn = page.getByRole("switch", { name: "Phone view" }), glass = page.frameLocator(".booth iframe"), where = () => page.evaluate(() => [...document.querySelectorAll("header :is(a, button)")].map((one) => { const { x, y, width, height } = one.getBoundingClientRect(); return [x, y, width, height].map(Math.round); })), was = await where();
+      await draw(page, [200, 200], [500, 200]); await page.fill("#words", "Here"); await turn.click(); await glass.locator("html.ready").waitFor({ timeout: 20_000 }); assert.equal(await turn.getAttribute("aria-checked"), "true"); assert.deepEqual(await where(), was, "the head of the page stands still");
+      const box = await page.locator("phone-sim").boundingBox(); assert.ok(Math.abs(box.x * 2 + box.width - viewport.width) <= 2 && box.y >= 40 && box.y + box.height <= viewport.height, `the phone is at ${JSON.stringify(box)} of ${JSON.stringify(viewport)}`);
+      assert.equal(await page.locator("main").isVisible(), false); assert.equal(await glass.locator("#words").inputValue(), "Here"); assert.equal(await glass.locator("#phone").isVisible(), false);
+      // The mouse is a finger there. What it draws is on the desk again, after the stroke that was there before, and can be undone.
+      const paper = await glass.locator("#canvas").boundingBox(), y = paper.y + paper.height * 0.4; await page.mouse.move(paper.x + paper.width * 0.2, y); await page.mouse.down(); await page.mouse.move(paper.x + paper.width * 0.6, y, { steps: 6 }); await page.mouse.up();
+      await glass.locator("#words").fill("There"); await turn.click(); await page.locator(".booth").waitFor({ state: "detached" }); const card = await cardOf(page); assert.deepEqual([card.things.length, card.words], [2, "There"]); assert.deepEqual(await where(), was);
+      await page.click("#undo"); await settle(page); assert.equal((await cardOf(page)).things.length, 1);
+      // Escape puts it away too, and so does a window that has no room for it.
+      await turn.click(); await glass.locator("html.ready").waitFor(); await page.keyboard.press("Escape"); await page.locator(".booth").waitFor({ state: "detached" }); assert.equal(await turn.getAttribute("aria-checked"), "false");
+      await turn.click(); await glass.locator("html.ready").waitFor(); await page.setViewportSize({ width: 700, height: 900 }); await page.locator(".booth").waitFor({ state: "detached" }); assert.equal(await page.locator("main").isVisible(), true); assert.equal((await cardOf(page)).things.length, 1);
+      assert.deepEqual(errors, []); await context.close();
+    }
   });
 
   test(`${path}: the shelf goes south and back, each card keeps its drawing, and a card from there travels`, async () => {
