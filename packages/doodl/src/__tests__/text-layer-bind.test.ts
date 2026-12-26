@@ -486,6 +486,7 @@ describe("property 7: a partial erase", () => {
   it("with the layer gone, keeps every box that is left and the whole text, and says that it is stale", async () => {
     let pieces = 0;
     let untouched = 0;
+    let runningIn = 0;
     const anyTaken = fc.oneof(
       { weight: 3, arbitrary: fc.record({ overlap: fc.constant(true as const), at: fc.double({ min: 0, max: 0.99, noNaN: true }), length: fc.integer({ min: 1, max: 20 }) }) },
       { weight: 1, arbitrary: fc.record({ overlap: fc.constant(false as const), side: fc.constantFrom("before" as const, "after" as const), offset: fc.nat(200), length: fc.integer({ min: 1, max: 20 }) }) }
@@ -495,10 +496,12 @@ describe("property 7: a partial erase", () => {
         const rig = setup(pdfLines(TEXT), { selectionMode: "host", interceptErase: true });
         const { text } = rig.controller.getIndex();
         const [start, end] = rangeOf(text, marked);
+        // An erase that overlaps may begin before the markup and run into it.
+        const first = Math.max(0, start - (taken.length - 1));
         const [from, to] =
           start < end
             ? taken.overlap
-              ? rangeOf(text, { from: start + Math.floor(taken.at * (end - start)), length: taken.length })
+              ? rangeOf(text, { from: first + Math.floor(taken.at * (end - first)), length: taken.length })
               : (() => {
                   const beforeRoom = start;
                   const afterRoom = text.length - end;
@@ -540,6 +543,7 @@ describe("property 7: a partial erase", () => {
             const added = rig.transactions[1]!.patches.filter((patch) => !patch.before);
             expect(added.map(({ splitFromId }) => splitFromId)).toEqual(left.slice(1).map(() => before!.id));
             pieces += left.length;
+            if (from < start) runningIn++;
           }
         }
         rig.controller.destroy();
@@ -549,6 +553,7 @@ describe("property 7: a partial erase", () => {
     );
     expect(pieces).toBeGreaterThan(20);
     expect(untouched).toBeGreaterThan(0);
+    expect(runningIn).toBeGreaterThan(0);
   });
 });
 
