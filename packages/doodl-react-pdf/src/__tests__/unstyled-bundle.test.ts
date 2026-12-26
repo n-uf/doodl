@@ -16,7 +16,7 @@ import { promisify } from "node:util";
 import { build as buildPackage, type Options } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import manifest from "../../package.json";
-import tsupConfig from "../../tsup.config";
+import tsupConfig, { copyStylesheet } from "../../tsup.config";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -61,7 +61,7 @@ beforeAll(async () => {
     silent: true,
     outDir,
     async onSuccess() {
-      await cp(path.join(root, "src/styles/text-layer.css"), path.join(outDir, "text-layer.css"));
+      copyStylesheet(outDir);
     },
   });
 }, 60_000);
