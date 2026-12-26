@@ -5,6 +5,15 @@ import { defineConfig } from "tsup";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * The text-layer stylesheet is a public subpath export (`@n-uf/doodl-react-pdf/styles.css`, and
+ * `/styles/text-layer.css`): copies it to `outDir`, which the build calls with `dist/`.
+ */
+export function copyStylesheet(outDir: string): void {
+  mkdirSync(outDir, { recursive: true });
+  copyFileSync(join(root, "src/styles/text-layer.css"), join(outDir, "text-layer.css"));
+}
+
 export default defineConfig({
   entry: {
     index: "index.ts",
@@ -49,14 +58,7 @@ export default defineConfig({
       },
     },
   ],
-  // The text-layer stylesheet is a public subpath export
-  // (`@n-uf/doodl-react-pdf/styles.css`, and `/styles/text-layer.css`).
   async onSuccess() {
-    const destDir = join(root, "dist");
-    mkdirSync(destDir, { recursive: true });
-    copyFileSync(
-      join(root, "src/styles/text-layer.css"),
-      join(destDir, "text-layer.css")
-    );
+    copyStylesheet(join(root, "dist"));
   },
 });
