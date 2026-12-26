@@ -65,7 +65,7 @@ async function receive(card) {
 /** @param back the card that this one answers: it is clipped to it, and goes along in the link */
 async function make(back) {
   const theirs = back && cards.some(({ value }) => value === back.card) ? { card: back.card, paper: back.paper, name: back.name, things: back.things } : undefined; let to = theirs;
-  const KEY = `doodl-cards:${location.pathname}${theirs ? ":back" : ""}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), clear = $("clear"), reset = $("reset"), south = $("south");
+  const KEY = `doodl-cards:${location.pathname}${theirs ? ":back" : ""}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), redo = $("redo"), clear = $("clear"), south = $("south");
   /** What was made here before, so that a reload loses nothing: the card, the wish, and each card's picture as in a link. The signature is one for both pages. */
   const stored = (key = KEY) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } }; // (nothing is kept, or it cannot be read)
   /** (An answer is kept for as long as it is the same card that is answered.) */
@@ -170,8 +170,8 @@ async function make(back) {
   /** The state of the buttons, the hint and the shelf after every change. */
   const minis = new Map(cards.map((input) => [input.value, { canvas: input.closest(".pick").querySelector("canvas"), svg: input.closest(".pick").querySelector("svg"), shown: undefined }]));
   function state() {
-    const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); clear.disabled = !shapes.length; hint.toggleAttribute("data-off", shapes.length > 0 || drawing.size > 0);
-    reset.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
+    const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); redo.disabled = !doc.canRedo(card.value); hint.toggleAttribute("data-off", shapes.length > 0 || drawing.size > 0);
+    clear.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
     ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i))));
     for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } tint(mini.svg, papers.get(id)); }
   }
@@ -197,21 +197,21 @@ async function make(back) {
 
   const isTyping = () => /^(input|textarea)$/.test(document.activeElement?.localName ?? "") && !["radio", "checkbox"].includes(document.activeElement.type);
   undo.addEventListener("click", () => { settle(); doc.undo(card.value); });
+  redo.addEventListener("click", () => { settle(); doc.redo(card.value); });
   function crumple(label) {
-    settle(); if (!doc.getPageSnapshot(card.value).length) return;
     doc.clearSelection(); view.renderNow(); const gone = inkNow(); gone.className = "leaving"; picture.append(gone); // (what was on the card is crumpled up, and thrown away)
     doc.transact(label, (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" });
     gone.animate([{ opacity: 1 }, { scale: "0.5 0.62", rotate: "-14deg", opacity: 1, offset: 0.45 }, { scale: 0.12, rotate: "70deg", opacity: 0 }], { duration: calm ? 0 : 420, easing: "cubic-bezier(.5,0,.7,.4)" }).finished.finally(() => gone.remove());
   }
-  clear.addEventListener("click", () => crumple("Start over"));
-  /* Reset: the card as it was on the shelf, with its own paper and its first wish. The signature stays, as it is on every card. It can be taken back for as long as the line below says so. */
-  reset.addEventListener("click", () => {
-    fold(); settle(); const id = card.value, shapes = doc.getPageSnapshot(id), paper = papers.get(id), wish = words.value;
-    crumple("Reset"); if (paper) repaper(0); if (wish !== firstWish()) pickWish(firstWish());
-    say("The card is new again.", { label: "Bring mine back", act() {
-      hush(); if (shapes.length) doc.transact("Bring it back", (tx) => { for (const shape of shapes) if (!tx.get(shape.id)) tx.add(id, shape); }, { origin: "user" });
-      if (paper) repaper(paper); if (wish !== words.value) pickWish(wish);
-    } });
+  /* The bin is the one thing that takes something away. First the drawing, which undo brings back; then, by the line below or by another press, the wish and the paper: the card is as it was on the shelf. The signature stays, as it is on every card. */
+  function renew() {
+    const paper = papers.get(card.value), wish = words.value; if (paper) repaper(0); if (wish !== firstWish()) pickWish(firstWish());
+    say("The card is new again.", { label: "Bring mine back", act() { hush(); if (paper) repaper(paper); if (wish !== words.value) pickWish(wish); } });
+  }
+  clear.addEventListener("click", () => {
+    fold(); settle(); if (!doc.getPageSnapshot(card.value).length) return renew();
+    crumple("Start over"); hush(); const isRepapered = !!papers.get(card.value), isReworded = words.value !== firstWish();
+    if (isRepapered || isReworded) say("The drawing is gone.", { label: `Reset the ${isRepapered && isReworded ? "rest" : isReworded ? "wish" : "paper"} too`, act: renew });
   });
   addEventListener("keydown", (e) => {
     if (isTyping() || opened || root.classList.contains("got")) return; // (under an open sheet nothing changes)
