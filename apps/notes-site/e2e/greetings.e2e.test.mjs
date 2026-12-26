@@ -121,9 +121,9 @@ for (const greeting of GREETINGS) {
       await stick(page, "Star"); await same("a sticker"); await letter(page, "Hey"); await same("a text");
       await page.click("#sign"); await same("the signature's field"); await page.fill("#name", "Mia"); await page.click("#signing .go"); await same("a signature");
       await copy(page); await same("the link");
-      await page.click("#undo"); await same("undo");
+      await page.click("#undo"); await same("undo"); await page.click("#redo"); await same("redo");
       await take(page, "Move and change"); await same("the hand"); await page.click("#idle"); await same("the ideas"); await page.locator(".idea").first().click(); await same("an idea"); await page.keyboard.press("Escape");
-      await page.click("#reset"); await same("a reset"); await page.locator("#said button").click(); await same("the way back from it");
+      await page.click("#clear"); await same("the bin"); await page.locator("#said button").click(); await same("a reset"); await page.locator("#said button").click(); await same("the way back from it");
       await context.close();
     }
   });
@@ -588,16 +588,32 @@ for (const greeting of GREETINGS) {
     }
   });
 
-  test(`${path}: a card is reset to what it was on the shelf, and that can be taken back`, async () => {
-    const { context, page, errors } = await open(path), reset = page.getByRole("button", { name: "Reset the card" }), plain = cards.at(-1); assert.equal(await reset.isDisabled(), true, "there is nothing to reset yet");
-    await pick(page, plain.id); await page.locator('.paper[title="Snow"]').click(); assert.equal(await reset.isDisabled(), false); await take(page, "Red"); await draw(page, [200, 200], [500, 200]); await stick(page, "Star"); await page.fill("#words", "Mine"); await page.click("#sign"); await page.fill("#name", "Mia"); await page.click("#signing .go");
-    const before = await cardOf(page); await reset.click(); await settle(page); let now = await cardOf(page); assert.deepEqual([now.things, now.paper, now.words, now.name], [[], 0, wishes[0], "Mia"], "the signature stays"); assert.equal(await reset.isDisabled(), true);
-    await page.getByRole("button", { name: "Undo" }).click(); await page.click("#clear"); await page.fill("#words", "Mine"); await reset.click(); await page.getByRole("button", { name: "Bring mine back" }).waitFor();
-    await pick(page, first.id); assert.equal(await page.getByRole("button", { name: "Bring mine back" }).count(), 0, "the offer was for that card"); await pick(page, plain.id);
-    await page.locator('.paper[title="Snow"]').click(); await draw(page, [200, 200], [500, 200]); await stick(page, "Star"); await page.fill("#words", "Mine"); const again = await cardOf(page); assert.equal(again.things.length, before.things.length);
-    await reset.click(); await page.getByRole("button", { name: "Bring mine back" }).click(); await settle(page); now = await cardOf(page); assert.deepEqual(now, again);
+  test(`${path}: the bin takes the drawing, then the wish and the paper, and all of it can be taken back`, async () => {
+    const { context, page, errors } = await open(path), bin = page.getByRole("button", { name: "Start over" }), offer = (name) => page.locator("#said").getByRole("button", { name }), plain = cards.at(-1); assert.equal(await bin.isDisabled(), true, "there is nothing to throw away yet");
+    await pick(page, plain.id); await page.locator('.paper[title="Snow"]').click(); assert.equal(await bin.isDisabled(), false); await take(page, "Red"); await draw(page, [200, 200], [500, 200]); await stick(page, "Star"); await page.fill("#words", "Mine"); await page.click("#sign"); await page.fill("#name", "Mia"); await page.click("#signing .go");
+    // One press costs the drawing alone, and undo has it.
+    const before = await cardOf(page); await bin.click(); await settle(page); assert.deepEqual(await cardOf(page), { ...before, things: [] }); await page.click("#undo"); await settle(page); assert.deepEqual(await cardOf(page), before);
+    // The rest goes when one says so, but not the signature.
+    await bin.click(); await offer("Reset the rest too").click(); await settle(page); let now = await cardOf(page); assert.deepEqual([now.things, now.paper, now.words, now.name], [[], 0, wishes[0], "Mia"], "the signature stays"); assert.equal(await bin.isDisabled(), true);
+    await page.fill("#words", "Mine"); await bin.click(); assert.equal(await page.inputValue("#words"), wishes[0], "with nothing drawn it is the first press"); await offer("Bring mine back").click(); assert.equal(await page.inputValue("#words"), "Mine");
+    await bin.click(); await offer("Bring mine back").waitFor(); await pick(page, first.id); assert.equal(await offer("Bring mine back").count(), 0, "the offer was for that card");
+    // A card with its own wish and paper has nothing more to reset.
+    await draw(page, [200, 200], [500, 200]); await bin.click(); await settle(page); assert.equal(await page.locator("#said button").count(), 0); now = await cardOf(page); assert.deepEqual(now.things, []);
     assert.deepEqual(errors, []); await context.close();
   });
+
+  test(`${path}: a step back and forth lie under the thumb, and nothing there takes a card away`, async () => {
+    const { context, page, errors } = await open(path, PHONE), count = async () => { await page.locator("#send").tap(); await page.waitForFunction(() => window.shared.length); return readLink(new URL(await page.evaluate(() => window.shared.pop())).hash).things.length; }, off = () => page.evaluate(() => ["undo", "redo"].map((id) => document.getElementById(id).disabled));
+    assert.deepEqual(await off(), [true, true]);
+    await draw(page, [200, 200], [500, 200]); await draw(page, [200, 400], [500, 400]); assert.deepEqual(await off(), [false, true]);
+    await page.locator("#undo").tap(); await settle(page); assert.deepEqual(await off(), [false, false]); assert.equal(await count(), 1); await page.locator("#redo").tap(); await settle(page); assert.equal(await count(), 2); assert.deepEqual(await off(), [false, true]);
+    assert.deepEqual(await page.locator(".tag button").evaluateAll((all) => all.map(({ id }) => id)), ["pick", "write", "undo", "redo"]);
+    for (const width of [320, 375, 430]) {
+      await page.setViewportSize({ width, height: 812 }); await settle(page);
+      for (const { id, box } of await page.locator(".tag button").evaluateAll((all) => all.map((one) => { const { x, right, width: w, height: h } = one.getBoundingClientRect(); return { id: one.id, box: [x, right, w, h] }; }))) assert.ok(box[0] >= 0 && box[1] <= width && box[2] >= 42 && box[3] >= 44, `${id} at ${width}: ${box}`);
+    }
+    assert.deepEqual(errors, []); await context.close();
+  }, FIREFOX && "Playwright's Firefox has no phone");
 
   test(`${path}: the shelf goes south and back, each card keeps its drawing, and a card from there travels`, async () => {
     const { context, page, errors } = await open(path), south = page.getByRole("switch"), names = () => page.locator(".pick:visible .name").allTextContents(), value = () => page.inputValue("#words");
