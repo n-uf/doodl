@@ -184,13 +184,17 @@ export function mountView<TShape extends BaseShape>(
   let edit: ShapeId | Point | null = null;
   /** A finger release just opened the text editor: cancel its `touchend` so compatibility mouse events do not blur it. */
   let keepEditorFocus = false;
+  /** How many presses there have been. */
+  let presses = 0;
 
   const openEditor = (isTouch = false): void => {
     const target = edit;
     edit = null;
     if (target === null || !options.onEditText) return;
+    const opened = presses;
     options.onEditText(typeof target === "string" ? { shapeId: target } : { point: target });
-    if (isTouch && !isDestroyed) keepEditorFocus = true;
+    // (a press that came while the editor opened is a new one: the focus is its business)
+    if (isTouch && !isDestroyed && opened === presses) keepEditorFocus = true;
   };
 
   /** One for the life of the view; what it says is as it is now. */
@@ -431,6 +435,7 @@ export function mountView<TShape extends BaseShape>(
   };
 
   const onDown = (event: PointerEvent): void => {
+    presses++;
     keepEditorFocus = false;
     const { pointerId: id, pointerType: type } = event;
     const isTouch = type === "touch";

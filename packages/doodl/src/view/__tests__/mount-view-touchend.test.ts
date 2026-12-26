@@ -172,4 +172,57 @@ describe("touchend after opening text editing", () => {
     view.destroy();
     expect(touchEnd(canvas).defaultPrevented).toBe(false);
   });
+
+  it("does not arm again when onEditText sends a new pointerdown before it returns", () => {
+    let other: HTMLCanvasElement | null = null;
+    const onEditText = vi.fn(() => {
+      doc.setTool("plate");
+      send(other!, "pointerdown", 10, 10, { ...touch, pointerId: 6 });
+    });
+    const { doc, canvas } = mount([], { doc: { tools: [selectTool(), plateTool, textTool] }, onEditText });
+    other = canvas;
+    doc.setTool("text");
+
+    send(canvas, "pointerdown", 120, 140, touch);
+    send(canvas, "pointerup", 120, 140, touch);
+    expect(onEditText).toHaveBeenCalledOnce();
+    expect(touchEnd(canvas).defaultPrevented).toBe(false);
+  });
+
+  it("opens nothing and prevents nothing when two fingers overlap", () => {
+    const onEditText = vi.fn();
+    const { doc, canvas } = mount([], { doc: { tools: [selectTool(), plateTool, textTool] }, onEditText });
+    doc.setTool("text");
+    const second = { pointerType: "touch", pointerId: 6, isPrimary: false } as const;
+
+    // The first finger is lifted first, then the second, and the other way round.
+    for (const [lifted, left] of [[touch, second], [second, touch]] as const) {
+      send(canvas, "pointerdown", 120, 140, touch);
+      send(canvas, "pointerdown", 300, 140, second);
+      send(canvas, "pointerup", 120, 140, lifted);
+      expect(touchEnd(canvas).defaultPrevented).toBe(false);
+      send(canvas, "pointerup", 300, 140, left);
+      expect(touchEnd(canvas).defaultPrevented).toBe(false);
+    }
+    expect(onEditText).not.toHaveBeenCalled();
+
+    // The next finger on its own opens the editor again.
+    send(canvas, "pointerdown", 120, 140, touch);
+    send(canvas, "pointerup", 120, 140, touch);
+    expect(onEditText).toHaveBeenCalledOnce();
+    expect(touchEnd(canvas).defaultPrevented).toBe(true);
+  });
+
+  it("drops the edit when pointercancel takes a press that is down", () => {
+    const onEditText = vi.fn();
+    const { doc, canvas } = mount([], { doc: { tools: [selectTool(), plateTool, textTool] }, onEditText });
+    doc.setTool("text");
+
+    send(canvas, "pointerdown", 120, 140, touch);
+    send(canvas, "pointercancel", 120, 140, touch);
+    send(canvas, "pointerup", 120, 140, touch);
+
+    expect(onEditText).not.toHaveBeenCalled();
+    expect(touchEnd(canvas).defaultPrevented).toBe(false);
+  });
 });
