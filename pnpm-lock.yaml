@@ -48,6 +48,9 @@ importers:
       '@n-uf/doodl-notes-live':
         specifier: workspace:*
         version: link:../../packages/doodl-notes-live
+      '@n-uf/phone-sim':
+        specifier: 26.12.7
+        version: 26.12.7(astro@7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(react@19.2.8)
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

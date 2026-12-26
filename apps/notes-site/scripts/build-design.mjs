@@ -65,9 +65,9 @@ async function local() {
   return code;
 }
 
-/** The greeting pages' script, a classic one as the others are. */
-async function greeting() {
-  const made = await build({ entryPoints: [join(design, "greetings/greeting.js")], write: false, bundle: true, minify: true, charset: "utf8", format: "iife", target: "es2022", logLevel: "warning" });
+/** The greeting pages' script, a classic one as the others are; and the phone around the page (`phone.js`), a module that it loads when it is asked for. */
+async function greeting(name, format) {
+  const made = await build({ entryPoints: [join(design, "greetings", name)], write: false, bundle: true, minify: true, charset: "utf8", format, target: "es2022", loader: { ".css": "text" }, logLevel: "warning" });
   return made.outputFiles[0].text;
 }
 
@@ -106,7 +106,8 @@ export async function buildDesign() {
   }
   for (const name of await scripts(join(design, "install"))) await add(`install/${name}`, await minify(join(design, "install", name)));
   // The greeting pages: one script with this workspace's own doodl in it, and their handwriting (OFL.txt lies beside it).
-  await add("greetings/greeting.js", await greeting());
+  await add("greetings/greeting.js", await greeting("greeting.js", "iife"));
+  await add("greetings/phone.js", await greeting("phone.js", "esm"));
   const fonts = join(design, "greetings/fonts");
   for (const name of await readdir(fonts)) if (name.endsWith(".woff2")) await add(`greetings/${name}`, await readFile(join(fonts, name)));
   await writeFile(join(out, "_design/manifest.json"), `${JSON.stringify(manifest, null, 1)}\n`);

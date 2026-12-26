@@ -65,7 +65,7 @@ async function receive(card) {
 /** @param back the card that this one answers: it is clipped to it, and goes along in the link */
 async function make(back) {
   const theirs = back && cards.some(({ value }) => value === back.card) ? { card: back.card, paper: back.paper, name: back.name, things: back.things } : undefined; let to = theirs;
-  const KEY = `doodl-cards:${location.pathname}${theirs ? ":back" : ""}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), clear = $("clear"), reset = $("reset"), south = $("south");
+  const KEY = `doodl-cards:${location.pathname}${theirs ? ":back" : ""}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), redo = $("redo"), clear = $("clear"), south = $("south");
   /** What was made here before, so that a reload loses nothing: the card, the wish, and each card's picture as in a link. The signature is one for both pages. */
   const stored = (key = KEY) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } }; // (nothing is kept, or it cannot be read)
   /** (An answer is kept for as long as it is the same card that is answered.) */
@@ -170,8 +170,8 @@ async function make(back) {
   /** The state of the buttons, the hint and the shelf after every change. */
   const minis = new Map(cards.map((input) => [input.value, { canvas: input.closest(".pick").querySelector("canvas"), svg: input.closest(".pick").querySelector("svg"), shown: undefined }]));
   function state() {
-    const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); clear.disabled = !shapes.length; hint.toggleAttribute("data-off", shapes.length > 0 || drawing.size > 0);
-    reset.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
+    const shapes = doc.getPageSnapshot(card.value); undo.disabled = !doc.canUndo(card.value); redo.disabled = !doc.canRedo(card.value); hint.toggleAttribute("data-off", shapes.length > 0 || drawing.size > 0);
+    clear.disabled = !shapes.length && !papers.get(card.value) && words.value === firstWish();
     ideas.forEach((button, i) => button.setAttribute("aria-pressed", String(isLaid(i))));
     for (const [id, mini] of minis) { const now = doc.getPageSnapshot(id); if (now !== mini.shown) { mini.shown = now; paint(mini.canvas, now); } tint(mini.svg, papers.get(id)); }
   }
@@ -197,24 +197,24 @@ async function make(back) {
 
   const isTyping = () => /^(input|textarea)$/.test(document.activeElement?.localName ?? "") && !["radio", "checkbox"].includes(document.activeElement.type);
   undo.addEventListener("click", () => { settle(); doc.undo(card.value); });
+  redo.addEventListener("click", () => { settle(); doc.redo(card.value); });
   function crumple(label) {
-    settle(); if (!doc.getPageSnapshot(card.value).length) return;
     doc.clearSelection(); view.renderNow(); const gone = inkNow(); gone.className = "leaving"; picture.append(gone); // (what was on the card is crumpled up, and thrown away)
     doc.transact(label, (tx) => { for (const { id } of doc.getPageSnapshot(card.value)) tx.remove(id); }, { origin: "user" });
     gone.animate([{ opacity: 1 }, { scale: "0.5 0.62", rotate: "-14deg", opacity: 1, offset: 0.45 }, { scale: 0.12, rotate: "70deg", opacity: 0 }], { duration: calm ? 0 : 420, easing: "cubic-bezier(.5,0,.7,.4)" }).finished.finally(() => gone.remove());
   }
-  clear.addEventListener("click", () => crumple("Start over"));
-  /* Reset: the card as it was on the shelf, with its own paper and its first wish. The signature stays, as it is on every card. It can be taken back for as long as the line below says so. */
-  reset.addEventListener("click", () => {
-    fold(); settle(); const id = card.value, shapes = doc.getPageSnapshot(id), paper = papers.get(id), wish = words.value;
-    crumple("Reset"); if (paper) repaper(0); if (wish !== firstWish()) pickWish(firstWish());
-    say("The card is new again.", { label: "Bring mine back", act() {
-      hush(); if (shapes.length) doc.transact("Bring it back", (tx) => { for (const shape of shapes) if (!tx.get(shape.id)) tx.add(id, shape); }, { origin: "user" });
-      if (paper) repaper(paper); if (wish !== words.value) pickWish(wish);
-    } });
+  /* The bin is the one thing that takes something away. First the drawing, which undo brings back; then, by the line below or by another press, the wish and the paper: the card is as it was on the shelf. The signature stays, as it is on every card. */
+  function renew() {
+    const paper = papers.get(card.value), wish = words.value; if (paper) repaper(0); if (wish !== firstWish()) pickWish(firstWish());
+    say("The card is new again.", { label: "Bring mine back", act() { hush(); if (paper) repaper(paper); if (wish !== words.value) pickWish(wish); } });
+  }
+  clear.addEventListener("click", () => {
+    fold(); settle(); if (!doc.getPageSnapshot(card.value).length) return renew();
+    crumple("Start over"); hush(); const isRepapered = !!papers.get(card.value), isReworded = words.value !== firstWish();
+    if (isRepapered || isReworded) say("The drawing is gone.", { label: `Reset the ${isRepapered && isReworded ? "rest" : isReworded ? "wish" : "paper"} too`, act: renew });
   });
   addEventListener("keydown", (e) => {
-    if (isTyping() || opened || root.classList.contains("got")) return; // (under an open sheet nothing changes)
+    if (isTyping() || opened || root.matches(".got, .phoned")) return; // (under an open sheet nothing changes, and beside the phone neither)
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") { e.preventDefault(); settle(); if (e.shiftKey) doc.redo(card.value); else doc.undo(card.value); }
     else if (!(e.key.startsWith("Arrow") && document.activeElement?.type === "radio") && inHand.key(e)) e.preventDefault(); // (the arrows choose among the pens there)
   });
@@ -275,7 +275,8 @@ async function make(back) {
   const isBeside = (e) => opened && !sheetOf(opened).contains(e.target) && !openers.some((opener) => opener.contains(e.target));
   addEventListener("pointerdown", (e) => { if (!isBeside(e)) return; fold(); if (e.target === canvas) e.stopPropagation(); }, true);
   addEventListener("focusin", (e) => { if (isBeside(e)) fold(); });
-  addEventListener("keydown", (e) => { if (e.key === "Escape") { if (opened) fold(true); else doc.clearSelection(); } });
+  // (A key that was of use here is marked so: on the phone the next Escape puts the phone away.)
+  addEventListener("keydown", (e) => { if (e.key !== "Escape" || !(opened || doc.getSelection().ids.length)) return; e.preventDefault(); if (opened) fold(true); else doc.clearSelection(); });
   for (const sheet of [$("wishes"), $("stickers"), $("ideas")]) sheet.addEventListener("keydown", (e) => {
     const across = sheet.id === "stickers" ? 5 : 1, by = { ArrowDown: across, ArrowUp: -across, ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by) return;
     const seen = [...sheet.querySelectorAll("button")].filter(isSeen); e.preventDefault(); seen[(seen.indexOf(document.activeElement) + by + seen.length) % seen.length].focus();
@@ -359,9 +360,73 @@ async function make(back) {
   for (const button of all("[data-send]")) button.addEventListener("click", () => send(button));
   toFilm = current;
 
+  /* ---------- the same page on a phone (phone.js), in a window that has the room. It is the same card there and here: the two pages hand it to each other, all of it, and not by way of what the browser keeps, which may be full. ---------- */
+  const phoner = $("phone"), foot = document.querySelector("footer"), roomy = matchMedia("(min-width: 1020px) and (min-aspect-ratio: 11 / 10) and (hover: hover) and (pointer: fine)");
+  /** Text, so that nothing of one page stays in the other; to a thousandth of a unit, so that what goes there and back is the same. */
+  const written = (it) => JSON.stringify(it, (_, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v));
+  /** Everything that lies on this desk. */
+  const take = () => (settle(), written({ card: card.value, warm: isWarm(), words: words.value, signature, isClipped: !!to, pictures: cards.map(({ value: id }) => ({ id, paper: papers.get(id), things: things(id) })) }));
+  /** Lay it here as it lies on the other desk. `origin`: "user", and undo takes it back. */
+  async function give(text, origin) {
+    const it = JSON.parse(text); await lettersFor(it.pictures.flatMap((one) => one.things)); settle();
+    for (const { id, paper, things: made } of it.pictures) {
+      if (papers.get(id) !== paper) { papers.set(id, paper); touched.add(`#${id}`); } if (written(things(id)) === written(made)) continue;
+      doc.transact("Drawn on the phone", (tx) => { for (const { id: one } of doc.getPageSnapshot(id)) tx.remove(one); for (const shape of toShapes(made)) tx.add(id, shape); }, { origin });
+    }
+    if (written(signature) !== written(it.signature)) {
+      signature = it.signature; touched.add("signature");
+      signDoc?.transact("Signed on the phone", (tx) => { for (const { id } of signDoc.getPageSnapshot("sign")) tx.remove(id); for (const line of signature.sign) tx.add("sign", toSign(line)); }, { origin: "host" });
+    }
+    if (to && !it.isClipped) { to = undefined; clip(); }
+    climate(it.warm); words.value = it.words; touched.add("card").add("words"); keep(); open(cards.find(({ value }) => value === it.card) ?? card); wrote(); signed();
+  }
+
+  let booth, isTurning = false, tries = 0;
+  /** What is made on the phone: `met` is its page, once that has what lies here. A page that goes, by a link or a reload, leaves what it had. */
+  function meet() {
+    const address = location.pathname + location.hash; let made = take(), met;
+    const isDesk = (page) => !!page?.doodlCards && page.location.pathname + page.location.hash === address;
+    return {
+      address, latest: () => (isDesk(met) ? met.doodlCards.take() : made),
+      onPage(page) {
+        const hand = async () => { if (isDesk(page)) { await page.doodlCards.give(made); met = page; } };
+        if (page.doodlCards) hand(); else page.addEventListener("doodl-cards:ready", hand, { once: true });
+        page.addEventListener("pagehide", () => { if (met !== page) return; made = page.doodlCards.take(); met = undefined; });
+      },
+    };
+  }
+  const slide = (stand, isIn) => { const steps = [{ opacity: 0, translate: "0 60px", rotate: "3deg" }, { opacity: 1, translate: "0 0", rotate: "0deg" }]; return stand.animate(isIn ? steps : steps.reverse(), { duration: calm ? 0 : isIn ? 520 : 280, easing: isIn ? "cubic-bezier(.22,1,.36,1)" : "cubic-bezier(.5,0,.8,.5)", fill: isIn ? "backwards" : "forwards" }).finished.catch(() => {}); };
+  /** The desk and the phone are never both to be used. */
+  const rest = (isResting) => { desk.inert = foot.inert = isResting; };
+  async function takeOut() {
+    const stand = document.createElement("div"); stand.className = "booth"; rest(true); fold(); settle(); doc.clearSelection(); hush();
+    try {
+      const { phone } = await import(`${phoner.dataset.src}${tries ? `?${tries}` : ""}`); // (a browser may remember that an address failed)
+      const { address, latest, onPage } = meet(); desk.after(stand); scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
+      const held = phone(stand, { address, isLight: !!root.querySelector(".new-year"), onPage, onEscape: () => turnPhone(false) }); booth = { stand, latest, destroy: () => held.destroy() }; root.classList.add("phoned");
+    } catch { tries++; stand.remove(); rest(false); return say("The phone could not be loaded. Try it again.", { wrong: true }); }
+    await slide(stand, true);
+  }
+  async function putAway() {
+    const { stand, latest, destroy } = booth, had = stand.contains(document.activeElement); stand.inert = true;
+    try { await give(latest(), "user"); } catch { /* the desk has what it had */ }
+    rest(false); root.classList.remove("phoned"); if (had) (isSeen(phoner) ? phoner : $("send")).focus({ preventScroll: true });
+    await slide(stand, false); booth = undefined; stand.remove(); destroy();
+  }
+  async function turnPhone(on) {
+    if (isTurning || on === !!booth) return; isTurning = true; phoner.setAttribute("aria-checked", String(on));
+    try { await (on ? takeOut() : putAway()); } finally { isTurning = false; phoner.setAttribute("aria-checked", String(!!booth)); }
+    if (on && booth && !roomy.matches) turnPhone(false); // (the window became small meanwhile)
+  }
+  phoner.addEventListener("click", () => turnPhone(!booth));
+  roomy.addEventListener("change", () => { if (!roomy.matches) turnPhone(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && booth) turnPhone(false); });
+
   open(card); wrote(); signed(); document.fonts.ready.then(() => { fit(words, words.value); signed(); });
   if (card !== cards[0]) card.closest(".pick").scrollIntoView({ block: "nearest", inline: "center" });
   root.classList.add("ready");
+  // (For the page around the phone, when this is the one on it. Until all of it is laid here, nothing can be made that would be lost.)
+  window.doodlCards = { take, async give(text) { desk.inert = true; try { await give(text, "host"); } finally { desk.inert = false; } } }; dispatchEvent(new Event("doodl-cards:ready"));
 }
 
 /* ---------- which of the two ---------- */
