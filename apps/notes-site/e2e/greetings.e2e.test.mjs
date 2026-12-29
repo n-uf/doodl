@@ -200,10 +200,12 @@ for (const greeting of GREETINGS) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" }), page = await context.newPage(); await page.clock.setFixedTime(new Date(`2026-${day}T12:00:00`)); await page.goto(site.url + path); await ready(page);
       const way = page.locator(`header a[href="${other.path}"]`), says = greeting.over && isOver ? `${greeting.over.says} ${greeting.over.label}` : other.label; assert.equal(await way.innerText(), says, day);
       // On a phone the switch is beside it.
-      for (const width of [819, 700, 640, 460, 440, 390, 375, 320]) {
+      for (const width of [1019, 820, 640, 500, 499, 461, 440, 410, 409, 390, 375, 360, 351, 350, 320]) {
         await page.setViewportSize({ width, height: 800 }); await settle(page); assert.equal(await way.innerText(), other.label);
         const [brand, south, to] = await Promise.all([page.locator(".brand"), page.locator("#south"), greeting.over && isOver ? way.locator("b.tight") : way].map((one) => one.boundingBox())); assert.ok(brand.x + brand.width <= south.x && south.x + south.width <= to.x && to.x + to.width <= width, `${day} at ${width}: ${JSON.stringify([brand, south, to])}`);
       }
+      // Whoever gets a card then hears nothing of it.
+      if (isOver) for (const address of [path, sentPath(path)]) { await page.goto("about:blank"); await page.goto(site.url + writeLink({ card: first.id, things: [] }, address).url); await ready(page); assert.equal(await page.locator("header").isVisible(), false); }
       await context.close();
     }
   });
@@ -350,7 +352,7 @@ for (const greeting of GREETINGS) {
     await page.evaluate(() => { const b = document.getElementById("preview"); b.click(); b.click(); }); await page.waitForFunction(() => document.documentElement.classList.contains("preview")); await page.waitForTimeout(900);
     await page.evaluate(() => { const b = document.getElementById("back"); b.click(); b.click(); }); await page.waitForFunction(() => document.documentElement.classList.contains("make"));
     // Nothing of it goes on: the desk is as it was, and the signature is the maker's.
-    await page.waitForTimeout(3500); assert.deepEqual(await page.evaluate(() => [document.documentElement.className.split(" ").sort().join(" "), document.querySelectorAll("[data-wait], .bit").length, document.getElementById("by").textContent]), ["js make ready", 0, "Mia"]);
+    await page.waitForTimeout(3500); assert.deepEqual(await page.evaluate(() => [document.documentElement.className.split(" ").filter((one) => one !== "late").sort().join(" "), document.querySelectorAll("[data-wait], .bit").length, document.getElementById("by").textContent]), ["js make ready", 0, "Mia"]);
     await page.click("#preview"); await page.waitForFunction(() => document.documentElement.matches(".preview.done"), null, { timeout: 15_000 });
     await page.click("#again"); await page.waitForFunction(() => !document.documentElement.classList.contains("done")); await page.waitForFunction(() => document.documentElement.matches(".preview.done"), null, { timeout: 15_000 });
     await page.setViewportSize({ width: 320, height: 640 }); await page.evaluate(() => { window.noClipboard = true; }); await page.locator(".if-preview [data-send]").click(); await page.locator("#said[data-wrong] a").waitFor();

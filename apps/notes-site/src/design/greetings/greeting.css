@@ -165,12 +165,13 @@ footer { grid-row: 3; padding: 0 0 16px; font-size: 13.5px; }
   /* (Here the title is one line, and the switch goes up to the head of the page, a finger's width over the cards.) */
   .words { position: static; } h1 br { display: none; } .south { left: 50%; right: auto; top: 12px; translate: -50% 0; }
   .brand { font-size: 16.5px; } .south { gap: 7px; padding: 0 6px; font-size: 15.5px; } .slide { width: 56px; height: 32px; } .slide svg { width: 18px; height: 18px; } .slide i { width: 26px; height: 26px; } .warm .slide i { translate: 24px 0; } header { font-size: 14px; gap: 6px; } header a { white-space: nowrap; }
+  .way .roomy { display: none; } .way .tight { display: inline; margin: 0; padding: 7px 10px; } /* (beside the switch there is room for the short words) */
   .handy button { width: 42px; height: 42px; } .idea .name { font-size: 12.5px; }
   .acts, .said { width: min(100%, 460px); margin-inline: auto; } .acts { justify-content: center; } .do { font-size: 19px; } .acts .do { padding: 0 14px; } .preview .acts .do.main { flex: 0 1 260px; } .said { font-size: 16px; }
 }
-/* (The switch stands in the middle of the head there: without its words the way to the other page has room beside it.) */
-@media (max-width: 819px) { .way .roomy { display: none; } .way .tight { display: inline; margin: 0; padding: 7px 10px; } }
-@media (max-width: 460px) { .late .says { display: none; } } @media (max-width: 350px) { .way .tight { padding: 7px 6px; font-size: 12.5px; letter-spacing: -0.01em; } }
+/* (And on a phone, when the way to the other page stands out, the switch goes without its words. Widths with room for the wider letters of other systems.) */
+@media (max-width: 499px) { .late .says { display: none; } } @media (max-width: 409px) { .way .tight { padding: 7px 7px; font-size: 13px; } }
+@media (max-width: 350px) { .way .tight { padding: 7px 5px; font-size: 12px; } .late .south { translate: calc(-50% - 7px) 0; } }
 @media (max-width: 440px) { .preview .gif svg { display: none; } .do { font-size: 17.5px; } .acts .do { padding: 0 11px; } .preview .do { font-size: 17px; } }
 @media (max-width: 389px) { .says { display: none; } .acts .do { padding: 0 10px; } .preview .do { font-size: 16.5px; } .preview .acts .do { padding: 0 9px; } }
 @media (max-width: 350px) { .tag button { gap: 5px; padding: 0 10px 0 7px; font-size: 14px; } .tag .step { width: 42px; } .wish { padding: 5px 10px; font-size: 15px; } .sizes { width: 81px; } .size::after { width: 27px; height: 27px; } .tool { width: 35px; } .tile { width: 40px; height: 42px; } .stick { scale: 0.9; } .paper { width: 28px; } .handy button { width: 40px; } .ideas { gap: 1px; padding-inline: 4px; } .idea .name { font-size: 11.5px; } .do { font-size: 16px; } .acts .do { padding: 0 8px; } .gif svg, .one svg { display: none; } .said { padding: 0 8px; font-size: 15px; } .preview .do { font-size: 15px; } .preview .acts { gap: 6px; } .preview .acts .do { padding: 0 5px; } }
