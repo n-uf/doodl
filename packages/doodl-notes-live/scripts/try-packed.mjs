@@ -377,7 +377,7 @@ for (const engine of engines) {
     await dock(page);
     await draw(page, "From a CDN");
     const link = await page.evaluate(() => window.doodlNotes.getLink());
-    must(/#doodl=[\w-]+$/.test(link ?? ""), `no share link: ${link}`);
+    must(/#doodl=[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(link ?? ""), `no share link: ${link}`);
     must((await page.evaluate(() => window.doodlNotes.getBrief())).includes("> From a CDN"), "the comment is not in the brief");
     must(errors.length === 0, errors.join("\n"));
     await close();
