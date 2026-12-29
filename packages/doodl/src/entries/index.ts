@@ -9,6 +9,7 @@ export { createSchema } from "../kernel/schema";
 export { ANNOTATION_STYLE, DEFAULT_STYLE, HIGHLIGHT_STYLE, REDACT_HIGHLIGHT_STYLE, REDACT_ZONE_STYLE } from "../kernel/styles";
 export { isSame } from "../kernel/transaction";
 export { transformBox } from "../shapes/common/box-geometry";
+export { transformBoxConstrained } from "../shapes/common/transform-box-constrained";
 export { createDoodl } from "../view/create-doodl";
 export { getHandleCursor, hitTestHandle } from "../view/handles";
 export { mountView } from "../view/mount-view";
@@ -36,6 +37,7 @@ export type {
   PageSnapshot,
   PageView,
   PageViewOptions,
+  PaintOrder,
   Point,
   RenderConfig,
   Schema,
@@ -56,3 +58,4 @@ export type {
   ToolPointerEvent,
   TransformOp,
 } from "../contracts";
+export type { BoxTransformConstraints } from "../shapes/common/transform-box-constrained";

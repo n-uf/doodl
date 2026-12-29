@@ -32,10 +32,12 @@ value resolveBehavior
 value rotatePoint
 value selectTool
 value transformBox
+value transformBoxConstrained
 value unionBounds
 type BaseShape
 type Bounds
 type BoundsPolicy
+type BoxTransformConstraints
 type CursorDescriptor
 type CursorName
 type DocumentOptions
@@ -53,6 +55,7 @@ type PageId
 type PageSnapshot
 type PageView
 type PageViewOptions
+type PaintOrder
 type Point
 type RenderConfig
 type Schema
@@ -77,6 +80,7 @@ type TransformOp
 value arrowTool
 value createEllipse
 value createFreehand
+value createFreehandTool
 value createInkBrackets
 value createLine
 value createPolygon
@@ -107,6 +111,7 @@ value textShape
 value textTool
 type EllipseShape
 type FreehandShape
+type FreehandToolOptions
 type LineShape
 type OrganicMarkerSettings
 type PolygonShape

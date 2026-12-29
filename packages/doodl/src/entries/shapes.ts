@@ -14,6 +14,7 @@ export { simplifyPath } from "../shapes/simplify-path";
 export { createText, textShape } from "../shapes/text";
 export { createTextMarkup, textMarkupShape } from "../shapes/text-markup";
 export { arrowTool } from "../shapes/tools/arrow-tool";
+export { createFreehandTool } from "../shapes/tools/create-freehand-tool";
 export { ellipseTool } from "../shapes/tools/ellipse-tool";
 export { eraserTool } from "../shapes/tools/eraser-tool";
 export { freehandTool } from "../shapes/tools/freehand-tool";
@@ -25,3 +26,4 @@ export { textTool } from "../shapes/tools/text-tool";
 
 export type { EllipseShape, FreehandShape, LineShape, PolygonShape, RectShape, TextMarkupShape, TextShape } from "../contracts";
 export type { OrganicMarkerSettings } from "../shapes/organic-marker";
+export type { FreehandToolOptions } from "../shapes/tools/create-freehand-tool";
