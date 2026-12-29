@@ -41,6 +41,11 @@ card: an entry in `greetings.ts`, its twin, a picture of 1000 x 1000 with its hi
 `scripts/greeting-samples.mjs`, and `node scripts/render-assets.mjs greetings`. No page names a year; only the New Year share picture does, by the 7
 that is drawn in `greeting-samples.mjs`.
 
+A card that was sent is opened at `/christmas/card/` or `/new-year/card/`: the same page with a head of its own, as a chat asks
+for the page without the fragment and would show the friend an invitation to draw. Cards sent before 30 December 2026 have the
+desk's address, and open there for good. Their pictures: `node scripts/render-assets.mjs sent`. From 26 December to 10 January
+the Christmas desk says that Christmas is over and points to the New Year one (`over` in `greetings.ts`).
+
 `#doodl=…` on `/christmas/` and `/new-year/` is a link of their first day, 24 December 2026, when one drew with doodl-notes
 itself; the page loads the tool for it. The `old` parts of `greeting.js`, `Greeting.astro` and `greeting.css` can go once
 nobody opens those.

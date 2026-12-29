@@ -32,9 +32,19 @@ export interface Greeting {
   south: { cards: readonly GreetingCard[]; wishes: readonly [string, ...string[]]; stickers: readonly string[] };
   /** the way to the other page */
   other: { path: string; label: string };
+  /** When this holiday is over, the way to the other page says so. Days are month * 100 + day, both included; `from` may lie before the turn of the year. */
+  over?: { from: number; to: number; says: string; label: string };
   /** the share card, public/og-*.png (scripts/render-assets.mjs greetings). Raise `?v=` when it changes. */
-  image: { url: string; width: number; height: number; alt: string };
+  image: ShareCard;
+  /**
+   * How a card that was sent looks in a chat. Its address is `sentPath(path)`: a chat asks for the page without the
+   * fragment, so it never sees the card, and would show the friend an invitation to draw one.
+   */
+  sent: { title: string; description: string; image: ShareCard };
 }
+export interface ShareCard { url: string; width: number; height: number; alt: string }
+/** Where a card that was sent is opened. (Up to 29 December 2026 that was the desk's own address, which opens it for good.) */
+export const sentPath = (path: string) => `${path}card/`;
 
 export const CHRISTMAS: Greeting = {
   path: "/christmas/",
@@ -77,7 +87,13 @@ export const CHRISTMAS: Greeting = {
     stickers: ["eyes", "santa", "shades", "cowboy", "sun", "drink", "crab", "moustache", "star", "heart"],
   },
   other: { path: "/new-year/", label: "New Year cards" },
+  over: { from: 1226, to: 110, says: "Christmas is over.", label: "Draw a New Year card" },
   image: { url: `${SITE_URL}/og-christmas.png?v=3`, width: 1200, height: 630, alt: "Three paper Christmas cards that somebody has drawn on: a tree with a star, a snowman with a face and a hat, a reindeer with antlers" },
+  sent: {
+    title: "A Christmas card for you",
+    description: "Somebody drew on it by hand. Open it and watch it being drawn.",
+    image: { url: `${SITE_URL}/og-christmas-card.png`, width: 1200, height: 630, alt: "A paper card on a red desk. Its picture lies under snow, and a hand is about to wipe it off." },
+  },
 };
 
 export const NEW_YEAR: Greeting = {
@@ -122,6 +138,11 @@ export const NEW_YEAR: Greeting = {
   },
   other: { path: "/christmas/", label: "Christmas cards" },
   image: { url: `${SITE_URL}/og-new-year.png?v=3`, width: 1200, height: 630, alt: "Three paper New Year cards that somebody has drawn on: a town with fireworks, the year with a 7 drawn at its end, a cat with a party hat" },
+  sent: {
+    title: "A New Year card for you",
+    description: "Somebody drew on it by hand. Open it and watch it being drawn.",
+    image: { url: `${SITE_URL}/og-new-year-card.png`, width: 1200, height: 630, alt: "A paper card on a yellow desk. Its picture lies under gold, and a hand is about to scratch it off." },
+  },
 };
 
 export const GREETINGS: readonly Greeting[] = [CHRISTMAS, NEW_YEAR];

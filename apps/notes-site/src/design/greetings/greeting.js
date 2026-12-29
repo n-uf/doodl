@@ -14,6 +14,8 @@ import { $, calm, cheer, clip, fall, fit, ink, perform, put, root, show, sign, t
 
 const all = (what) => [...document.querySelectorAll(what)];
 const picture = $("picture"), hint = $("hint"), canvas = $("canvas"), said = $("said"), words = $("words"), finger = !matchMedia("(hover: hover) and (pointer: fine)").matches;
+/** The page has two addresses: its desk, and where a card that was sent is opened, which has a head of its own for the chats. */
+const { desk: DESK, sent: SENT } = document.querySelector(".page").dataset;
 const cards = all('input[name="card"]'), wishes = all(".wish:not(#mine)").map((row) => row.textContent), unsaid = [...said.childNodes];
 
 /** Say it under the card, and to a screen reader, in two lines at most; `link`: the card, to be opened by the words `label`; `act`: what a press on these words does. */
@@ -54,7 +56,7 @@ async function receive(card) {
   document.title = card.name ? `A card from ${card.name}` : "A card for you";
   const input = cards.find(({ value }) => value === card.card) ?? cards[0]; root.classList.toggle("warm", "south" in input.dataset);
   if (!card.whole) say("A part of this card is missing: its link was cut. Ask for all of it.", { wrong: true });
-  await lettersFor([...card.things, ...(card.to?.things ?? [])]); toFilm = () => ({ ...card, card: input.value }); $("reply").href = backTo({ ...card, card: input.value }, location.pathname);
+  await lettersFor([...card.things, ...(card.to?.things ?? [])]); toFilm = () => ({ ...card, card: input.value }); $("reply").href = backTo({ ...card, card: input.value }, DESK);
   const shown = show(card, input, fall);
   $("again").addEventListener("click", () => shown.play(150)); if (calm) return shown.play();
   // First it lies under snow, sand or gold; then it is made before one's eyes.
@@ -65,7 +67,7 @@ async function receive(card) {
 /** @param back the card that this one answers: it is clipped to it, and goes along in the link */
 async function make(back) {
   const theirs = back && cards.some(({ value }) => value === back.card) ? { card: back.card, paper: back.paper, name: back.name, things: back.things } : undefined; let to = theirs;
-  const KEY = `doodl-cards:${location.pathname}${theirs ? ":back" : ""}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), redo = $("redo"), clear = $("clear"), south = $("south");
+  const KEY = `doodl-cards:${DESK}${theirs ? ":back" : ""}`, SIGNATURE = "doodl-cards:signature", undo = $("undo"), redo = $("redo"), clear = $("clear"), south = $("south");
   /** What was made here before, so that a reload loses nothing: the card, the wish, and each card's picture as in a link. The signature is one for both pages. */
   const stored = (key = KEY) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } }; // (nothing is kept, or it cannot be read)
   /** (An answer is kept for as long as it is the same card that is answered.) */
@@ -354,7 +356,7 @@ async function make(back) {
   async function send(button) {
     if (isSharing) return;
     // (Two cards that are full are too much for one link: then the own one goes alone.)
-    const card = current(), page = location.origin + location.pathname, both = writeLink(card, page), { url, fits } = both.fits === "no" && card.to ? writeLink({ ...card, to: undefined }, page) : both;
+    const card = current(), page = location.origin + SENT, both = writeLink(card, page), { url, fits } = both.fits === "no" && card.to ? writeLink({ ...card, to: undefined }, page) : both;
     if (fits === "no") return say("Too much ink for one link. Rub some of it out and try again.", { wrong: true });
     if (finger && navigator.share) {
       isSharing = true;
@@ -379,6 +381,7 @@ if (root.classList.contains("old")) {
   put(cards.find(({ value }) => value === "snow" || value === "violet") ?? cards[0]); $("read").textContent = wishes[0].slice(0, wishes[0].indexOf("!") + 1); root.classList.add("done");
   const tool = document.createElement("script"); tool.src = "/doodl-notes.js"; tool.dataset.theme = "light"; document.body.append(tool);
 } else if (came && !location.hash.startsWith("#back=")) receive(came);
+else if (location.pathname === SENT) location.replace(DESK); // (a link that was cut before the card: there is a desk at least)
 else { root.classList.remove("got"); root.classList.add("make"); make(came); }
 // Another card's link, opened over this one.
 addEventListener("hashchange", () => location.reload());

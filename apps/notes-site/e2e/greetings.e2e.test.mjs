@@ -7,7 +7,7 @@ import { after, before, test as run } from "node:test";
 import * as playwright from "playwright";
 import { SAMPLES } from "../scripts/greeting-samples.mjs";
 import { serveDist } from "../scripts/serve-dist.mjs";
-import { GREETINGS } from "../src/data/greetings.ts";
+import { GREETINGS, sentPath } from "../src/data/greetings.ts";
 import { INKS, MAX_WORDS, PAPERS, readLink, writeLink } from "../src/design/greetings/link.js";
 import { READY } from "../src/design/greetings/ready.js";
 
@@ -154,7 +154,7 @@ for (const greeting of GREETINGS) {
     assert.ok(near(await ink(page, 450, 300), rgb("Red")) && near(await ink(page, 450, 640), rgb("Red")), "it is on the card");
     assert.equal(await page.locator("#hint").evaluate((e) => getComputedStyle(e).opacity), "0", "the hint has gone");
     const link = await copy(page), came = readLink(new URL(link).hash);
-    assert.ok(link.startsWith(`${site.url}${path}#card=${second.id}.`) && link.length < 400, link);
+    assert.ok(link.startsWith(`${site.url}${sentPath(path)}#card=${second.id}.`) && link.length < 400, link);
     assert.deepEqual([came.card, came.words, came.things.length, came.whole], [second.id, "Hugs from Oslo\nand Львів", 2, true]);
     assert.equal(await page.locator("#said a").getAttribute("href"), link);
     assert.deepEqual(errors, []);
@@ -178,6 +178,35 @@ for (const greeting of GREETINGS) {
       assert.ok(card.url().startsWith(`${site.url}${path}#back=${second.id}.`)); assert.equal(await card.locator("#theirs").isVisible(), true);
       assert.deepEqual(there.errors, []);
       await there.context.close();
+    }
+  });
+
+  test(`${path}: a card opens at its own address and at the desk's, and without a card there is the desk`, async () => {
+    const card = { card: second.id, words: "Hello", things: [] }, desk = (page) => page.waitForFunction((at) => location.pathname === at && document.documentElement.matches(".make.ready"), path);
+    for (const address of [path, sentPath(path)]) {
+      const { context, page, errors } = await open(writeLink(card, address).url); assert.equal(await page.locator("#read").innerText(), "Hello"); assert.equal(new URL(page.url()).pathname, address);
+      assert.equal(await page.locator("#reply").evaluate((a) => new URL(a.href).pathname), path, "it is answered on the desk"); assert.deepEqual(errors, []); await context.close();
+    }
+    // What was drawn on the desk is there also for who comes to it by a link that lost its card.
+    const { context, page, errors } = await open(path); await pick(page, second.id); await draw(page, [300, 300], [600, 300]); await page.waitForTimeout(400);
+    for (const lost of ["", "#card=", "#card=nothing"]) { await page.goto("about:blank"); await page.goto(site.url + sentPath(path) + lost); await desk(page); assert.equal((await cardOf(page)).things.length, 1, lost || "no card"); }
+    // An answer finds its desk there too.
+    await page.goto("about:blank"); await page.goto(site.url + writeLink(card, sentPath(path)).url.replace("#card=", "#back=")); await desk(page); assert.equal(await page.locator("#theirs").isVisible(), true);
+    assert.deepEqual(errors, []); await context.close();
+  });
+
+  test(`${path}: when the holiday is over, the way to the other page says so`, async () => {
+    for (const [day, isOver] of [["12-25", false], ["12-26", true], ["12-31", true], ["01-10", true], ["01-11", false], ["07-01", false]]) {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" }), page = await context.newPage(); await page.clock.setFixedTime(new Date(`2026-${day}T12:00:00`)); await page.goto(site.url + path); await ready(page);
+      const way = page.locator(`header a[href="${other.path}"]`), says = greeting.over && isOver ? `${greeting.over.says} ${greeting.over.label}` : other.label; assert.equal(await way.innerText(), says, day);
+      // On a phone the switch is beside it.
+      for (const width of [1019, 820, 640, 500, 499, 461, 440, 410, 409, 390, 375, 360, 351, 350, 320]) {
+        await page.setViewportSize({ width, height: 800 }); await settle(page); assert.equal(await way.innerText(), other.label);
+        const [brand, south, to] = await Promise.all([page.locator(".brand"), page.locator("#south"), greeting.over && isOver ? way.locator("b.tight") : way].map((one) => one.boundingBox())); assert.ok(brand.x + brand.width <= south.x && south.x + south.width <= to.x && to.x + to.width <= width, `${day} at ${width}: ${JSON.stringify([brand, south, to])}`);
+      }
+      // Whoever gets a card then hears nothing of it.
+      if (isOver) for (const address of [path, sentPath(path)]) { await page.goto("about:blank"); await page.goto(site.url + writeLink({ card: first.id, things: [] }, address).url); await ready(page); assert.equal(await page.locator("header").isVisible(), false); }
+      await context.close();
     }
   });
 
@@ -323,7 +352,7 @@ for (const greeting of GREETINGS) {
     await page.evaluate(() => { const b = document.getElementById("preview"); b.click(); b.click(); }); await page.waitForFunction(() => document.documentElement.classList.contains("preview")); await page.waitForTimeout(900);
     await page.evaluate(() => { const b = document.getElementById("back"); b.click(); b.click(); }); await page.waitForFunction(() => document.documentElement.classList.contains("make"));
     // Nothing of it goes on: the desk is as it was, and the signature is the maker's.
-    await page.waitForTimeout(3500); assert.deepEqual(await page.evaluate(() => [document.documentElement.className.split(" ").sort().join(" "), document.querySelectorAll("[data-wait], .bit").length, document.getElementById("by").textContent]), ["js make ready", 0, "Mia"]);
+    await page.waitForTimeout(3500); assert.deepEqual(await page.evaluate(() => [document.documentElement.className.split(" ").filter((one) => one !== "late").sort().join(" "), document.querySelectorAll("[data-wait], .bit").length, document.getElementById("by").textContent]), ["js make ready", 0, "Mia"]);
     await page.click("#preview"); await page.waitForFunction(() => document.documentElement.matches(".preview.done"), null, { timeout: 15_000 });
     await page.click("#again"); await page.waitForFunction(() => !document.documentElement.classList.contains("done")); await page.waitForFunction(() => document.documentElement.matches(".preview.done"), null, { timeout: 15_000 });
     await page.setViewportSize({ width: 320, height: 640 }); await page.evaluate(() => { window.noClipboard = true; }); await page.locator(".if-preview [data-send]").click(); await page.locator("#said[data-wrong] a").waitFor();

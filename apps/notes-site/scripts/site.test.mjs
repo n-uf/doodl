@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { HOME_FAQ } from "../src/data/faq.ts";
-import { GREETINGS } from "../src/data/greetings.ts";
+import { GREETINGS, sentPath } from "../src/data/greetings.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
 import { INKS, MAX_WORDS, PAPERS, RUN, SIZES, backTo, readLink, writeLink } from "../src/design/greetings/link.js";
@@ -29,7 +29,8 @@ const install = await read("install/index.html");
 const notFound = await read("404.html");
 const llms = await read("llms.txt");
 const greetings = Object.fromEntries(await Promise.all(GREETINGS.map(async ({ path }) => [path, await read(`${path.slice(1)}index.html`)])));
-const PAGES = { "/": home, "/install/": install, "/404.html": notFound, ...greetings };
+const cardPages = Object.fromEntries(await Promise.all(GREETINGS.map(async ({ path }) => [sentPath(path), await read(`${sentPath(path).slice(1)}index.html`)])));
+const PAGES = { "/": home, "/install/": install, "/404.html": notFound, ...greetings, ...cardPages };
 /** What the build made of the designs' files, and where each is served. */
 const built = JSON.parse(await read("_design/manifest.json"));
 
@@ -93,6 +94,14 @@ test("the greeting pages are cards to send: their own head and share card, and n
     // The ways into the site stay in sight (the card pages are what people pass on).
     for (const way of ["/", "/install/", page.path === "/christmas/" ? "/new-year/" : "/christmas/"]) assert.ok(addresses(html).includes(way), `${page.path} has no link to ${way}`);
     assert.doesNotMatch([page.title, page.description, ...page.wishes, ...page.south.wishes].join(" "), /\b20\d\d\b/, "nothing to change next year");
+  }
+  // A card that was sent has an address of its own: a chat shows it as a card for you, and not as an invitation to draw one.
+  for (const { path, title, sent, image } of GREETINGS) {
+    const html = cardPages[sentPath(path)], png = await readFile(join(dist, new URL(sent.image.url).pathname));
+    assert.deepEqual([meta(html, "robots"), meta(html, "og:url"), meta(html, "og:image"), meta(html, "twitter:image")], ["noindex, follow", SITE_URL + sentPath(path), sent.image.url, sent.image.url]);
+    for (const [key, said] of [["og:title", sent.title], ["twitter:title", sent.title], ["description", sent.description], ["og:description", sent.description], ["og:image:alt", sent.image.alt]]) assert.equal(decode(meta(html, key)), said);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [sent.image.width, sent.image.height]); assert.match(sent.title, /for you$/); assert.notEqual(sent.title, title); assert.notEqual(sent.image.url, image.url);
+    assert.equal(markup(html).replace(/<head>[\s\S]*?<\/head>/, ""), markup(greetings[path]).replace(/<head>[\s\S]*?<\/head>/, ""), "and it is the same page");
   }
   // (robots.txt has to let them be read, or a crawler would never see the noindex, nor a network the card.)
   assert.doesNotMatch(await read("robots.txt"), /Disallow/);

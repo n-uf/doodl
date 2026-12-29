@@ -1,0 +1,9 @@
+---
+// /christmas/card/: a Christmas card that was sent. The same page as /christmas/, with a head for whoever gets it.
+import Greeting from "../../layouts/Greeting.astro";
+import { CHRISTMAS } from "../../data/greetings";
+import { christmas } from "../../design/greetings/christmas";
+import { warmChristmas } from "../../design/greetings/warm-christmas";
+---
+
+<Greeting greeting={CHRISTMAS} kind="christmas" pictures={{ ...christmas, ...warmChristmas }} isSent />

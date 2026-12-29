@@ -3,6 +3,7 @@
 //   node scripts/render-assets.mjs icons   # public/favicon.ico, favicon-96/-192.png, apple-touch-icon.png, from favicon.svg
 //   node scripts/render-assets.mjs og      # public/og.png, the 1200x630 share card: the home's first screen (build first)
 //   node scripts/render-assets.mjs greetings # public/og-christmas.png and .gif, og-new-year.png and .gif: the greeting pages' cards (build first)
+//   node scripts/render-assets.mjs sent    # public/og-christmas-card.png, og-new-year-card.png: what a chat shows of a card that was sent (build first)
 //
 // After a changed icon or card, raise its `?v=` in src/data/site.mjs (a greeting's: src/data/greetings.ts): networks and browsers cache them by address.
 // It drives the Chrome installed on this machine; sharp is Astro's, not a dependency of this app.
@@ -12,6 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
+import { GREETINGS, sentPath } from "../src/data/greetings.ts";
 import { createGif, indexer, paletteOf } from "../src/design/greetings/gif.js";
 import { writeLink } from "../src/design/greetings/link.js";
 import { SAMPLES } from "./greeting-samples.mjs";
@@ -110,6 +112,21 @@ async function greetings(browser) {
   await site.close();
 }
 
+/** What a chat shows of a card that was sent: a card on its desk that nobody has wiped off yet. (No chat knows which one it is.) */
+async function sent(browser) {
+  const site = await serveDist();
+  for (const { path, cards: [{ id }] } of GREETINGS) {
+    // (It lies under snow or gold only for who has not asked for less motion.)
+    const context = await browser.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1, reducedMotion: "no-preference" }), page = await context.newPage();
+    await page.goto(writeLink({ card: id, words: "A card for you" }, site.url + sentPath(path)).url);
+    await page.addStyleTag({ content: `html.got { --side: 452px } header, footer, .send, .again, .bit, #sig { display: none !important } main.desk { position: absolute; inset: 0; display: block; padding: 0 } .words { display: none } .card { position: absolute; left: 356px; top: 36px; rotate: -3deg; animation: none !important } #read { clip-path: none !important; opacity: 1 !important; font-size: 44px; white-space: nowrap; overflow: visible; width: max-content; max-width: none } .says-it { font-size: 41px }` });
+    await page.evaluate(() => document.fonts.ready); await page.locator(".cover .wiper").waitFor(); await page.waitForTimeout(1200);
+    await writeFile(join(out, new URL(GREETINGS.find((one) => one.path === path).sent.image.url).pathname.slice(1)), await sharp(await page.screenshot({ animations: "disabled" })).png({ compressionLevel: 9 }).toBuffer());
+    await context.close();
+  }
+  await site.close();
+}
+
 /** Milliseconds from picture to picture of a share card that moves, and how long the finished one stands: at first, and at last. */
 const STEP = 100, FIRST = 1800, LAST = 2600;
 
@@ -141,7 +158,7 @@ async function moving(page, still, all) {
   gif.frame(placed(whole), FIRST); for (const one of shown) gif.frame(placed(one), STEP); gif.frame(placed(whole), LAST); return gif.done();
 }
 
-const jobs = { icons, og, greetings };
+const jobs = { icons, og, greetings, sent };
 const names = process.argv.slice(2);
 if (names.length === 0 || names.some((name) => !(name in jobs))) {
   console.error(`usage: node scripts/render-assets.mjs ${Object.keys(jobs).join(" | ")}`);
