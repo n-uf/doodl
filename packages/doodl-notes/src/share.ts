@@ -25,6 +25,9 @@ export const MAX_LINK_CHARS = 8000;
 /** Over this many characters a link is still made, and the message says how close it is to the limit. */
 export const NEAR_LINK_CHARS = 6000;
 
+/** The payload has a `/` after every so many characters (see `encodeLink`). */
+const LINK_RUN = 64;
+
 const chars = (n: number): string => n.toLocaleString("en-US");
 
 /** The limit, in words: said in the refusal and in the Copy link button's tooltip. */
@@ -99,16 +102,26 @@ function compactLabel(label: NoteLabel | undefined): { label?: NoteLabel } {
   return Object.keys(kept).length > 0 ? { label: kept as NoteLabel } : {};
 }
 
-/** Text to the link's payload: deflate-raw, then base64url without padding. */
+/**
+ * Text to the link's payload: deflate-raw, then base64url without padding, in runs of 64 characters with a `/` between
+ * them. The `/` says nothing: iPhones and Macs (Messages, Mail, Notes) take a text for a link only up to some 300 letters
+ * and digits in a row, and would cut a longer payload off.
+ */
 export async function encodeLink(text: string): Promise<string> {
   const packed = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
   let binary = "";
   for (const byte of packed) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const raw = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const runs: string[] = [];
+  for (let at = 0; at < raw.length; at += LINK_RUN) runs.push(raw.slice(at, at + LINK_RUN));
+  return runs.join("/");
 }
 
-/** A link's payload back to text. Throws on anything that is not one (bad characters, not deflate data). */
+/** A link's payload back to text, with or without the `/` (the first links have none). Throws on anything that is not one (bad characters, not deflate data). */
 export async function decodeLink(payload: string): Promise<string> {
-  const bytes = Uint8Array.from(atob(payload.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  // (The `/` goes first: after the next step a `/` is one of base64's own characters.)
+  const clean = payload.replaceAll("/", "");
+  if (!/^[A-Za-z0-9_-]+$/.test(clean)) throw new Error("invalid share payload");
+  const bytes = Uint8Array.from(atob(clean.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
 }

@@ -165,11 +165,11 @@ describe("share links", () => {
     await page.keyboard.press("Escape");
     expect(title).toContain("links are limited to 8,000 so chat and email apps don't cut them");
     expect(title.endsWith(WORDING)).toBe(true);
-    // The payload is the notes JSON, as v1.
+    // The payload is the notes JSON, as v1 (the `/` between its runs of characters says nothing, and goes first).
     const payload = link.slice(link.indexOf("#doodl=") + 7);
     const read = parseNotes(
       await page.evaluate(async (p) => {
-        const bytes = Uint8Array.from(atob(p.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+        const bytes = Uint8Array.from(atob(p.replaceAll("/", "").replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
         return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
       }, payload),
     );
@@ -177,7 +177,7 @@ describe("share links", () => {
     expect(read.notes[0]!.comment).toBe("Make this button stand out");
     expect(read.notes[0]!.status).toBe("exact");
     // `getLink` makes the same link (the export time inside it moves on, so only the address part is the same).
-    expect(await (await handle(page)).evaluate((h) => h.getLink())).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?plan=pro#pricing#doodl=[A-Za-z0-9_-]+$/);
+    expect(await (await handle(page)).evaluate((h) => h.getLink())).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?plan=pro#pricing#doodl=[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/);
     expect(errors).toEqual([]);
   });
 
