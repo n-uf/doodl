@@ -4,7 +4,7 @@
 // that card and nothing else, and how it was made; the maker sees the same as a preview.
 // What differs between the pages comes from src/data/greetings.ts and from the pictures (src/design/greetings/).
 import Page from "./Page.astro";
-import type { Greeting } from "../data/greetings";
+import { sentPath, type Greeting } from "../data/greetings";
 import { address } from "../design/built";
 import type { Picture } from "../design/greetings/paper";
 import { peek } from "../design/greetings/peek";
@@ -17,9 +17,11 @@ interface Props {
   /** the class that gives the page its colours */
   kind: "christmas" | "new-year";
   pictures: Readonly<Record<string, Picture>>;
+  /** the page where a card that was sent is opened: whoever comes to it without one goes on to the desk */
+  isSent?: boolean;
 }
-const { greeting, kind, pictures } = Astro.props;
-const { h1, wishes, cards, other, path, stickers, south } = greeting;
+const { greeting, kind, pictures, isSent = false } = Astro.props;
+const { h1, wishes, cards, other, over, path, stickers, south } = greeting;
 const [first] = cards;
 /** The shelf has the cards of the north and of the south: `only` says which of the two shows one, `twin` what it becomes in the other. */
 const shelved = [
@@ -70,12 +72,17 @@ const back = "M10 4.800L4.200 10.300 10 15.800M4.800 10.300H14.300C17.900 10.300
 /** Beside it: the same card as a moving picture. */
 const gif = `<button type="button" class="do gif" data-film aria-label="Save as a GIF" title="Save as a GIF">${icon("M12 3.500V14M7 9.500L12 14.500 17 9.500M4.500 19.500H19.500")}<span>GIF</span></button>`;
 
-const head = `<link rel="preload" as="font" type="font/woff2" crossorigin href="${address("greetings/shantell-sans-600-latin.woff2")}"><script>document.documentElement.classList.add("js",.../^#card=/.test(location.hash)?["got"]:/[#&]doodl=/.test(location.hash)?["got","old"]:["make"])</script>`;
-const body = `<div class="page ${kind}">
+/** Before anything is drawn: a page for a card that was sent is no desk, and the desk of a holiday that is over says so. */
+const toDesk = `;if(!/^#card=/.test(location.hash))location.replace(${JSON.stringify(path)}+location.hash)`;
+const whenOver = over ? `;(function(d,n){n=d.getMonth()*100+100+d.getDate();if(n>=${over.from}${over.from > over.to ? "||" : "&&"}n<=${over.to})document.documentElement.classList.add("late")})(new Date)` : "";
+const way = over ? `<a class="way" href="${other.path}"><span class="if-not-late">${other.label}</span><span class="if-late"><span class="roomy">${over.says} <b>${over.label}</b></span><b class="tight">${other.label}</b></span></a>` : `<a href="${other.path}">${other.label}</a>`;
+
+const head = `<link rel="preload" as="font" type="font/woff2" crossorigin href="${address("greetings/shantell-sans-600-latin.woff2")}"><script>document.documentElement.classList.add("js",.../^#card=/.test(location.hash)?["got"]:/[#&]doodl=/.test(location.hash)?["got","old"]:["make"])${isSent ? toDesk : ""}${whenOver}</script>`;
+const body = `<div class="page ${kind}" data-desk="${path}" data-sent="${sentPath(path)}">
 <svg class="sources" width="0" height="0" aria-hidden="true">${symbols}<symbol id="wiper" viewBox="0 0 40 100">${handArt}</symbol></svg>
 <svg class="floor" viewBox="0 0 1440 300" preserveAspectRatio="none" aria-hidden="true"><path class="far" d="M0 120C220 40 420 150 720 96S1220 20 1440 104V300H0Z"/><path class="near" d="M0 214C260 150 520 250 820 196S1260 160 1440 206V300H0Z"/></svg>
 <i class="lights if-make" aria-hidden="true" style="background-image:url(data:image/svg+xml;base64,${Buffer.from(lights).toString("base64")})"></i>
-<header class="if-make"><a class="brand" href="/">doodl-notes</a><a href="${other.path}">${other.label}</a></header>
+<header class="if-make"><a class="brand" href="/">doodl-notes</a>${way}</header>
 <main class="desk">
 <div class="words"><h1><span class="if-make">${h1.replace(/^Draw a /, "Draw a <br>")}</span><span class="if-got">A card for you</span></h1><button type="button" class="south if-make needs-js" id="south" role="switch" aria-checked="false" aria-label="Go south for the winter" title="Go south for the winter"><span class="slide" aria-hidden="true"><svg class="cold" viewBox="0 0 24 24"><path d="M12 3V21M4.200 7.500L19.800 16.500M19.800 7.500L4.200 16.500M9.500 4.500L12 7 14.500 4.500M9.500 19.500L12 17 14.500 19.500"/></svg><svg class="hot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.600"/><path d="M12 2.500V4.500M12 19.500V21.500M2.500 12H4.500M19.500 12H21.500M5.300 5.300L6.700 6.700M17.300 17.300L18.700 18.700M18.700 5.300L17.300 6.700M6.700 17.300L5.300 18.700"/></svg><i></i></span><span class="says"><span class="if-north">Go south</span><span class="if-south">Go north</span></span></button><p class="if-make"><span class="if-north">Every card is missing something. Pick one, finish it, add a wish, sign it, and send it as a link.</span><span class="if-south">Every card is missing something. Down here it is mostly winter. Finish one, sign it, and send it as a link.</span></p><p class="if-bare">Drawing needs JavaScript, which is off in your browser.</p></div>
 <fieldset class="shelf if-make needs-js"><legend class="unseen">Pick a card</legend>${shelf}</fieldset>
@@ -99,4 +106,4 @@ const body = `<div class="page ${kind}">
 </div><script src="${address("greetings/greeting.js")}" defer></script>`;
 ---
 
-<Page title={greeting.title} description={greeting.description} path={path} image={greeting.image} theme={kind === "christmas" ? "#b8232f" : "#f6b62c"} unlisted head={head} css={faces + css} body={body} />
+<Page {...(isSent ? { ...greeting.sent, path: sentPath(path) } : { title: greeting.title, description: greeting.description, image: greeting.image, path })} theme={kind === "christmas" ? "#b8232f" : "#f6b62c"} unlisted head={head} css={faces + css} body={body} />

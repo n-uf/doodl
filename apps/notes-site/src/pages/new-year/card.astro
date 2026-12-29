@@ -1,0 +1,9 @@
+---
+// /new-year/card/: a New Year card that was sent. The same page as /new-year/, with a head for whoever gets it.
+import Greeting from "../../layouts/Greeting.astro";
+import { NEW_YEAR } from "../../data/greetings";
+import { newYear } from "../../design/greetings/new-year";
+import { warmNewYear } from "../../design/greetings/warm";
+---
+
+<Greeting greeting={NEW_YEAR} kind="new-year" pictures={{ ...newYear, ...warmNewYear }} isSent />

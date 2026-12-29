@@ -25,6 +25,9 @@ html:not(.got) .if-got, html.got .if-make, html:not(.got) .if-came, html.preview
 :where(a, button):focus-visible, label:has(:focus-visible) { outline: 3px solid currentColor; outline-offset: 3px; } .do.main:focus-visible { outline-color: var(--text); outline-offset: 7px; } .tile:focus-visible { outline-color: var(--text); }
 .floor { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 38%; } .floor path { filter: drop-shadow(0 -6px 10px rgb(var(--shade) / 0.22)); } .far { fill: var(--far); } .near { fill: var(--near); }
 header { grid-row: 1; display: flex; align-items: center; justify-content: space-between; height: 64px; padding-top: 18px; font-size: 15px; } header a { padding: 9px 0; text-decoration: none; } header a:hover { text-decoration: underline; }
+/* The way to the other page. When this holiday is over (`late`, src/data/greetings.ts) it says so, and stands out. */
+html.late .if-not-late, html:not(.late) .if-late, .way .tight { display: none; } .way b { font-weight: 680; }
+.late .way:hover { text-decoration: none; } .way .roomy b, .way .tight { margin-left: 8px; padding: 8px 13px; border-radius: 12px; background: var(--act); color: var(--act-text); box-shadow: 0 2px 0 var(--act-low), 0 5px 10px rgb(var(--shade) / 0.3); transition: filter 0.2s ease; } .way:hover b { filter: brightness(1.06); }
 .brand { font-size: 18px; font-weight: 680; letter-spacing: -0.015em; }
 /* The switch between winter and the south: the flake or the sun lies on its knob. Both titles break after "Draw a", at every width of this column, and it stands in the room that leaves, over the cards that it changes. */
 .south { position: absolute; right: -8px; top: calc(var(--title) * 0.54 - 22px); display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 8px 0 6px; border: 0; border-radius: 14px; background: none; font: 600 17px/1 var(--hand); letter-spacing: -0.01em; white-space: nowrap; transition: background-color 0.2s ease; } @media (hover: hover) { .south:hover { background: rgb(var(--shade) / 0.16); } } .says { min-width: 4.4em; text-align: left; }
@@ -165,6 +168,9 @@ footer { grid-row: 3; padding: 0 0 16px; font-size: 13.5px; }
   .handy button { width: 42px; height: 42px; } .idea .name { font-size: 12.5px; }
   .acts, .said { width: min(100%, 460px); margin-inline: auto; } .acts { justify-content: center; } .do { font-size: 19px; } .acts .do { padding: 0 14px; } .preview .acts .do.main { flex: 0 1 260px; } .said { font-size: 16px; }
 }
+/* (The switch stands in the middle of the head there: without its words the way to the other page has room beside it.) */
+@media (max-width: 819px) { .way .roomy { display: none; } .way .tight { display: inline; margin: 0; padding: 7px 10px; } }
+@media (max-width: 460px) { .late .says { display: none; } } @media (max-width: 350px) { .way .tight { padding: 7px 6px; font-size: 12.5px; letter-spacing: -0.01em; } }
 @media (max-width: 440px) { .preview .gif svg { display: none; } .do { font-size: 17.5px; } .acts .do { padding: 0 11px; } .preview .do { font-size: 17px; } }
 @media (max-width: 389px) { .says { display: none; } .acts .do { padding: 0 10px; } .preview .do { font-size: 16.5px; } .preview .acts .do { padding: 0 9px; } }
 @media (max-width: 350px) { .tag button { gap: 5px; padding: 0 10px 0 7px; font-size: 14px; } .tag .step { width: 42px; } .wish { padding: 5px 10px; font-size: 15px; } .sizes { width: 81px; } .size::after { width: 27px; height: 27px; } .tool { width: 35px; } .tile { width: 40px; height: 42px; } .stick { scale: 0.9; } .paper { width: 28px; } .handy button { width: 40px; } .ideas { gap: 1px; padding-inline: 4px; } .idea .name { font-size: 11.5px; } .do { font-size: 16px; } .acts .do { padding: 0 8px; } .gif svg, .one svg { display: none; } .said { padding: 0 8px; font-size: 15px; } .preview .do { font-size: 15px; } .preview .acts { gap: 6px; } .preview .acts .do { padding: 0 5px; } }
