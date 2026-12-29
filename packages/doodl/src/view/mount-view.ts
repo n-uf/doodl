@@ -231,12 +231,12 @@ export function mountView<TShape extends BaseShape>(
      * `selectionChange`, and undo and redo bring the selection along. It does so for a tool that adjusts the
      * selection (by itself or in this view), whose next press can then move what it drew. Of the built-in tools
      * those are all but the freehand and the highlighter: ink goes on, stroke after stroke, and leaves the
-     * selection as it was.
+     * selection as it was. A tool's `selectOnCommit` overrules that.
      */
     commit(shape, label = "Add") {
       if (isReadOnly()) return false;
       const tool = toolNow();
-      const isSelected = !!tool?.adjustsSelection || adjusts(tool);
+      const isSelected = tool?.selectOnCommit ?? (!!tool?.adjustsSelection || adjusts(tool));
       const { boundsPolicy = "constrain" } = options;
       const pageSize = doc.getPageSize(pageId);
       let placed = shape;

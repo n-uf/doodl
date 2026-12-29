@@ -34,8 +34,10 @@ function render(ctx: CanvasRenderingContext2D, shape: TextShape, view: View): vo
         pen.fill(edge, box.fill ?? "none");
         if (boxStroke(shape)) pen.stroke(edge, { color: box.stroke, width: boxStroke(shape), dash: [] });
       }
+      const strokeFirst = shape.style.paintOrder === "stroke-fill";
+      if (strokeFirst) pen.stroke(letters, { tone: LETTERS });
       pen.fill(letters, shape.style.fill, LETTERS);
-      pen.stroke(letters, { tone: LETTERS });
+      if (!strokeFirst) pen.stroke(letters, { tone: LETTERS });
     },
     radius,
     "butt",

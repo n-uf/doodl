@@ -87,6 +87,9 @@ export interface ShapeShadow {
   readonly offsetY?: number;
 }
 
+/** What is painted first and what over it, as `paint-order` of CSS and SVG. */
+export type PaintOrder = "fill-stroke" | "stroke-fill";
+
 export interface ShapeStyle {
   /** A CSS colour, or `"none"`. */
   readonly fill?: string;
@@ -99,6 +102,11 @@ export interface ShapeStyle {
   readonly strokeDashOffset?: number;
   /** Rects and ellipses; other shapes draw `"center"` (the default). */
   readonly strokeAlign?: StrokeAlign;
+  /**
+   * Texts, on a canvas and in an SVG; other shapes draw the fill before the stroke, `"fill-stroke"` (the default).
+   * With `"stroke-fill"` the stroke is a halo around the letters and covers nothing of them.
+   */
+  readonly paintOrder?: PaintOrder;
   /** Stroke widths, dashes, corner radius and outline are CSS pixels, the same at every scale. */
   readonly screenSpaceStroke?: boolean;
   readonly strokeLineCap?: "butt" | "round" | "square";
@@ -909,6 +917,11 @@ export interface ToolDef<TId extends ToolId = ToolId> {
    * (default `false`). A view's `selectionAdjustingTools` overrules it.
    */
   readonly adjustsSelection?: boolean;
+  /**
+   * Whether `ToolContext.commit` selects what this tool drew, whatever a press on the selection does. Default: it does
+   * for a tool that adjusts the selection, by itself (`adjustsSelection`) or in this view (`selectionAdjustingTools`).
+   */
+  readonly selectOnCommit?: boolean;
   /** The tool selects text in the DOM text layer: `bindTextLayer` acts on it, and the view takes no pointer. */
   readonly textAction?: TextToolAction;
   /** Whether a touch here is the tool's. If not, the page scrolls. Default: always. */
