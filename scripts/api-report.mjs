@@ -92,6 +92,9 @@ const NOT_FOR_RENDER = [
  * same day, for the features of the council's Follow-up Ruling #2: `halo`, `spotlight`, `renderLayer`, pings of several
  * targets with `stagger`, `clickable` and `shapeClick`, the `origin` of `selectionChange`, and `measureGaps`. The other
  * four stayed as they were.
+ * The council's follow-up ruling of 2026-12-29 raised it to 37,250 B, for `selectOnCommit` (its Option A) and
+ * `ShapeStyle.paintOrder` in `textPainter`. `dotOnTap` is in `create-freehand-tool.ts`: 0 B in `draw-ink.ts`, so none in
+ * `lean-interactive` or `doodl-notes.js`, and nothing of the opt-in modules leaks in.
  *
  * `excludes` are the parts, below src/, that must not reach that bundle: a folder ends with
  * a slash, and a module goes without its extension, so "shapes/line" is shapes/line.ts and
@@ -170,7 +173,7 @@ export const CORE_SIZE_BUDGETS = [
       "./effects": ["effectsPlugin"],
       "./state": ["serializeState", "parseState", "migrateV1State"],
     },
-    maxGzipBytes: 37_200,
+    maxGzipBytes: 37_250,
     excludes: ["shapes/common/transform-box-constrained", "shapes/tools/create-freehand-tool", "export/"],
   },
   {

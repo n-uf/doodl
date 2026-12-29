@@ -297,7 +297,7 @@ describe("the core's budgets", () => {
         ["render-only", 9_500],
         ["headless-doc", 11_500],
         ["lean-interactive", 22_100],
-        ["full-interactive", 37_200],
+        ["full-interactive", 37_250],
         ["render-single", 2_500],
         ["render-all", 6_500],
         ["models-headless", 9_800],
