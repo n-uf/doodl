@@ -5,7 +5,7 @@
  */
 import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoundsPolicy, FreehandShape, OrientedBox, Point, TextMeasurer, TextShape, ToolDef, ToolPointerEvent, TransformOp } from "../contracts";
+import type { BoundsPolicy, FreehandShape, OrientedBox, Point, TextMeasurer, TextShape, ToolContext, ToolDef, ToolPointerEvent, TransformOp } from "../contracts";
 import { toSVG } from "../export/to-svg";
 import { createDocument } from "../kernel/document";
 import { getBoxBounds, rotatePoint } from "../kernel/geometry";
@@ -175,6 +175,33 @@ describe("a tool's commit", () => {
         }
       )
     );
+  });
+
+  it("commits once for any press of a pen of `dotOnTap`: a dot until a point has moved, also one between events or left again", () => {
+    // (steps about the 2 CSS pixels a move takes, also out and back to where the press was)
+    const anyStep = fc.record({ x: fc.integer({ min: -4, max: 4 }), y: fc.integer({ min: -4, max: 4 }) });
+    const kinds = new Set<string>();
+    fc.assert(
+      fc.property(
+        fc.array(fc.array(anyStep, { minLength: 1, maxLength: 3 }), { maxLength: 3 }),
+        anyStep,
+        fc.constantFrom(0.5, 1, 4),
+        (moves, end, scale) => {
+          const commit = vi.fn<ToolContext["commit"]>();
+          const ctx = { scale, style: {}, commit, preview: () => {} } as unknown as ToolContext;
+          const at = (point: Point): ToolPointerEvent => ({ point, coalesced: [], pressure: 0.5, pointerType: "mouse", modifiers: { shift: false, ctrl: false, alt: false }, clickCount: 1 });
+          const gesture = createFreehandTool({ dotOnTap: true }).begin!(ctx, at({ x: 0, y: 0 }))!;
+          for (const batch of moves) gesture.move!({ ...at(batch.at(-1)!), coalesced: batch.map((point) => ({ point, pressure: 0.5 })) });
+          expect(gesture.up(at(end))).toBe("done");
+
+          const isMoved = [...moves.flat(), end].some(({ x, y }) => Math.hypot(x, y) * scale >= 2);
+          expect(commit.mock.calls.map(([, label]) => label)).toEqual([isMoved ? "Draw" : "Dot"]);
+          expect((commit.mock.calls[0]![0] as FreehandShape).points.length > 1).toBe(isMoved);
+          kinds.add(isMoved ? "stroke" : "dot");
+        }
+      )
+    );
+    expect([...kinds].sort()).toEqual(["dot", "stroke"]);
   });
 
   it("has the defaults of `freehandTool`, and what it is given in their place", () => {

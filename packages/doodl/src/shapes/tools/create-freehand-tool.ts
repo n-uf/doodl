@@ -1,6 +1,8 @@
-import type { CursorDescriptor, ShapeStyle, ToolDef, ToolId } from "../../contracts";
+import type { CursorDescriptor, Point, ShapeStyle, ToolContext, ToolDef, ToolGesture, ToolId, ToolPointerEvent } from "../../contracts";
 import { FREEHAND_CURSOR } from "../../kernel/cursors";
+import { createFreehand } from "../freehand";
 import { drawInk } from "./draw-ink";
+import { MIN_DRAG } from "./gesture";
 
 export interface FreehandToolOptions {
   /** Default `"freehand"`. */
@@ -21,7 +23,39 @@ export interface FreehandToolOptions {
   readonly styleOverride?: ShapeStyle;
 }
 
-/** A tool that draws by hand, for a pen of your own: a signature pad, a marker. Without options it is as `freehandTool`. */
+/** The same gesture, which leaves a dot, a stroke of one point, where the press did not move: `drawInk` leaves nothing then. */
+function withDot(gesture: ToolGesture, ctx: ToolContext, { point: start, pointerType, pressure }: ToolPointerEvent): ToolGesture {
+  let dragged = false;
+  const checkMoved = (p: Point): void => {
+    if (Math.hypot(p.x - start.x, p.y - start.y) * ctx.scale >= MIN_DRAG) dragged = true;
+  };
+  return {
+    ...gesture,
+    move(event) {
+      for (const between of event.coalesced) checkMoved(between.point);
+      checkMoved(event.point);
+      gesture.move?.(event);
+    },
+    up(event) {
+      checkMoved(event.point);
+      const result = gesture.up(event);
+      if (!dragged) {
+        ctx.commit(
+          createFreehand({
+            points: [start],
+            closed: false,
+            ...(pointerType === "pen" && { pressures: [Math.round(pressure * 100) / 100] }),
+            style: ctx.style,
+          }),
+          "Dot"
+        );
+      }
+      return result;
+    },
+  };
+}
+
+/** A tool that draws by hand, for a pen of your own:a signature pad, a marker. Without options it is as `freehandTool`. */
 export function createFreehandTool({
   id = "freehand",
   label = "Freehand",
@@ -39,6 +73,9 @@ export function createFreehandTool({
     shortcut,
     cursor,
     shapeType: "freehand",
-    begin: (ctx, event) => drawInk(ctx, event, { label: "Draw", epsilon, closed, dotOnTap }),
+    begin: (ctx, event) => {
+      const gesture = drawInk(ctx, event, { label: "Draw", epsilon, closed });
+      return dotOnTap && !closed ? withDot(gesture, ctx, event) : gesture;
+    },
   };
 }

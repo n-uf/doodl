@@ -13,8 +13,6 @@ export interface InkOptions {
   /** How far a point may be off the line to be left out, in CSS pixels. */
   readonly epsilon: number;
   readonly closed: boolean;
-  /** A press that does not move leaves a dot, a stroke of one point. (Not where it is `closed`.) */
-  readonly dotOnTap?: boolean;
 }
 
 /** A change of pressure that is kept, also on a straight line. */
@@ -34,7 +32,7 @@ function simplifyInk(points: readonly InkPoint[], epsilon: number): readonly Ink
 }
 
 /** Draws where the pointer goes. A pen's pressure is kept, with two decimals. */
-export function drawInk(ctx: ToolContext, event: ToolPointerEvent, { label, epsilon, closed, dotOnTap }: InkOptions): ToolGesture {
+export function drawInk(ctx: ToolContext, event: ToolPointerEvent, { label, epsilon, closed }: InkOptions): ToolGesture {
   const id = generateShapeId();
   const isPen = event.pointerType === "pen";
   const points: InkPoint[] = [];
@@ -62,7 +60,7 @@ export function drawInk(ctx: ToolContext, event: ToolPointerEvent, { label, epsi
       // (a pen that is lifted presses no more: the end is as wide as the ink before it)
       add(point, points.at(-1)!.pressure);
       ctx.preview(null);
-      if (points.length > (closed ? 2 : dotOnTap ? 0 : 1)) ctx.commit(make(simplifyInk(points, epsilon / ctx.scale)), points[1] ? label : "Dot");
+      if (points.length > (closed ? 2 : 1)) ctx.commit(make(simplifyInk(points, epsilon / ctx.scale)), label);
       return "done";
     },
     cancel: () => ctx.preview(null),
