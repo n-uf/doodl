@@ -99,15 +99,61 @@ describe("compactForLink", () => {
 });
 
 describe("the payload", () => {
+  /** Base64url in runs of 64 characters with a `/` between them; only the last run may be shorter. */
+  function expectRuns(payload: string) {
+    expect(payload).toMatch(/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/);
+    const runs = payload.split("/");
+    expect(runs.at(-1)!.length).toBeLessThanOrEqual(64);
+    for (const run of runs.slice(0, -1)) expect(run).toHaveLength(64);
+    return runs;
+  }
+
   it("round-trips text, in base64url with no padding", async () => {
     const text = JSON.stringify({ note: "café, 日本語, \u{1f600}", n: [1.5, 2, 3] });
     const payload = await encodeLink(text);
-    expect(payload).toMatch(/^[A-Za-z0-9_-]+$/);
+    expectRuns(payload);
     expect(await decodeLink(payload)).toBe(text);
   });
 
+  it("has a `/` after every 64 characters, so iPhones and Macs take a long link whole, and still fits", async () => {
+    const text = serializeNotes(compactForLink(pageWith(20)), 0);
+    const payload = await encodeLink(text);
+    expect(expectRuns(payload).length).toBeGreaterThan(1);
+    expect(`https://example.com/pricing${LINK_KEY}${payload}`.length).toBeLessThanOrEqual(MAX_LINK_CHARS);
+    expect(await decodeLink(payload)).toBe(text);
+  });
+
+  it("puts no `/` at the end, whatever the length", async () => {
+    // Text that does not deflate, one character more each time: the payload's length goes past a whole number of runs.
+    const noise = Array.from({ length: 200 }, (_, i) => String.fromCharCode(33 + ((i * i * 31 + i * 17) % 94))).join("");
+    const lengths = new Set<number>();
+    for (let length = 1; length <= noise.length; length++) {
+      const text = noise.slice(0, length);
+      const payload = await encodeLink(text);
+      lengths.add(expectRuns(payload).at(-1)!.length);
+      expect(await decodeLink(payload)).toBe(text);
+    }
+    expect(lengths).toContain(64);
+  });
+
+  it("reads the first links, which have no `/`", async () => {
+    const text = serializeNotes(compactForLink(pageWith(20)), 0);
+    const payload = await encodeLink(text);
+    const legacy = payload.replaceAll("/", "");
+    expect(legacy).not.toBe(payload);
+    // (With both of base64url's own characters in it: a `_` is a `/` in base64, so the order of the two steps shows.)
+    expect(legacy).toMatch(/_/);
+    expect(legacy).toMatch(/-/);
+    expect(await decodeLink(legacy)).toBe(text);
+  });
+
   it("refuses what is not a payload", async () => {
-    for (const bad of ["", "!!!", "abc", "SGVsbG8", "a".repeat(5000)]) await expect(decodeLink(bad)).rejects.toThrow();
+    for (const bad of ["", "///", "!!!", "abc", "abc+def", "abc def", "SGVsbG8", "a".repeat(5000)]) {
+      await expect(decodeLink(bad), bad.slice(0, 12)).rejects.toThrow();
+    }
+    // A good payload with one character that is not base64url's: refused for that, not read without it.
+    const good = await encodeLink("a note");
+    for (const extra of ["+", " ", "=", "\n"]) await expect(decodeLink(good + extra), JSON.stringify(extra)).rejects.toThrow("invalid share payload");
   });
 });
 
@@ -221,6 +267,15 @@ describe("takeFragment", () => {
     const anchor = windowAt(`https://example.com/#pricing${LINK_KEY}zzz`);
     expect(takeFragment()).toBe("zzz");
     expect(anchor[0]![2]).toBe("https://example.com/#pricing");
+  });
+
+  it("keeps the `/` inside the payload, after a hash route too", () => {
+    const plain = windowAt(`https://example.com/a?x=1${LINK_KEY}aaa/bbb`);
+    expect(takeFragment()).toBe("aaa/bbb");
+    expect(plain[0]![2]).toBe("https://example.com/a?x=1");
+    const route = windowAt(`https://example.com/app#/pricing${LINK_KEY}aaa/bbb`);
+    expect(takeFragment()).toBe("aaa/bbb");
+    expect(route[0]![2]).toBe("https://example.com/app#/pricing");
   });
 
   it("does nothing to an address without it", () => {
